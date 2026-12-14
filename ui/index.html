@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Meeting AI</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<svg class="sprite" aria-hidden="true">
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4l9 16H3zM12 10v4M12 17v.5"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 17v3h16v-3"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+  <symbol id="i-flag" viewBox="0 0 24 24"><path d="M6 21V4h11l-2 4 2 4H6"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/></symbol>
+</svg>
+
+<aside class="side">
+  <div class="brand">Meeting AI</div>
+  <nav aria-label="Navigation">
+    <button class="nav" data-go="home"><svg><use href="#i-home"/></svg>Accueil</button>
+    <button class="nav" data-go="record"><svg><use href="#i-mic"/></svg>Enregistrer<span class="live" id="navLive" hidden aria-label="enregistrement en cours"></span></button>
+  </nav>
+  <div class="foot">
+    <div class="state" role="status"><span class="dot" id="dot"></span><span id="status">Démarrage…</span></div>
+    <div class="local"><svg><use href="#i-lock"/></svg>Audio traité sur ce PC</div>
+    <div id="version"></div>
+  </div>
+</aside>
+
+<main>
+  <section id="home" class="page" aria-labelledby="homeTitle">
+    <header class="head">
+      <div class="grow"><h1 id="homeTitle">Vos réunions</h1><p class="sub" id="count"></p></div>
+      <button class="btn" id="import"><svg><use href="#i-up"/></svg>Importer un audio</button>
+      <button class="btn primary" data-go="record"><svg><use href="#i-mic"/></svg>Nouvel enregistrement</button>
+    </header>
+    <div class="banner" id="recovery" hidden>
+      <svg><use href="#i-alert"/></svg>
+      <div class="grow"><strong id="recTitle"></strong><p id="recText">Les données sont conservées. Reprenez quand vous voulez.</p></div>
+    </div>
+    <div class="banner update" id="update" hidden>
+      <div class="grow"><strong id="updTitle"></strong><p>Elle sera installée au prochain démarrage. Vos réunions sont conservées.</p></div>
+      <button class="btn" id="restart">Redémarrer maintenant</button>
+    </div>
+    <input type="search" id="q" placeholder="Rechercher par titre ou date" aria-label="Rechercher une réunion">
+    <ul class="list" id="list"></ul>
+    <div class="empty" id="empty" hidden><h2 id="emptyTitle"></h2><p id="emptyText"></p></div>
+  </section>
+
+  <section id="record" class="page" aria-labelledby="recHead" hidden>
+    <div id="setup">
+      <header class="head"><div class="grow"><h1 id="recHead">Nouvel enregistrement</h1><p class="sub">Vérifiez les périphériques, puis commencez.</p></div></header>
+      <div class="form">
+        <label for="mic">Votre micro</label><select id="mic"></select>
+        <label for="speaker">Le son des autres</label><select id="speaker"></select>
+        <label for="language">Langue parlée</label><select id="language"></select>
+        <label for="mode">Après la réunion</label>
+        <select id="mode">
+          <option value="manual">Garder l'enregistrement, ne rien lancer</option>
+          <option value="ask">Demander avant chaque étape</option>
+          <option value="auto">Transcrire et résumer automatiquement</option>
+        </select>
+      </div>
+      <p class="notice" id="conflict" role="alert" hidden><svg><use href="#i-alert"/></svg><span>La sortie et le micro sont le même casque : Windows coupera le son des autres. Choisissez le micro du PC.</span></p>
+      <p class="notice" id="noLlm" hidden><svg><use href="#i-alert"/></svg><span class="grow">Ollama n'est pas prêt : l'enregistrement et la transcription fonctionnent, mais pas le compte-rendu. Installez ou lancez Ollama avec un modèle.</span><button class="btn" id="checkLlm">Vérifier</button></p>
+      <p class="sub consent">Prévenez les participants avant d'enregistrer.</p>
+      <div class="actions"><button class="btn primary big" id="start"><svg><use href="#i-mic"/></svg>Commencer</button><button class="btn" id="refresh">Actualiser les périphériques</button></div>
+    </div>
+
+    <div id="live" hidden>
+      <div class="clock"><p class="sub" id="liveLabel">Enregistrement en cours</p><div id="time" role="timer" aria-live="off">00:00:00</div></div>
+      <div class="track"><span class="name">Moi</span><div class="meter" id="m-mic"></div><span class="lost" id="l-mic" hidden>Piste perdue</span></div>
+      <div class="track"><span class="name">Autres</span><div class="meter" id="m-spk"></div><span class="lost" id="l-spk" hidden>Piste perdue</span></div>
+      <div class="actions center">
+        <button class="btn" id="pause">Pause</button>
+        <button class="btn" id="mark"><svg><use href="#i-flag"/></svg>Marquer<span class="badge" id="marks" hidden></span></button>
+        <button class="btn primary" id="stop">Terminer</button>
+      </div>
+      <p class="sub center">Sauvegarde continue, récupérable après un plantage.</p>
+      <p class="center"><button class="link" id="cancel">Annuler l'enregistrement</button></p>
+    </div>
+
+    <div id="work" hidden>
+      <div class="clock"><h1 id="workTitle">Traitement</h1><p class="sub" id="workText"></p></div>
+      <ol class="steps">
+        <li data-stage="rec"><span></span>Enregistrement</li>
+        <li data-stage="asr"><span></span>Transcription</li>
+        <li data-stage="llm"><span></span>Compte-rendu</li>
+      </ol>
+      <div class="actions center"><button class="btn" id="pauseWork">Pause</button><button class="btn" id="cancelWork">Annuler le traitement</button></div>
+    </div>
+  </section>
+
+  <section id="meeting" class="page" aria-labelledby="mTitle" hidden>
+    <button class="link back" data-go="home"><svg><use href="#i-back"/></svg>Vos réunions</button>
+    <header class="head">
+      <div class="grow"><h1 id="mTitle"></h1><p class="sub" id="mSub"></p></div>
+      <button class="btn" id="mRename"><svg><use href="#i-edit"/></svg>Renommer</button>
+      <button class="btn primary" id="mNext" hidden></button>
+    </header>
+    <div class="player" id="player" hidden>
+      <button class="btn play" id="pPlay" aria-label="Lire"><svg><use id="pIcon" href="#i-play"/></svg></button>
+      <span class="ptime" id="pTime">00:00</span>
+      <input type="range" id="pSeek" min="0" max="0" step="0.1" value="0" aria-label="Position dans l'enregistrement">
+      <span class="ptime" id="pDur">00:00</span>
+      <select id="pRate" aria-label="Vitesse de lecture">
+        <option value="1">1×</option><option value="1.25">1,25×</option>
+        <option value="1.5">1,5×</option><option value="2">2×</option>
+      </select>
+    </div>
+    <p class="sub" id="pLoad" role="status" hidden>Chargement de l'audio…</p>
+    <div class="chips" id="mMoments" hidden></div>
+    <div class="cols">
+      <article>
+        <div class="bar"><h2>Compte-rendu</h2><button class="link" id="sEdit">Modifier</button></div>
+        <div class="text" id="mSummary"></div>
+        <textarea id="sArea" aria-label="Compte-rendu" spellcheck="true" hidden></textarea>
+        <div class="actions" id="sActs" hidden><button class="btn primary" id="sSave">Enregistrer</button><button class="btn" id="sCancel">Annuler</button></div>
+      </article>
+      <article>
+        <div class="bar"><h2>Transcription</h2><button class="link" id="tEdit">Modifier</button></div>
+        <div class="chips" id="mSpeakers" hidden></div>
+        <p class="sub hint" id="tHint" hidden>Cliquez dans le texte pour le corriger. Une ligne vidée est retirée.</p>
+        <ol class="segs" id="mSegs"></ol>
+        <div class="text none" id="mText" hidden></div>
+        <div class="actions" id="tActs" hidden><button class="btn primary" id="tSave">Enregistrer</button><button class="btn" id="tCancel">Annuler</button></div>
+      </article>
+    </div>
+  </section>
+</main>
+
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<dialog id="ask"><h2 id="askTitle"></h2><p id="askText"></p><div class="actions end"><button class="btn" id="askNo"></button><button class="btn primary" id="askYes"></button></div></dialog>
+<dialog id="nameDlg" aria-labelledby="nameTitle"><h2 id="nameTitle"></h2><label class="sub" for="nameInput" id="nameLabel"></label><input type="text" id="nameInput" autocomplete="off" spellcheck="false"><p class="sub" id="nameHint"></p><div class="actions end"><button class="btn" id="nameNo">Annuler</button><button class="btn primary" id="nameYes">Renommer</button></div></dialog>
+<script src="bridge.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

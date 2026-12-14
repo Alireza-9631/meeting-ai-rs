@@ -1,0 +1,32 @@
+# Meeting AI (Rust)
+
+Rewrite of Meeting AI in Rust: record a meeting (mic = "Moi", PC sound =
+"Autres"), transcribe it and write the minutes, all on the PC, with the AI
+built in (no Python, no Ollama). Windows, NVIDIA GPU (CUDA) or CPU.
+
+The Python app stays the product until parity (milestone M7). Roadmap:
+`docs/rust-roadmap.md` in the Python repo. Session folders use the same
+format, so both apps read each other's meetings.
+
+## Status: M0 (spikes)
+
+| path | what it proves |
+|---|---|
+| `crates/audio` | decode Opus/WAV/FLAC/MP3 to 16 kHz mono; crash-safe Opus writer |
+| `spikes/asr-bench` | whisper.cpp transcription of a session, timed, same output as the baseline |
+| `spikes/llm-bench` | llama.cpp summary in-process: streaming, speed, instant cancel |
+| `spikes/capture` | WASAPI mic + loopback to two Opus tracks (Windows) |
+| `spikes/shell` | Tauri 2 window running today's pages (`ui/`) |
+| `scripts/baseline_faster_whisper.py` | today's engine on the same meeting, for comparison |
+| `scripts/run-m0.ps1` | runs every measurement on the Windows PC |
+
+Results and decisions: `docs/decisions.md`. Windows setup: `docs/setup-windows.md`.
+
+## Build
+
+```sh
+cargo test                                   # CPU, any OS (shell excluded)
+cargo build -r -p asr-bench -p llm-bench --features "asr-bench/cuda,llm-bench/cuda"
+```
+
+Models go in `models/` (not in git); results in `results/`.

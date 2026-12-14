@@ -1,0 +1,178 @@
+<#
+  Meeting AI (Rust) - M0 measurements on the Windows PC with the NVIDIA card.
+
+  What it does (each step keeps going if an earlier one fails):
+    1. checks the tools (cargo, cmake, nvcc, nvidia-smi)
+    2. builds asr-bench and llm-bench with CUDA
+    3. downloads the models into .\models (resumable; skip with -SkipDownload)
+    4. transcription: whisper.cpp small and large-v3-turbo on GPU, small on CPU,
+       and today's Python engine (faster-whisper small) on the same meeting
+    5. summary: Qwen3-8B, Mistral-7B, Qwen3-4B on GPU, plus a cancel test
+    6. writes results\summary.md - send that file (and results\*.txt / *.md) back
+
+  Usage (PowerShell, from the meeting-ai-rs folder):
+    powershell -ExecutionPolicy Bypass -File scripts\run-m0.ps1
+    ... -Session "C:\Users\me\MeetingAI\meeting_2026-12-04_14-30-00"
+    ... -PythonApp "C:\path\to\meeting-ai"     (for the faster-whisper baseline)
+    ... -Quick                                  (small models only, ~4 GB less)
+
+  Pick a REAL meeting of 20-60 minutes: short tests say little about speed.
+  Nothing is installed or sent anywhere; models come from huggingface.co.
+#>
+param(
+    [string]$Session = "",
+    [string]$PythonApp = "",
+    [switch]$SkipDownload,
+    [switch]$SkipBuild,
+    [switch]$Quick
+)
+
+$ErrorActionPreference = "Continue"
+$Root = Split-Path -Parent $PSScriptRoot
+Set-Location $Root
+$Models = Join-Path $Root "models"
+$Results = Join-Path $Root "results"
+New-Item -ItemType Directory -Force $Models, $Results | Out-Null
+$Log = Join-Path $Results "run-m0.log"
+"=== run-m0 $(Get-Date -Format s) ===" | Out-File $Log -Encoding utf8
+$Failed = @()
+
+function Say($msg) { Write-Host "`n>> $msg" -ForegroundColor Cyan; ">> $msg" | Out-File $Log -Append -Encoding utf8 }
+
+function Step($name, [scriptblock]$body) {
+    Say $name
+    try {
+        & $body 2>&1 | Tee-Object -FilePath $Log -Append
+        if ($LASTEXITCODE -ne 0) { throw "exit code $LASTEXITCODE" }
+    } catch {
+        Write-Host "   FAILED: $name ($_)" -ForegroundColor Red
+        "FAILED: $name ($_)" | Out-File $Log -Append -Encoding utf8
+        $script:Failed += $name
+    }
+}
+
+# ---------------------------------------------------------------- 1. tools
+Say "Checking tools"
+foreach ($t in "cargo", "cmake", "nvcc", "nvidia-smi", "curl.exe") {
+    $c = Get-Command $t -ErrorAction SilentlyContinue
+    if ($c) { Write-Host "   ok  $t" } else { Write-Host "   MISSING $t (see docs\setup-windows.md)" -ForegroundColor Yellow }
+}
+if (-not $env:LIBCLANG_PATH -and -not (Get-Command clang -ErrorAction SilentlyContinue)) {
+    Write-Host "   MISSING LLVM/libclang (needed by bindgen) - see docs\setup-windows.md" -ForegroundColor Yellow
+}
+$gpu = (& nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader 2>$null) -join "; "
+$cpu = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name
+$ram = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB)
+Write-Host "   GPU: $gpu`n   CPU: $cpu`n   RAM: $ram GB"
+
+# ---------------------------------------------------------------- 2. build
+$Bin = Join-Path $Root "target\release"
+if (-not $SkipBuild) {
+    Step "Building asr-bench + llm-bench with CUDA (first time: 10-30 min)" {
+        cargo build --release -p asr-bench -p llm-bench --features "asr-bench/cuda,llm-bench/cuda"
+    }
+}
+
+# ---------------------------------------------------------------- 3. models
+$HF = "https://huggingface.co"
+$Files = [ordered]@{
+    "ggml-small.bin"                   = "$HF/ggerganov/whisper.cpp/resolve/main/ggml-small.bin"
+    "ggml-silero-v5.1.2.bin"           = "$HF/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin"
+    "Qwen3-4B-Q4_K_M.gguf"             = "$HF/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf"
+}
+if (-not $Quick) {
+    $Files["ggml-large-v3-turbo-q8_0.bin"] = "$HF/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q8_0.bin"
+    $Files["Qwen3-8B-Q4_K_M.gguf"] = "$HF/Qwen/Qwen3-8B-GGUF/resolve/main/Qwen3-8B-Q4_K_M.gguf"
+    $Files["Mistral-7B-Instruct-v0.3-Q4_K_M.gguf"] = "$HF/bartowski/Mistral-7B-Instruct-v0.3-GGUF/resolve/main/Mistral-7B-Instruct-v0.3-Q4_K_M.gguf"
+}
+if (-not $SkipDownload) {
+    foreach ($f in $Files.Keys) {
+        $dest = Join-Path $Models $f
+        Step "Downloading $f" { curl.exe -L --fail --retry 3 -C - -o $dest $Files[$f] }
+    }
+}
+function M($f) { Join-Path $Models $f }
+
+# ---------------------------------------------------------------- 4. session
+if (-not $Session) {
+    $base = Join-Path $env:USERPROFILE "MeetingAI"
+    $Session = Get-ChildItem $base -Directory -ErrorAction SilentlyContinue |
+        Where-Object { Get-ChildItem $_.FullName -Filter "*_speaker.*" -ErrorAction SilentlyContinue } |
+        Sort-Object LastWriteTime -Descending | Select-Object -First 1 -ExpandProperty FullName
+}
+if (-not $Session -or -not (Test-Path $Session)) {
+    Write-Host "No meeting found. Pass -Session <meeting folder>." -ForegroundColor Red
+    exit 1
+}
+Say "Meeting: $Session"
+
+# ---------------------------------------------------------------- 5. transcription
+$Asr = Join-Path $Bin "asr-bench.exe"
+$Vad = M "ggml-silero-v5.1.2.bin"
+Step "whisper.cpp small, GPU" {
+    & $Asr --model (M "ggml-small.bin") --session $Session --vad-model $Vad --out "$Results\asr-small-gpu"
+}
+Step "whisper.cpp small, CPU" {
+    & $Asr --model (M "ggml-small.bin") --session $Session --vad-model $Vad --cpu --out "$Results\asr-small-cpu"
+}
+if (-not $Quick) {
+    Step "whisper.cpp large-v3-turbo q8, GPU" {
+        & $Asr --model (M "ggml-large-v3-turbo-q8_0.bin") --session $Session --vad-model $Vad --out "$Results\asr-turbo-gpu"
+    }
+}
+
+if ($PythonApp) {
+    $py = Join-Path $PythonApp ".venv\Scripts\python.exe"
+    $fw = Join-Path $PythonApp "models\whisper\small"
+    Step "Python faster-whisper small, GPU (today's engine)" {
+        & $py -X utf8 scripts\baseline_faster_whisper.py --model $fw --session $Session --out "$Results\fw-small-gpu"
+    }
+    Step "Python faster-whisper small, CPU" {
+        & $py -X utf8 scripts\baseline_faster_whisper.py --model $fw --session $Session --cpu --out "$Results\fw-small-cpu"
+    }
+} else {
+    Write-Host "   (no -PythonApp: skipping the faster-whisper baseline)" -ForegroundColor Yellow
+}
+
+# ---------------------------------------------------------------- 6. summary (LLM)
+$Transcript = @("$Results\asr-turbo-gpu.txt", "$Results\asr-small-gpu.txt", "$Results\asr-small-cpu.txt") |
+    Where-Object { Test-Path $_ } | Select-Object -First 1
+$Llm = Join-Path $Bin "llm-bench.exe"
+if ($Transcript) {
+    Say "Summaries from $Transcript"
+    if (-not $Quick) {
+        Step "Qwen3-8B" { & $Llm --model (M "Qwen3-8B-Q4_K_M.gguf") --transcript $Transcript --no-think --out "$Results\llm-qwen3-8b" }
+        Step "Mistral-7B" { & $Llm --model (M "Mistral-7B-Instruct-v0.3-Q4_K_M.gguf") --transcript $Transcript --out "$Results\llm-mistral-7b" }
+    }
+    Step "Qwen3-4B" { & $Llm --model (M "Qwen3-4B-Q4_K_M.gguf") --transcript $Transcript --no-think --out "$Results\llm-qwen3-4b" }
+    Step "Cancel test (stop after 5 s)" {
+        & $Llm --model (M "Qwen3-4B-Q4_K_M.gguf") --transcript $Transcript --no-think --cancel-after 5 --out "$Results\llm-cancel"
+    }
+} else {
+    Write-Host "   No transcript produced: skipping the LLM tests." -ForegroundColor Red
+    $Failed += "LLM (no transcript)"
+}
+
+# ---------------------------------------------------------------- 7. report
+Say "Writing results\summary.md"
+$md = @("# M0 results - $(Get-Date -Format 'yyyy-MM-dd HH:mm')", "",
+        "- GPU: $gpu", "- CPU: $cpu", "- RAM: $ram GB", "- Meeting: $(Split-Path -Leaf $Session)", "",
+        "## Transcription", "",
+        "| run | engine | GPU | load s | total s | audio s | x realtime |",
+        "|---|---|---|---|---|---|---|")
+foreach ($j in Get-ChildItem $Results -Filter "*.json" | Where-Object { $_.Name -match '^(asr|fw)-' }) {
+    $r = (Get-Content $j.FullName -Raw -Encoding utf8 | ConvertFrom-Json).report
+    $md += "| $($j.BaseName) | $($r.engine) | $($r.gpu_used) | {0:N1} | {1:N1} | {2:N0} | {3:N1} |" -f $r.load_seconds, $r.total_seconds, $r.audio_seconds, $r.realtime_factor
+}
+$md += "", "## Summary (LLM)", "",
+       "| run | model MB | prompt tok | prompt tok/s | 1st token s | tok/s | total s | stop | cancel ms |",
+       "|---|---|---|---|---|---|---|---|---|"
+foreach ($j in Get-ChildItem $Results -Filter "llm-*.json") {
+    $r = Get-Content $j.FullName -Raw -Encoding utf8 | ConvertFrom-Json
+    $md += "| $($j.BaseName) | $($r.model_size_mb) | $($r.prompt_tokens) | {0:N0} | {1:N1} | {2:N1} | {3:N1} | $($r.stopped_by) | {4} |" -f $r.prompt_tokens_per_second, $r.first_token_seconds, $r.tokens_per_second, $r.total_seconds, $(if ($null -ne $r.cancel_latency_ms) { [math]::Round($r.cancel_latency_ms) } else { "" })
+}
+$md += "", "## Failed steps", ""
+if ($Failed.Count) { $md += $Failed | ForEach-Object { "- $_" } } else { $md += "- none" }
+$md += "", "Read and compare the texts too: results\asr-*.txt, fw-*.txt, llm-*.md."
+$md | Out-File (Join-Path $Results "summary.md") -Encoding utf8
+Get-Content (Join-Path $Results "summary.md")

@@ -1,0 +1,714 @@
+"use strict";
+// Règle de sécurité : aucun HTML n'est construit à partir d'une chaîne.
+// Titres, transcriptions et comptes-rendus passent toujours par textContent.
+(() => {
+  const $ = id => document.getElementById(id);
+  const BARS = 40;
+  const S = { page: "home", phase: "idle", meetings: [], meeting: null,
+              paused: false, marks: 0, stages: {}, gate: null, dialog: null };
+  let api = null;
+
+  const el = (tag, cls, text) => {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined) n.textContent = text;
+    return n;
+  };
+  const icon = name => {
+    const ns = "http://www.w3.org/2000/svg";
+    const s = document.createElementNS(ns, "svg");
+    const u = document.createElementNS(ns, "use");
+    u.setAttribute("href", "#i-" + name);
+    s.append(u);
+    return s;
+  };
+  const show = (id, on) => { $(id).hidden = !on; };
+  const clock = s => [s / 3600, s % 3600 / 60, s % 60]
+    .map(v => String(Math.floor(v)).padStart(2, "0")).join(":");
+  const setText = (id, t) => { if ($(id).textContent !== t) $(id).textContent = t; };
+
+  // Un appel en échec ne doit jamais laisser la page muette.
+  async function call(name, ...args) {
+    try {
+      return await api[name](...args);
+    } catch (e) {
+      console.error(name, e);
+      if (name !== "poll") toast("Cette action a échoué. Réessayez.", "err");
+      return null;
+    }
+  }
+
+  function toast(text, kind) {
+    const t = el("div", "toast " + (kind || ""), text);
+    $("toasts").append(t);
+    while ($("toasts").children.length > 4) $("toasts").firstChild.remove();
+    setTimeout(() => t.remove(), kind === "err" ? 8000 : 4000);
+  }
+
+  // ------------------------------------------------------------ dialogue
+  function ask(title, text, yes, no, then) {
+    $("askTitle").textContent = title;
+    $("askText").textContent = text;
+    $("askYes").textContent = yes;
+    $("askNo").textContent = no;
+    S.dialog = then;
+    if (!$("ask").open) $("ask").showModal();
+  }
+  function answered(value) {
+    const then = S.dialog;
+    S.dialog = null;
+    if ($("ask").open) $("ask").close();
+    if (then) then(value);
+  }
+  function showGate(q) {
+    if (q === S.gate) return;
+    S.gate = q;
+    if (q === null) {
+      if (S.dialog === gateAnswer) answered(undefined);
+      return;
+    }
+    const asr = q.startsWith("①");
+    ask(asr ? "Enregistrement terminé" : "Transcription terminée",
+        asr ? "Lancer la transcription maintenant ?"
+            : "Rédiger le compte-rendu maintenant ?",
+        asr ? "Transcrire" : "Rédiger", "Plus tard", gateAnswer);
+  }
+  function gateAnswer(v) {
+    if (v === undefined) return;
+    S.gate = null;
+    call("answer", v === true);
+  }
+
+  // ---------------------------------------------------------- navigation
+  function go(page, sure) {
+    if (S.page === "meeting" && page !== "meeting") {
+      if (!sure && dirty()) {
+        return ask("Abandonner les modifications ?",
+          "Le texte modifié n'est pas enregistré.", "Abandonner", "Continuer",
+          ok => { if (ok) go(page, true); });
+      }
+      E.text = E.summary = false;
+      pauseAudio();
+    }
+    S.page = page;
+    for (const p of ["home", "record", "meeting"]) show(p, p === page);
+    for (const b of document.querySelectorAll(".nav")) {
+      if (b.dataset.go === page) b.setAttribute("aria-current", "page");
+      else b.removeAttribute("aria-current");
+    }
+    document.querySelector("main").scrollTop = 0;
+    if (page === "home") loadMeetings();
+  }
+
+  // ------------------------------------------------------------- accueil
+  const TAGS = { recorded: "À transcrire", transcribed: "À résumer",
+                 summarized: "Compte-rendu prêt", interrupted: "À reprendre",
+                 working: "En cours", recording: "En cours" };
+  const when = ts => {
+    const m = /^(\d{4})-(\d\d)-(\d\d)_(\d\d)-(\d\d)/.exec(ts);
+    if (!m) return ts;
+    return new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5]).toLocaleString("fr-FR",
+      { weekday: "long", day: "numeric", month: "long", year: "numeric",
+        hour: "2-digit", minute: "2-digit" });
+  };
+  const nameOf = m => m.title || "Réunion du " + when(m.ts).split(" à ")[0];
+  const size = n => n >= 1e6 ? (n / 1e6).toFixed(1).replace(".", ",") + " Mo"
+                             : Math.max(1, Math.round(n / 1e3)) + " Ko";
+  function details(m) {
+    const full = when(m.ts);
+    // sans titre, la date est déjà dans le nom
+    const p = [m.title ? full : full.split(" à ")[1] || full];
+    if (m.minutes >= 1 && !m.title) p.push(Math.round(m.minutes) + " min");
+    if (m.size) p.push(size(m.size));
+    if (m.marks) p.push(m.marks + (m.marks > 1 ? " moments marqués" : " moment marqué"));
+    return p.join(" · ");
+  }
+
+  async function loadMeetings() {
+    const list = await call("meetings");
+    if (list) { S.meetings = list; drawMeetings(); }
+  }
+  function drawMeetings() {
+    const plain = s => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+    const q = plain($("q").value.trim());
+    const found = S.meetings.filter(m => plain(nameOf(m) + " " + details(m)).includes(q));
+    const n = S.meetings.length;
+    setText("count", n ? n + (n > 1 ? " réunions" : " réunion") : "");
+    show("q", n > 0);
+    const broken = S.meetings.filter(m => m.status === "interrupted").length;
+    show("recovery", broken > 0);
+    setText("recTitle", broken > 1 ? broken + " réunions interrompues" : "Une réunion interrompue");
+    const rows = found.map(m => {
+      const li = el("li", "row");
+      const b = el("button", "open");
+      const t = el("span", "grow");
+      t.append(el("b", "", nameOf(m)), el("span", "", details(m)));
+      b.append(icon("file"), t);
+      b.addEventListener("click", () => openMeeting(m.id));
+      li.append(b, el("span", "tag " + m.status, TAGS[m.status] || ""));
+      if (m.status === "interrupted") {
+        const r = el("button", "btn", "Reprendre");
+        r.setAttribute("aria-label", "Reprendre : " + nameOf(m));
+        r.disabled = S.phase !== "idle";
+        r.addEventListener("click", () => resume(m.id));
+        const x = el("button", "link", "Ignorer");
+        x.setAttribute("aria-label", "Ignorer : " + nameOf(m));
+        x.addEventListener("click", () => ask("Ignorer cette réunion ?",
+          "Elle ne sera plus signalée. Ses fichiers sont conservés.",
+          "Ignorer", "Retour", async ok => {
+            if (ok) { await call("dismiss", m.id); loadMeetings(); }
+          }));
+        li.append(r, x);
+      }
+      return li;
+    });
+    $("list").replaceChildren(...rows);
+    show("empty", !found.length);
+    setText("emptyTitle", n ? "Aucun résultat" : "Enregistrez votre première réunion");
+    setText("emptyText", n ? "Essayez un autre titre ou une autre date."
+      : "Ou importez un fichier audio. Tout reste sur votre PC.");
+  }
+  async function resume(id) {
+    if (await call("resume", id)) go("record");
+    else loadMeetings();
+  }
+
+  // ------------------------------------------------------------- réunion
+  const ERR = {
+    busy: "Cette réunion est en cours de traitement. Réessayez quand il sera terminé.",
+    stale: "La réunion a changé entre-temps : la page a été rechargée.",
+    invalid: "Ce texte n'est pas accepté.",
+    missing: "Cette réunion est introuvable.",
+    io: "Impossible d'enregistrer sur le disque.",
+  };
+  const E = { text: false, summary: false };          // éditeurs ouverts
+  const mmss = s => {
+    s = Math.max(0, Math.floor(s || 0));
+    const t = [Math.floor(s % 3600 / 60), s % 60].map(v => String(v).padStart(2, "0")).join(":");
+    return s >= 3600 ? Math.floor(s / 3600) + ":" + t : t;
+  };
+  const busy = m => !m || m.status === "working" || m.status === "recording";
+
+  async function openMeeting(id) {
+    const m = await call("meeting", id);
+    if (!m) { toast("Cette réunion est introuvable.", "err"); return loadMeetings(); }
+    if (!S.meeting || S.meeting.id !== m.id) E.text = E.summary = false;
+    applyMeeting(m);
+    if (S.page !== "meeting") go("meeting");
+  }
+  function applyMeeting(m) {
+    S.meeting = m;
+    setText("mTitle", nameOf(m));
+    setText("mSub", details(m));
+    // un éditeur ouvert garde ce qui est en cours de saisie
+    if (!E.summary) fill("mSummary", m.summary, "Pas encore de compte-rendu.");
+    if (!E.text) drawTranscript();
+    drawSpeakers();
+    drawMoments();
+    drawNext();
+    drawEditing();
+    loadAudio(m);
+  }
+  function fill(id, text, none) {
+    $(id).textContent = text || none;
+    $(id).classList.toggle("none", !text);
+  }
+  function drawNext() {
+    const m = S.meeting;
+    const can = m && m.next_stage && m.status !== "working" && m.status !== "recording"
+      && !(m.has_minutes && m.status === "summarized");
+    show("mNext", !!can);
+    if (can) setText("mNext", m.next_stage === 3 ? "Rédiger le compte-rendu" : "Transcrire");
+    $("mNext").disabled = S.phase !== "idle" || E.text || E.summary;
+  }
+  const voice = (m, name) => "who s" + Math.max(0, m.speakers.indexOf(name)) % 4;
+  function drawTranscript() {
+    const m = S.meeting;
+    const segs = m.segments || [];
+    show("mText", !segs.length);
+    fill("mText", "", "Pas encore de transcription.");
+    $("mSegs").replaceChildren(...segs.map(g => {
+      const li = el("li", "seg");
+      const at = el("button", "at", mmss(g.start));
+      at.setAttribute("aria-label", "Écouter à partir de " + mmss(g.start));
+      at.addEventListener("click", () => playAt(g.start));
+      li.append(at, el("span", voice(m, g.speaker), g.speaker), el("span", "say", g.text));
+      return li;
+    }));
+    P.now = -1;
+    drawPlayable();
+  }
+  function drawSpeakers() {
+    const m = S.meeting;
+    show("mSpeakers", m.speakers.length > 0);
+    $("mSpeakers").replaceChildren(el("span", "sub", "Intervenants"), ...m.speakers.map(n => {
+      const b = el("button", "chip " + voice(m, n), n);
+      b.append(icon("edit"));
+      b.setAttribute("aria-label", "Renommer l'intervenant " + n);
+      b.disabled = E.text || busy(m);
+      b.addEventListener("click", () => askName("Renommer l'intervenant",
+        "Nom affiché dans la transcription", n, 40,
+        "Remplace « " + n + " » partout. Un nom déjà présent réunit les deux.",
+        async v => {
+          const r = await edit("rename_speaker", n, v, S.meeting.rev);
+          if (r) { applyMeeting(r); toast("Intervenant renommé"); }
+        }));
+      return b;
+    }));
+  }
+  function drawMoments() {
+    const mo = S.meeting.moments || [];
+    show("mMoments", mo.length > 0);
+    $("mMoments").replaceChildren(el("span", "sub", "Moments marqués"), ...mo.map(t => {
+      const b = el("button", "chip", mmss(t));
+      b.prepend(icon("flag"));
+      b.setAttribute("aria-label", "Écouter le moment marqué à " + mmss(t));
+      // quelques secondes avant : on entend ce qui a fait marquer l'instant
+      b.addEventListener("click", () => playAt(t - 5));
+      return b;
+    }));
+    drawPlayable();
+  }
+  function drawEditing() {
+    const m = S.meeting;
+    const locked = busy(m);
+    show("mSummary", !E.summary);
+    show("sArea", E.summary);
+    show("sActs", E.summary);
+    show("sEdit", !E.summary && !!m.summary);
+    show("tEdit", !E.text && m.segments.length > 0);
+    show("tActs", E.text);
+    show("tHint", E.text);
+    $("sEdit").disabled = $("tEdit").disabled = $("mRename").disabled = locked;
+    $("mSegs").classList.toggle("editing", E.text);
+    for (const s of $("mSegs").querySelectorAll(".say")) {
+      if (E.text) s.contentEditable = "plaintext-only";
+      else s.removeAttribute("contenteditable");
+    }
+    for (const b of $("mSpeakers").querySelectorAll("button")) b.disabled = E.text || locked;
+    drawNext();
+  }
+  function dirty() {
+    if (!S.meeting) return false;
+    const says = [...$("mSegs").querySelectorAll(".say")];
+    return (E.summary && $("sArea").value !== S.meeting.summary)
+      || (E.text && says.some((s, i) => s.textContent !== S.meeting.segments[i].text));
+  }
+  // Renvoie la réunion à jour, ou null après avoir dit pourquoi.
+  async function edit(name, ...args) {
+    const id = S.meeting.id;
+    const r = await call(name, id, ...args);
+    if (r && typeof r === "object") return r;
+    if (typeof r === "string") {
+      toast(ERR[r] || ERR.io, "err");
+      if (r === "stale") { E.text = E.summary = false; await openMeeting(id); }
+      if (r === "missing") go("home", true);
+    }
+    return null;
+  }
+  function editSummary(on) {
+    E.summary = on;
+    if (on) $("sArea").value = S.meeting.summary;
+    drawEditing();
+    if (on) $("sArea").focus();
+  }
+  async function saveSummary() {
+    const r = await edit("save_summary", $("sArea").value, S.meeting.rev);
+    if (r) { E.summary = false; applyMeeting(r); toast("Compte-rendu enregistré"); }
+  }
+  function editText(on) {
+    E.text = on;
+    if (!on) drawTranscript();
+    drawEditing();
+    const first = $("mSegs").querySelector(".say");
+    if (on && first) first.focus();
+  }
+  async function saveText() {
+    const texts = [...$("mSegs").querySelectorAll(".say")].map(s => s.textContent);
+    const r = await edit("save_transcript", texts, S.meeting.rev);
+    if (r) { E.text = false; applyMeeting(r); toast("Transcription enregistrée"); }
+  }
+
+  // Petite fenêtre pour un nom (réunion, intervenant).
+  function askName(title, label, value, max, hint, then) {
+    setText("nameTitle", title);
+    setText("nameLabel", label);
+    setText("nameHint", hint);
+    $("nameInput").maxLength = max;
+    $("nameInput").value = value;
+    S.named = then;
+    if (!$("nameDlg").open) $("nameDlg").showModal();
+    $("nameInput").select();
+  }
+  function named(ok) {
+    const then = S.named;
+    S.named = null;
+    if ($("nameDlg").open) $("nameDlg").close();
+    if (ok && then) then($("nameInput").value);
+  }
+
+  // -------------------------------------------------------------- lecteur
+  // L'audio arrive par morceaux depuis le pont et reste en mémoire : la page
+  // n'a accès à aucun fichier. Les deux pistes (« Moi » et « Autres ») sont
+  // lues ensemble ; la plus longue mène, l'autre la suit.
+  const P = { els: [], main: null, key: "", token: 0, urls: [], ready: false,
+              now: -1, dragging: false };
+  const dur = a => isFinite(a.duration) ? a.duration : 0;
+  const playing = () => !!P.main && !P.main.paused;
+  function dropAudio() {
+    P.token++;
+    for (const a of P.els) { a.pause(); a.removeAttribute("src"); a.load(); }
+    for (const u of P.urls) URL.revokeObjectURL(u);
+    Object.assign(P, { els: [], main: null, key: "", urls: [], ready: false });
+    show("player", false);
+    show("pLoad", false);
+    drawPlayable();
+  }
+  async function fetchTrack(id, kind, info, token) {
+    const parts = [];
+    let off = 0;
+    while (off < info.size) {
+      const r = await call("audio", id, kind, off);
+      if (token !== P.token || !r || !r.data) return null;
+      const bin = atob(r.data);
+      const b = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i);
+      parts.push(b);
+      off += b.length;
+    }
+    return new Blob(parts, { type: info.type });
+  }
+  const ready = a => new Promise(done => {
+    a.addEventListener("loadedmetadata", () => done(true), { once: true });
+    a.addEventListener("error", () => done(false), { once: true });
+  });
+  async function loadAudio(m) {
+    const key = m.id + JSON.stringify(m.tracks);
+    if (key === P.key) return;                  // déjà chargé
+    dropAudio();
+    P.key = key;
+    const token = P.token;
+    const kinds = Object.keys(m.tracks);
+    if (!kinds.length) return;
+    show("pLoad", true);
+    const els = [];
+    for (const k of kinds) {
+      const blob = await fetchTrack(m.id, k, m.tracks[k], token);
+      if (token !== P.token) return;
+      if (!blob) continue;
+      const url = URL.createObjectURL(blob);
+      P.urls.push(url);
+      const a = new Audio();
+      a.preload = "auto";
+      a.src = url;
+      const ok = await ready(a);
+      if (token !== P.token) return;
+      if (ok) els.push(a);
+    }
+    show("pLoad", false);
+    if (!els.length) { toast("L'audio de cette réunion ne peut pas être lu.", "warn"); return; }
+    P.els = els;
+    P.main = els.reduce((x, y) => dur(y) > dur(x) ? y : x);
+    P.main.addEventListener("timeupdate", tick);
+    P.main.addEventListener("play", drawPlaying);
+    P.main.addEventListener("pause", drawPlaying);
+    P.main.addEventListener("ended", () => { for (const a of P.els) a.pause(); });
+    $("pSeek").max = String(dur(P.main));
+    setText("pDur", mmss(dur(P.main)));
+    for (const a of els) a.playbackRate = +$("pRate").value;
+    P.ready = true;
+    show("player", true);
+    drawPlayable();
+    drawPlaying();
+    tick();
+  }
+  function drawPlayable() {
+    for (const b of document.querySelectorAll("#mSegs .at, #mMoments button")) b.disabled = !P.ready;
+  }
+  function drawPlaying() {
+    const on = playing();
+    $("pIcon").setAttribute("href", on ? "#i-pause" : "#i-play");
+    $("pPlay").setAttribute("aria-label", on ? "Pause" : "Lire");
+  }
+  function seekTo(t) {
+    t = Math.max(0, Math.min(t, dur(P.main)));
+    for (const a of P.els) a.currentTime = Math.min(t, dur(a));
+    tick();
+  }
+  function play() {
+    const t = P.main.currentTime;
+    for (const a of P.els) {
+      if (a !== P.main && t >= dur(a)) continue;   // piste plus courte, finie
+      if (a !== P.main) a.currentTime = t;
+      a.play().catch(() => {});
+    }
+  }
+  function pauseAudio() { for (const a of P.els) a.pause(); }
+  function playAt(t) {
+    if (!P.ready) return;
+    seekTo(t);
+    play();
+  }
+  function toggle() {
+    if (!P.ready) return;
+    if (playing()) return pauseAudio();
+    if (P.main.ended) seekTo(0);
+    play();
+  }
+  function tick() {
+    if (!P.main) return;
+    const t = P.main.currentTime;
+    setText("pTime", mmss(t));
+    if (!P.dragging) $("pSeek").value = String(t);
+    // garder les pistes ensemble (une dérive s'entend comme un écho)
+    if (playing()) {
+      for (const a of P.els) {
+        if (a === P.main || t >= dur(a)) continue;
+        if (Math.abs(a.currentTime - t) > 0.2) a.currentTime = t;
+        if (a.paused) a.play().catch(() => {});
+      }
+    }
+    highlight(t);
+  }
+  function highlight(t) {
+    const segs = S.meeting ? S.meeting.segments : [];
+    let i = -1;
+    while (i + 1 < segs.length && segs[i + 1].start <= t + 0.05) i++;   // triés
+    if (i === P.now) return;
+    const rows = $("mSegs").children;
+    if (rows[P.now]) rows[P.now].classList.remove("now");
+    P.now = i;
+    if (!rows[i]) return;
+    rows[i].classList.add("now");
+    if (playing() && !E.text) rows[i].scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
+
+  // ------------------------------------------------------ enregistrement
+  function drawPhase(phase) {
+    const before = S.phase;
+    S.phase = phase;
+    const live = phase === "recording" || phase === "starting";
+    show("setup", phase === "idle");
+    show("live", live);
+    show("work", phase === "finishing" || phase === "busy");
+    show("navLive", phase === "recording");
+    $("start").disabled = $("import").disabled = $("restart").disabled = phase !== "idle";
+    for (const id of ["pause", "mark", "stop", "cancel"]) $(id).disabled = phase !== "recording";
+    $("pauseWork").disabled = phase !== "busy";
+    if (phase === "recording" && before !== "recording") {
+      S.marks = 0; drawMarks();
+      for (const k of ["mic", "spk"]) show("l-" + k, false);
+      go("record");
+    }
+    if (phase === "idle" && before !== "idle") finished();
+    if (S.page === "home") loadMeetings();
+    drawNext();
+  }
+  async function finished() {
+    showGate(null);
+    if (S.page === "record") {
+      await loadMeetings();
+      const last = S.meetings.find(m => m.status !== "interrupted") || S.meetings[0];
+      const id = S.last || (last && last.id);
+      if (id && S.meetings.some(m => m.id === id)) openMeeting(id); else go("home");
+    } else if (S.page === "meeting" && S.meeting) openMeeting(S.meeting.id);
+    else loadMeetings();
+    S.last = null;
+  }
+  function drawUpdate(v) {
+    show("update", !!v);
+    if (v) setText("updTitle", "La version " + v + " est prête");
+  }
+  function drawMarks() {
+    show("marks", S.marks > 0);
+    setText("marks", String(S.marks));
+  }
+  function drawPaused(p) {
+    S.paused = p;
+    setText("pause", p ? "Reprendre" : "Pause");
+    setText("pauseWork", p ? "Reprendre" : "Pause");
+    setText("liveLabel", p ? "En pause" : "Enregistrement en cours");
+  }
+  function drawStatus(s) {
+    const t = s.text.startsWith("Interrompu après") ? "En attente" : s.text;
+    setText("status", t);
+    $("dot").className = "dot " + s.kind;
+    setText("workText", t);
+  }
+  function drawStage(stage, state) {
+    S.stages[stage] = state;
+    const li = document.querySelector('[data-stage="' + stage + '"]');
+    if (li) li.className = state;
+  }
+  const history = { mic: [], spk: [] };
+  function drawLevels(levels) {
+    for (const k of ["mic", "spk"]) {
+      const v = Math.min(1, Math.sqrt(levels[k] || 0) * 1.3);
+      const h = history[k];
+      h.push(v);
+      if (h.length > BARS) h.shift();
+      const bars = $("m-" + k).children;
+      for (let i = 0; i < bars.length; i++) {
+        const x = h[h.length - bars.length + i] || 0;
+        bars[i].style.height = Math.round(4 + x * 28) + "px";
+        bars[i].className = x > 0.04 ? "on" : "";
+      }
+    }
+  }
+  function options(id, values, current, label) {
+    $(id).replaceChildren(...values.map(v => {
+      const o = el("option", "", label ? label(v) : v);
+      o.value = v;
+      return o;
+    }));
+    if (!values.length) $(id).append(el("option", "", "Aucun périphérique détecté"));
+    $(id).value = current;
+  }
+  const device = v => v.replace(/\s+·\S+(\s\(.*\))?$/, "");
+  const devices = list => v =>
+    list.filter(x => device(x) === device(v)).length > 1 ? v : device(v);
+  const tongue = c => {
+    if (c === "auto") return "Détection automatique";
+    const n = new Intl.DisplayNames(["fr"], { type: "language" }).of(c);
+    return n[0].toUpperCase() + n.slice(1);
+  };
+
+  // ---------------------------------------------------------- événements
+  const ON = {
+    status: drawStatus,
+    stage: d => drawStage(d.stage, d.state),
+    phase: d => drawPhase(d.phase),
+    paused: d => drawPaused(d.paused),
+    // les succès sont déjà dits par l'état ; seuls les problèmes interrompent
+    toast: d => { if (d.kind === "err" || d.kind === "warn") toast(d.msg, d.kind); },
+    gate: d => showGate(d.question),
+    conflict: d => show("conflict", d.same),
+    devices: d => {
+      options("speaker", d.speakers, d.speaker, devices(d.speakers));
+      options("mic", d.mics, d.mic, devices(d.mics));
+    },
+    track_lost: d => show("l-" + d.track, true),
+    track_back: d => show("l-" + d.track, false),
+    llm: d => show("noLlm", d.ok === false),
+    update: d => drawUpdate(d.version),
+    device_refused: () => go("record"),
+    confirm_close: d => ask(
+      d.phase === "recording" ? "Un enregistrement est en cours" : "Un traitement est en cours",
+      "Si vous fermez, le travail s'arrête. Vous pourrez le reprendre à la prochaine ouverture.",
+      "Fermer quand même", "Continuer", ok => {
+        if (ok) call("close_window");
+        else if (S.gate !== null) { const q = S.gate; S.gate = null; showGate(q); }
+      }),
+  };
+
+  async function reload() {
+    const s = await call("state");
+    if (!s) return false;
+    ON.devices(s);
+    options("language", s.languages, s.language, tongue);
+    $("mode").value = s.mode;
+    show("conflict", s.conflict);
+    for (const k of Object.keys(s.stages)) drawStage(k, s.stages[k]);
+    drawStatus(s.status);
+    drawPhase(s.phase);
+    drawPaused(s.paused);
+    S.marks = s.marks; drawMarks();
+    for (const k of s.lost) show("l-" + k, true);
+    showGate(s.gate);
+    setText("version", s.version ? "Version " + s.version : "");
+    drawUpdate(s.update);
+    ON.llm({ ok: s.llm });
+    return true;
+  }
+  async function loop() {
+    for (;;) {
+      const p = await call("poll");
+      if (p) {
+        for (const e of p.events) {
+          // un événement mal formé n'arrête pas la boucle
+          try { if (ON[e.name]) ON[e.name](e.data); } catch (x) { console.error(e.name, x); }
+        }
+        if (p.phase === "recording") {
+          setText("time", clock(p.elapsed));
+          drawLevels(S.paused ? {} : p.levels);
+        }
+      }
+      await new Promise(r => setTimeout(r, S.phase === "recording" ? 100 : 250));
+    }
+  }
+
+  function wire() {
+    for (const k of ["mic", "spk"])
+      for (let i = 0; i < BARS; i++) $("m-" + k).append(el("i"));
+    for (const b of document.querySelectorAll("[data-go]"))
+      b.addEventListener("click", () => go(b.dataset.go));
+    const on = (id, f) => $(id).addEventListener("click", f);
+    on("start", () => { $("start").disabled = true;
+      call("start").then(ok => { if (!ok) $("start").disabled = S.phase !== "idle"; }); });
+    on("stop", () => { $("stop").disabled = true; call("stop"); });
+    on("pause", () => call("pause"));
+    on("pauseWork", () => call("pause"));
+    on("cancelWork", () => call("cancel"));
+    on("cancel", () => ask("Annuler l'enregistrement ?",
+      "La capture s'arrête et rien n'est lancé. L'audio déjà enregistré est conservé.",
+      "Arrêter", "Continuer", ok => { if (ok) call("cancel"); }));
+    on("mark", async () => {
+      const at = await call("mark");
+      if (at !== null) { S.marks++; drawMarks(); toast("Moment marqué à " + clock(at)); }
+    });
+    on("import", async () => { if (await call("import_audio")) go("record"); });
+    on("refresh", () => call("refresh_devices"));
+    on("pPlay", toggle);
+    $("pSeek").addEventListener("input", () => { P.dragging = true; setText("pTime", mmss(+$("pSeek").value)); });
+    $("pSeek").addEventListener("change", () => { P.dragging = false; if (P.ready) seekTo(+$("pSeek").value); });
+    $("pRate").addEventListener("change", () => { for (const a of P.els) a.playbackRate = +$("pRate").value; });
+    on("sEdit", () => editSummary(true));
+    on("sCancel", () => editSummary(false));
+    on("sSave", saveSummary);
+    on("tEdit", () => editText(true));
+    on("tCancel", () => editText(false));
+    on("tSave", saveText);
+    // Entrée passe à la ligne suivante au lieu de couper la phrase
+    $("mSegs").addEventListener("keydown", e => {
+      if (e.key !== "Enter" || !E.text || !e.target.classList.contains("say")) return;
+      e.preventDefault();
+      const next = e.target.parentElement.nextElementSibling;
+      if (next) next.querySelector(".say").focus();
+    });
+    on("mRename", () => askName("Renommer la réunion", "Titre", S.meeting.title, 120,
+      "Laissez vide pour revenir à la date.", async v => {
+        const r = await edit("rename", v);
+        if (r) { applyMeeting(r); toast("Réunion renommée"); }
+      }));
+    on("nameYes", () => named(true));
+    on("nameNo", () => named(false));
+    $("nameInput").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); named(true); } });
+    $("nameDlg").addEventListener("cancel", e => { e.preventDefault(); named(false); });
+    on("mNext", () => { S.last = S.meeting.id; resume(S.meeting.id); });
+    on("restart", () => call("restart"));
+    on("checkLlm", async () => {
+      if (await call("check_llm") === false) toast("Ollama ne répond pas ou n'a aucun modèle.", "warn");
+    });
+    on("askYes", () => answered(true));
+    on("askNo", () => answered(false));
+    $("ask").addEventListener("cancel", e => { e.preventDefault(); answered(false); });
+    for (const id of ["mic", "speaker", "language", "mode"])
+      $(id).addEventListener("change", async () => {
+        if (!await call("set_option", id, $(id).value)) reload();
+      });
+    $("q").addEventListener("input", drawMeetings);
+    // un fichier déposé ne doit pas remplacer la page
+    for (const n of ["dragover", "drop"])
+      document.addEventListener(n, e => e.preventDefault());
+  }
+
+  async function boot() {
+    api = window.pywebview.api;
+    wire();
+    go("home");
+    while (!await reload()) await new Promise(r => setTimeout(r, 500));
+    loop();
+  }
+  if (window.pywebview && window.pywebview.api && window.pywebview.api.poll) boot();
+  else window.addEventListener("pywebviewready", boot, { once: true });
+})();

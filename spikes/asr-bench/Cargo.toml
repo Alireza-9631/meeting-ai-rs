@@ -1,0 +1,18 @@
+[package]
+name = "asr-bench"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# NVIDIA GPU (needs the CUDA toolkit to build): cargo build -r -p asr-bench -F cuda
+cuda = ["whisper-rs/cuda"]
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+audio = { path = "../../crates/audio" }
+whisper-rs = "0.16"
