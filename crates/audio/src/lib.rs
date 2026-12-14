@@ -178,7 +178,11 @@ pub fn resample(input: &[f32], from: u32, to: u32) -> Result<Vec<f32>> {
         out.extend_from_slice(&rs.process(&[&input[pos..pos + chunk]], None)?[0]);
         pos += chunk;
     }
-    out.extend_from_slice(&rs.process_partial(Some(&[&input[pos..]]), None)?[0]);
+    // rubato refuses an empty last piece ("Insufficient buffer size 0"): it
+    // happens when the length is a whole number of chunks
+    if pos < input.len() {
+        out.extend_from_slice(&rs.process_partial(Some(&[&input[pos..]]), None)?[0]);
+    }
     // flush the filter's delay
     out.extend_from_slice(&rs.process_partial::<&[f32]>(None, None)?[0]);
     let delay = rs.output_delay();
@@ -204,6 +208,17 @@ mod tests {
         // zero crossings of a 440 Hz tone over 2 s: ~1760
         let zc = y.windows(2).filter(|w| (w[0] < 0.0) != (w[1] < 0.0)).count();
         assert!((1740..=1780).contains(&zc), "{zc}");
+    }
+
+    #[test]
+    fn resample_any_length_even_whole_chunks() {
+        // a length that is an exact multiple of the 4096-sample chunk left an
+        // empty last piece, which rubato refuses (seen on a real WAV meeting)
+        for n in [1, 4095, 4096, 4097, 8192, 4096 * 10, 4096 * 10 + 1] {
+            let x: Vec<f32> = tone(48_000, 1.0, 440.0).into_iter().cycle().take(n).collect();
+            let y = resample(&x, 48_000, 16_000).unwrap_or_else(|e| panic!("{n} samples: {e}"));
+            assert_eq!(y.len(), n / 3, "{n} samples");
+        }
     }
 
     #[test]
