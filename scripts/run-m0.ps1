@@ -82,6 +82,11 @@ $gpu = (& nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,n
 $cpu = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name
 $ram = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB)
 Write-Host "   GPU: $gpu`n   CPU: $cpu`n   RAM: $ram GB"
+# At most 8 CUDA compiles at a time. With 22 (one per CPU thread) on the
+# user's laptop, llama.cpp's heaviest GPU file came out damaged (LNK1136);
+# with 8 it built in 8 minutes.
+if (-not $env:NUM_JOBS) { $env:NUM_JOBS = "8" }
+
 # Use a COMPLETE Visual Studio that has the C++ tools. Without this, the build
 # picks the newest one even when it is a broken install (seen: VS 2026
 # Community incomplete next to a good Build Tools 2022).

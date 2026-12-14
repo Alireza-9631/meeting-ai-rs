@@ -91,6 +91,9 @@ It must end with `ALL OK`.
 
 - `CUDA_PATH not set` / `nvcc not found`: open a new terminal after the CUDA install.
 - `Unable to find libclang`: set `LIBCLANG_PATH` (step 4).
+- `LNK1136 fichier non valide ou endommagé` on a `.obj` of ggml-cuda: too many
+  CUDA compiles at once. Delete `target\release\build\llama-cpp-sys-2` and build
+  with `$env:NUM_JOBS = "8"` (the M0 script does this).
 - `linker link.exe not found`: the C++ part of Build Tools is missing (step 2).
 - `Generator Visual Studio 18 2026 could not find any instance`: an
   incomplete Visual Studio is installed next to a good one. The M0 script
