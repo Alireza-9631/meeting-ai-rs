@@ -21,7 +21,7 @@ where `cl` works), then:
 ```powershell
 cd meeting-ai-rs
 powershell -ExecutionPolicy Bypass -File scripts\run-m0.ps1 `
-    -Session "$env:USERPROFILE\MeetingAI\<a real meeting folder>" `
+    -Session "$env:USERPROFILE\MeetingAI\Enregistrements\<a real meeting folder>" `
     -PythonApp "C:\path\to\meeting-ai"
 ```
 
@@ -34,7 +34,7 @@ The script builds with CUDA, downloads ~11 GB of models into `models\`
 
 ```powershell
 cargo run -r -p capture -- list
-cargo run -r -p capture -- record --out "$env:USERPROFILE\MeetingAI" --seconds 60
+cargo run -r -p capture -- record --out "$env:USERPROFILE\MeetingAI\Enregistrements" --seconds 60
 ```
 
 Play a video during the test, then: unplug/replug the headset mid-run (the
@@ -50,6 +50,19 @@ cargo tauri build          # installer in target\release\bundle\nsis
 ```
 
 Note the installer size, the startup time and the memory in Task Manager.
+Open a meeting: play it, rename a speaker, edit a line. The Python app must
+then show the same changes (and the original stays in `transcript.original.json`).
+
+**Interop with the Python app** (temporary folder only; proves on Windows
+that the two lock styles see each other):
+
+```powershell
+cargo build -p meetingai-core --example core_cli
+C:\path\to\meeting-ai\.venv\Scripts\python.exe scripts\interop_check.py `
+    --python-app C:\path\to\meeting-ai --cli target\debug\examples\core_cli.exe
+```
+
+It must end with `ALL OK`.
 
 ## Troubleshooting
 

@@ -8,17 +8,23 @@ The Python app stays the product until parity (milestone M7). Roadmap:
 `docs/rust-roadmap.md` in the Python repo. Session folders use the same
 format, so both apps read each other's meetings.
 
-## Status: M0 (spikes)
+## Status
 
-| path | what it proves |
+M0 (spikes) written, waiting for the measurements on the NVIDIA PC.
+M1 (core) done here: `crates/core` lists, opens, edits and locks the
+Python app's meetings, and the Tauri shell's meeting page runs on it.
+
+| path | what it is |
 |---|---|
+| `crates/core` | sessions, locks, settings, library, editing, disk, logs (port of `meetingai/core`) |
 | `crates/audio` | decode Opus/WAV/FLAC/MP3 to 16 kHz mono; crash-safe Opus writer |
 | `spikes/asr-bench` | whisper.cpp transcription of a session, timed, same output as the baseline |
 | `spikes/llm-bench` | llama.cpp summary in-process: streaming, speed, instant cancel |
 | `spikes/capture` | WASAPI mic + loopback to two Opus tracks (Windows) |
-| `spikes/shell` | Tauri 2 window running today's pages (`ui/`) |
+| `spikes/shell` | Tauri 2 window running today's pages (`ui/`): library and meeting page are real |
 | `scripts/baseline_faster_whisper.py` | today's engine on the same meeting, for comparison |
 | `scripts/run-m0.ps1` | runs every measurement on the Windows PC |
+| `scripts/interop_check.py` | proves Rust and Python read, edit and lock each other's meetings |
 
 Results and decisions: `docs/decisions.md`. Windows setup: `docs/setup-windows.md`.
 
@@ -26,6 +32,7 @@ Results and decisions: `docs/decisions.md`. Windows setup: `docs/setup-windows.m
 
 ```sh
 cargo test                                   # CPU, any OS (shell excluded)
+cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings   # as CI
 cargo build -r -p asr-bench -p llm-bench --features "asr-bench/cuda,llm-bench/cuda"
 ```
 

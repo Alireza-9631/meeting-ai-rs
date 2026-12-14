@@ -1,53 +1,45 @@
 //! M0 spike: the Tauri window with the Python app's pages.
 //!
-//! Only the home page's data is real (`meetings`, read from the session
-//! folders); other commands answer "not yet" so the page stays usable.
+//! The library and the meeting page are real (through `meetingai-core`:
+//! list, open, listen, edit, rename); recording and AI are not wired yet.
 //! What this measures: start-up time, memory, installer size, and that the
 //! existing HTML/CSS/JS work unchanged in Tauri.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::path::PathBuf;
 
+use base64::Engine as _;
+use meetingai_core::editing::{self as e, EditError, MeetingView};
+use meetingai_core::{config, library, paths};
 use serde_json::{json, Value};
 
-/// Where the meetings are: %USERPROFILE%\MeetingAI (as the installed Python app),
-/// or MEETINGAI_DIR.
+/// Where the meetings are: the Python app's setting (`record_dir` in
+/// %LOCALAPPDATA%\MeetingAI\config.json), else %USERPROFILE%\MeetingAI\Enregistrements.
+/// MEETINGAI_DIR overrides it (tests).
 fn root() -> PathBuf {
     if let Some(d) = std::env::var_os("MEETINGAI_DIR") {
         return d.into();
     }
-    let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).unwrap_or_default();
-    PathBuf::from(home).join("MeetingAI")
+    let (c, _) = config::load(&paths::config_file());
+    paths::record_dir(c.get("record_dir").and_then(Value::as_str).unwrap_or(""))
 }
 
-/// Same list as the Python library (simplified: no locks, sizes or durations).
-fn list(root: &std::path::Path) -> Vec<Value> {
-    let mut out = Vec::new();
-    let Ok(entries) = std::fs::read_dir(root) else { return out };
-    for e in entries.flatten() {
-        let dir = e.path();
-        let Ok(text) = std::fs::read_to_string(dir.join("session.json")) else { continue };
-        let Ok(m) = serde_json::from_str::<Value>(&text) else { continue };
-        let Some(ts) = m.get("ts").and_then(Value::as_str) else { continue };
-        let state = m.get("state").and_then(Value::as_str).unwrap_or("recorded");
-        if state == "empty" {
-            continue;
-        }
-        let status = if state == "recording" { "recorded" } else { state };
-        out.push(json!({
-            "id": e.file_name().to_string_lossy(),
-            "ts": ts,
-            "status": status,
-            "title": m.get("title").and_then(Value::as_str).unwrap_or(""),
-            "minutes": null, "size": 0,
-            "marks": m.get("marks").and_then(Value::as_array).map_or(0, |a| a.len()),
-            "has_text": dir.join("transcript.json").exists(),
-            "has_minutes": dir.join("minutes.json").exists(),
-            "next_stage": null,
-        }));
+fn arg(args: &[Value], i: usize) -> Option<&str> {
+    args.get(i).and_then(Value::as_str)
+}
+
+/// The page gets the updated meeting, or an error code (missing, busy,
+/// invalid, stale, io), as with the Python app.
+fn answer(r: Result<MeetingView, EditError>) -> Value {
+    match r {
+        Ok(v) => serde_json::to_value(v).unwrap_or(Value::Null),
+        Err(err) => json!(err.code()),
     }
-    out.sort_by(|a, b| b["ts"].as_str().cmp(&a["ts"].as_str()));
-    out
+}
+
+fn edit(args: &[Value], change: impl FnOnce(&mut meetingai_core::Session, &[Value]) -> e::Result<()>) -> Value {
+    let Some(id) = arg(args, 0) else { return json!("missing") };
+    answer(e::edit(&root(), id, |s| change(s, &args[1..])))
 }
 
 // The page calls every command as invoke(name, { args: [...] }).
@@ -73,33 +65,74 @@ fn poll(args: Vec<Value>) -> Value {
 #[tauri::command]
 fn meetings(args: Vec<Value>) -> Value {
     let _ = args;
-    Value::Array(list(&root()))
+    serde_json::to_value(library::meetings(&root())).unwrap_or(json!([]))
 }
 
 #[tauri::command]
-fn meeting(args: Vec<Value>) -> Result<Value, String> {
-    let id = args.first().and_then(Value::as_str).ok_or("id manquant")?;
-    // an id is a folder name of the list, never a path
-    let found = list(&root()).into_iter().find(|m| m["id"] == id).ok_or("introuvable")?;
-    let dir = root().join(id);
-    let read = |f: &str| -> Value {
-        std::fs::read_to_string(dir.join(f)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null)
+fn meeting(args: Vec<Value>) -> Value {
+    arg(&args, 0).and_then(|id| e::view(&root(), id)).map_or(Value::Null, |v| json!(v))
+}
+
+/// A piece of a track for the player, in base64 (as the page expects).
+#[tauri::command]
+fn audio(args: Vec<Value>) -> Value {
+    let (Some(id), Some(track), Some(offset)) = (arg(&args, 0), arg(&args, 1), args.get(2).and_then(Value::as_u64))
+    else {
+        return Value::Null;
     };
-    let tr = read("transcript.json");
-    let mut m = found;
-    m["transcript"] = tr.get("text").cloned().unwrap_or(json!(""));
-    m["segments"] = tr.get("segments").cloned().unwrap_or(json!([]));
-    m["summary"] = read("minutes.json").get("text").cloned().unwrap_or(json!(""));
-    m["speakers"] = json!([]);
-    m["moments"] = json!([]);
-    m["tracks"] = json!({});
-    m["rev"] = json!("m0");
-    Ok(m)
+    let Some(s) = library::find(&root(), id) else { return Value::Null };
+    match e::read_chunk(&s, track, offset) {
+        Some((data, info)) => json!({
+            "data": base64::engine::general_purpose::STANDARD.encode(data),
+            "size": info.size, "type": info.mime,
+        }),
+        None => Value::Null,
+    }
+}
+
+fn strings(v: Option<&Value>) -> Option<Vec<String>> {
+    v?.as_array()?.iter().map(|x| x.as_str().map(String::from)).collect()
+}
+
+#[tauri::command]
+fn save_transcript(args: Vec<Value>) -> Value {
+    edit(&args, |s, a| {
+        let texts = strings(a.first()).ok_or(EditError::Invalid)?;
+        e::save_texts(s, &texts, arg(a, 1).unwrap_or(""))
+    })
+}
+
+#[tauri::command]
+fn save_summary(args: Vec<Value>) -> Value {
+    edit(&args, |s, a| e::save_minutes(s, arg(a, 0).ok_or(EditError::Invalid)?, arg(a, 1).unwrap_or("")))
+}
+
+#[tauri::command]
+fn rename_speaker(args: Vec<Value>) -> Value {
+    edit(&args, |s, a| {
+        let (old, new) = (arg(a, 0).ok_or(EditError::Invalid)?, arg(a, 1).ok_or(EditError::Invalid)?);
+        e::rename_speaker(s, old, new, arg(a, 2).unwrap_or(""))
+    })
+}
+
+#[tauri::command]
+fn rename(args: Vec<Value>) -> Value {
+    edit(&args, |s, a| e::set_title(s, arg(a, 0).ok_or(EditError::Invalid)?))
 }
 
 fn main() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![state, poll, meetings, meeting])
+        .invoke_handler(tauri::generate_handler![
+            state,
+            poll,
+            meetings,
+            meeting,
+            audio,
+            save_transcript,
+            save_summary,
+            rename_speaker,
+            rename
+        ])
         .run(tauri::generate_context!())
         .expect("error while running Meeting AI");
 }

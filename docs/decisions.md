@@ -67,6 +67,31 @@ Decision: _pending the Windows run (drift over 60 min, device unplug)_.
 
 Decision: _pending installer size_.
 
+## 5. M1 core — same files as the Python app
+
+Done in `crates/core` (65 tests, every one checked by an injected bug;
+two missed bugs got new tests). `scripts/interop_check.py` passes on Linux:
+each app lists, opens and edits the other's meetings, the revision hash is
+identical, settings survive a round trip with unknown keys kept, and each
+sees the other's session lock. The Tauri meeting page was driven for real
+(list, open, play, rename speaker, rename blocked while locked, then allowed).
+
+Choices made:
+- Same settings file as the installed Python app
+  (`%LOCALAPPDATA%\MeetingAI\config.json`), same defaults and type rules.
+  Meetings in `%USERPROFILE%\MeetingAI\Enregistrements` unless `record_dir`
+  is absolute. (M0 tools first used `MeetingAI` itself: fixed.)
+- Locks: Rust `File::try_lock` (LockFileEx, whole file) vs Python
+  `msvcrt.locking` (byte 0). They overlap, so they exclude each other;
+  **to confirm on Windows** with `interop_check.py`.
+- A session we hold ourselves shows as "working" (Python's `describe`
+  would claim our own lock and show "interrupted").
+- Python's `str.isprintable` is approximated (controls, separators other
+  than space, invisible format marks, private use).
+
+Not yet in M1: CI only runs once the GitHub repo exists
+(`.github/workflows/ci.yml`, Windows runner).
+
 ## Still open (from the roadmap)
 
 - Minimum PC (GPU VRAM, RAM) — from the Windows numbers above.

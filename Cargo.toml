@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/audio",
+    "crates/core",
     "spikes/asr-bench",
     "spikes/llm-bench",
     "spikes/capture",
@@ -11,6 +12,8 @@ members = [
 # and is built on its own: `cargo build -p shell`.
 default-members = [
     "crates/audio",
+    "crates/core",
+    "crates/core",
     "spikes/asr-bench",
     "spikes/llm-bench",
     "spikes/capture",
@@ -26,7 +29,7 @@ publish = false
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
 
 [profile.release]
 debug = "line-tables-only"
