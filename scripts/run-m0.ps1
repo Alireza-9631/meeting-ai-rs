@@ -37,6 +37,14 @@ Set-Location $Root
 $Models = Join-Path $Root "models"
 $Results = Join-Path $Root "results"
 New-Item -ItemType Directory -Force $Models, $Results | Out-Null
+
+# A wrong -PythonApp only shows up after the downloads: check it now.
+if ($PythonApp -and -not (Test-Path "$PythonApp\.venv\Scripts\python.exe")) {
+    Write-Host "-PythonApp `"$PythonApp`" has no .venv\Scripts\python.exe." -ForegroundColor Red
+    Write-Host "Give the folder of the Python app's development copy (made by Setup_Dev.bat)," -ForegroundColor Red
+    Write-Host "or leave -PythonApp out to skip the comparison with today's engine." -ForegroundColor Red
+    exit 1
+}
 $Log = Join-Path $Results "run-m0.log"
 "=== run-m0 $(Get-Date -Format s) ===" | Out-File $Log -Encoding utf8
 $Failed = @()
@@ -103,7 +111,12 @@ if ($CudaArch) {
 
 # ---------------------------------------------------------------- 2. build
 $Bin = Join-Path $Root "target\release"
-if (-not $SkipBuild) {
+$Programs = "asr-bench.exe", "llm-bench.exe", "examples\minutes.exe"
+$Missing = $Programs | Where-Object { -not (Test-Path (Join-Path $Bin $_)) }
+if ($SkipBuild -and $Missing) {
+    Write-Host "   -SkipBuild ignored, not built yet: $($Missing -join ', ')" -ForegroundColor Yellow
+}
+if (-not $SkipBuild -or $Missing) {
     Step "Building asr-bench + llm-bench with CUDA (first time: 10-30 min)" {
         cargo build --release -p asr-bench -p llm-bench --features "asr-bench/cuda,llm-bench/cuda"
     }
