@@ -1,0 +1,21 @@
+[package]
+name = "recorder"
+description = "Two-track meeting recording: mic (Moi) + PC sound (Autres) into a session"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+audio = { path = "../audio" }
+log = "0.4"
+meetingai-core = { path = "../core" }
+serde_json.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+wasapi = "0.28"
+windows-sys = { version = "0.59", features = ["Win32_System_Power"] }
+
+[dev-dependencies]
+tempfile = "3"

@@ -13,14 +13,17 @@ format, so both apps read each other's meetings.
 M0 (spikes) written, waiting for the measurements on the NVIDIA PC.
 M1 (core) done here: `crates/core` lists, opens, edits and locks the
 Python app's meetings, and the Tauri shell's meeting page runs on it.
+M2 (recording) done here with test devices: `crates/recorder`; the real
+devices (WASAPI) and a two-hour meeting are to be tried on the Windows PC.
 
 | path | what it is |
 |---|---|
 | `crates/core` | sessions, locks, settings, library, editing, disk, logs (port of `meetingai/core`) |
+| `crates/recorder` | two-track recording: pause, marks, lost device, disk, auto-stop, crash-safe; import |
 | `crates/audio` | decode Opus/WAV/FLAC/MP3 to 16 kHz mono; crash-safe Opus writer |
 | `spikes/asr-bench` | whisper.cpp transcription of a session, timed, same output as the baseline |
 | `spikes/llm-bench` | llama.cpp summary in-process: streaming, speed, instant cancel |
-| `spikes/capture` | WASAPI mic + loopback to two Opus tracks (Windows) |
+| `spikes/capture` | command-line recording with the real recorder (`--tone` works on any OS) |
 | `spikes/shell` | Tauri 2 window running today's pages (`ui/`): library and meeting page are real |
 | `scripts/baseline_faster_whisper.py` | today's engine on the same meeting, for comparison |
 | `scripts/run-m0.ps1` | runs every measurement on the Windows PC |

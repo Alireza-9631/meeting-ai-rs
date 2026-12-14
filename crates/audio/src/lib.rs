@@ -31,6 +31,17 @@ pub fn decode_16k_mono(path: &Path) -> Result<Vec<f32>> {
     Ok(samples)
 }
 
+/// True if at least some audio can be decoded (cheap: stops at the first samples).
+pub fn readable(path: &Path) -> bool {
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    let got = if ext == "opus" || (ext == "ogg" && is_ogg_opus(path).unwrap_or(false)) {
+        decode_ogg_opus_limit(path, 1).map(|v| v.len())
+    } else {
+        decode_symphonia_limit(path, 1).map(|(v, _)| v.len())
+    };
+    got.is_ok_and(|n| n > 0)
+}
+
 /// True when the first Ogg packet is an Opus header.
 fn is_ogg_opus(path: &Path) -> Result<bool> {
     let mut r = ogg::PacketReader::new(BufReader::new(File::open(path)?));
@@ -41,6 +52,11 @@ fn is_ogg_opus(path: &Path) -> Result<bool> {
 }
 
 fn decode_ogg_opus(path: &Path) -> Result<Vec<f32>> {
+    decode_ogg_opus_limit(path, usize::MAX)
+}
+
+/// Stops once more than `limit` samples (after pre-skip) are decoded.
+fn decode_ogg_opus_limit(path: &Path, limit: usize) -> Result<Vec<f32>> {
     let file = File::open(path).with_context(|| format!("open {}", path.display()))?;
     let mut reader = ogg::PacketReader::new(BufReader::new(file));
     let head = reader.read_packet()?.context("empty ogg file")?;
@@ -74,11 +90,18 @@ fn decode_ogg_opus(path: &Path) -> Result<Vec<f32>> {
         for frame in buf[..got * n].chunks_exact(n) {
             out.push(frame.iter().sum::<f32>() / n as f32);
         }
+        if out.len() >= pre_skip.saturating_add(limit) {
+            break;
+        }
     }
     Ok(out.split_off(pre_skip.min(out.len())))
 }
 
 fn decode_symphonia(path: &Path) -> Result<(Vec<f32>, u32)> {
+    decode_symphonia_limit(path, usize::MAX)
+}
+
+fn decode_symphonia_limit(path: &Path, limit: usize) -> Result<(Vec<f32>, u32)> {
     use symphonia::core::audio::SampleBuffer;
     use symphonia::core::codecs::{DecoderOptions, CODEC_TYPE_NULL};
     use symphonia::core::errors::Error;
@@ -125,6 +148,9 @@ fn decode_symphonia(path: &Path) -> Result<(Vec<f32>, u32)> {
         sb.copy_interleaved_ref(decoded);
         for frame in sb.samples().chunks_exact(n) {
             out.push(frame.iter().sum::<f32>() / n as f32);
+        }
+        if out.len() >= limit {
+            break;
         }
     }
     Ok((out, rate))
@@ -213,6 +239,23 @@ mod tests {
         let y = decode_16k_mono(&p).unwrap();
         let secs = y.len() as f64 / 16_000.0;
         assert!((3.9..=5.3).contains(&secs), "{secs}");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn readable_says_yes_only_to_audio() {
+        let dir = std::env::temp_dir().join(format!("mai-read-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("a.opus");
+        let mut w = OpusWriter::create(&p, 24_000).unwrap();
+        w.write(&tone(16_000, 1.0, 300.0)).unwrap();
+        w.finish().unwrap();
+        assert!(readable(&p));
+        for (name, bytes) in [("b.flac", &b"S"[..]), ("c.opus", b"OggS garbage"), ("d.wav", b"")] {
+            std::fs::write(dir.join(name), bytes.repeat(600)).unwrap();
+            assert!(!readable(&dir.join(name)), "{name}");
+        }
+        assert!(!readable(&dir.join("missing.mp3")));
         std::fs::remove_dir_all(&dir).ok();
     }
 

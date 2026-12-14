@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/audio",
     "crates/core",
+    "crates/recorder",
     "spikes/asr-bench",
     "spikes/llm-bench",
     "spikes/capture",
@@ -13,7 +14,7 @@ members = [
 default-members = [
     "crates/audio",
     "crates/core",
-    "crates/core",
+    "crates/recorder",
     "spikes/asr-bench",
     "spikes/llm-bench",
     "spikes/capture",

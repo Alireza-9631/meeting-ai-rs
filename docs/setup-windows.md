@@ -30,16 +30,19 @@ The script builds with CUDA, downloads ~11 GB of models into `models\`
 
 ## Manual parts
 
-**Capture** (records 60 s of mic + PC sound into a Python-compatible session):
+**Recording** (M2 recorder; devices and folder come from the Python app's settings):
 
 ```powershell
 cargo run -r -p capture -- list
-cargo run -r -p capture -- record --out "$env:USERPROFILE\MeetingAI\Enregistrements" --seconds 60
+cargo run -r -p capture -- record                 # Enter = stop, p = pause, m = mark
 ```
 
-Play a video during the test, then: unplug/replug the headset mid-run (the
-track must recover), and open the new meeting in today's Python app (it must
-list and play it).
+To try during the test: play a video, stay silent for minutes, press `p`
+then `p` again, press `m`, unplug the headset and plug it back (the track
+must come back by itself), and once let it run **two hours**. Also kill it
+from Task Manager mid-recording: the meeting must then be offered for
+resumption, with at most a couple of seconds lost. Open each recording in
+the Python app and in the Rust window (`cargo tauri dev`).
 
 **Shell** (Tauri window with today's pages):
 

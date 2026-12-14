@@ -92,6 +92,29 @@ Choices made:
 Not yet in M1: CI only runs once the GitHub repo exists
 (`.github/workflows/ci.yml`, Windows runner).
 
+## 6. M2 recording
+
+`crates/recorder`, tested here with fake devices and a hand-driven clock
+(17 tests; 22 injected bugs, all caught but one that cannot fail in Rust),
+plus a real crash test: the test kills a recording process and checks that
+the meeting is offered for resumption with at most ~2 s lost.
+`capture record --tone` made a recording that the Python app lists and
+decodes (5.0 s, mark kept) and that the Rust window plays.
+
+Changes from the Python app:
+- A lost device comes back by itself (Python: stop and restart). Its gap
+  is silence, so the tracks stay aligned.
+- Both tracks end at the same length (padded to the clock at stop).
+- The watchdog stops the tracks itself when the disk is full or at
+  auto-stop, then tells the app; slow UI cannot let the disk fill up.
+- Import copies the file as is (like Python). WebM is accepted by
+  extension but not decodable by symphonia: refused as "pas d'audio".
+- Windows resamples to 16 kHz mono (WASAPI autoconvert); no own resampler.
+
+Not done in M2: the "Enregistrer" page is not wired to the recorder yet
+(engine + page = M5). **To do on the PC**: real devices, unplugging, two
+hours, Task-Manager kill (see `docs/setup-windows.md`).
+
 ## Still open (from the roadmap)
 
 - Minimum PC (GPU VRAM, RAM) — from the Windows numbers above.
