@@ -25,8 +25,13 @@ powershell -ExecutionPolicy Bypass -File scripts\run-m0.ps1 `
     -PythonApp "C:\path\to\meeting-ai"
 ```
 
-The script builds with CUDA, downloads ~11 GB of models into `models\`
-(`-Quick`: ~3 GB), runs every test and writes `results\summary.md`.
+The script builds with CUDA for your card only (it reads the GPU generation
+from `nvidia-smi`: RTX 4070 Laptop = 89), downloads ~20 GB of models into
+`models\` (`-Quick`: ~3 GB), runs every test and writes `results\summary.md`.
+The main pair it measures is the planned default for NVIDIA cards with
+8 GB: **Whisper large-v3-turbo** and **Qwen2.5-7B** (today's Ollama model),
+each against today's engine on the same model. The M4 minutes run uses a
+copy of the meeting; your meeting itself is not changed.
 
 ## Manual parts
 
@@ -60,6 +65,7 @@ then show the same changes (and the original stays in `transcript.original.json`
 the minutes and the state are rewritten):
 
 ```powershell
+$env:CMAKE_CUDA_ARCHITECTURES = "89"     # your card only: much shorter build
 cargo build -r -p summary --features cuda --example minutes
 target\release\examples\minutes.exe models\qwen2.5-7b-instruct-q4_k_m.gguf C:\copie\meeting_... --out C:\copie
 target\release\examples\minutes.exe models\qwen2.5-7b-instruct-q4_k_m.gguf C:\copie\meeting_... --cancel-after 5
@@ -85,6 +91,9 @@ It must end with `ALL OK`.
 - `CUDA_PATH not set` / `nvcc not found`: open a new terminal after the CUDA install.
 - `Unable to find libclang`: set `LIBCLANG_PATH` (step 4).
 - Build very slow the first time: whisper.cpp and llama.cpp compile CUDA
-  kernels for several GPU generations; later builds are incremental.
+  kernels for every GPU generation unless `CMAKE_CUDA_ARCHITECTURES` is set
+  (the M0 script sets it; for your own builds: `$env:CMAKE_CUDA_ARCHITECTURES = "89"`).
+  Never set it for a build you give to others: it would only run on your
+  card's generation. Later builds are incremental.
 - Out of GPU memory with the 7-8B models on a 6-8 GB card: re-run llm-bench
   with `--gpu-layers 20` (part of the model then runs on the CPU).

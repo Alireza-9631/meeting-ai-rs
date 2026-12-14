@@ -151,8 +151,28 @@ Findings:
 Not done in M4: the page's "Régénérer" button and progress display (M5),
 model download (M3/M6).
 
+## 8. Default models on NVIDIA (decided with the user, 14 December)
+
+Reference PC: the user's **RTX 4070 Laptop, 8 GB**. Defaults for NVIDIA
+cards with 8 GB or more:
+- transcription: **Whisper large-v3-turbo** (Python app today: `small`);
+- minutes: **Qwen2.5-7B-Instruct Q4_K_M** (same model as today's
+  `qwen2.5:7b` in Ollama), ~5-6 GB with a long meeting's context.
+The two run one after the other, never loaded together (M3/M5 must unload
+Whisper before the summary). Cards under 8 GB: smaller models, to be set
+from the M0 numbers. Laptops: full speed only on the charger.
+`run-m0.ps1` measures exactly this pair, each against today's engine with
+the same model, so the whisper.cpp / CTranslate2 choice compares like with
+like. The Rust `config.json` defaults stay identical to Python's while both
+apps share the file; the new defaults apply when the Rust app picks models
+(M3/M6).
+
+Dev builds compile CUDA for the local card only (`CMAKE_CUDA_ARCHITECTURES`,
+read by both whisper-rs-sys and llama-cpp-sys-2); release builds keep all
+generations.
+
 ## Still open (from the roadmap)
 
-- Minimum PC (GPU VRAM, RAM) — from the Windows numbers above.
+- Minimum PC (GPU VRAM, RAM) — from the Windows numbers above (8 GB reference).
 - Models in the installer or downloaded at first run.
 - Commercial timeline.
