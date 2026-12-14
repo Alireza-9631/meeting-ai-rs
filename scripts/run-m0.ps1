@@ -82,21 +82,6 @@ $gpu = (& nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,n
 $cpu = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name
 $ram = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB)
 Write-Host "   GPU: $gpu`n   CPU: $cpu`n   RAM: $ram GB"
-# whisper-rs-sys reads the C headers with libclang, which on the user's PC did
-# not find its own headers ("'stdbool.h' file not found"); it then used Linux
-# bindings that do not compile on Windows. Point it at LLVM's header folder.
-if (-not $env:BINDGEN_EXTRA_CLANG_ARGS) {
-    $llvm = if ($env:LIBCLANG_PATH) { Split-Path -Parent $env:LIBCLANG_PATH } else { Join-Path $env:ProgramFiles "LLVM" }
-    $hdr = Get-ChildItem (Join-Path $llvm "lib\clang\*\include\stdbool.h") -ErrorAction SilentlyContinue |
-        Sort-Object { [int]($_.Directory.Parent.Name -replace '\D.*$', '') } | Select-Object -Last 1
-    if ($hdr) {
-        $env:BINDGEN_EXTRA_CLANG_ARGS = "-I`"$($hdr.DirectoryName -replace '\\', '/')`""
-        Write-Host "   clang headers: $($hdr.DirectoryName)"
-    } else {
-        Write-Host "   clang headers not found under $llvm (whisper.cpp bindings may fail)" -ForegroundColor Yellow
-    }
-}
-
 # At most 8 CUDA compiles at a time. With 22 (one per CPU thread) on the
 # user's laptop, llama.cpp's heaviest GPU file came out damaged (LNK1136);
 # with 8 it built in 8 minutes.
@@ -124,6 +109,23 @@ if (Test-Path $vswhere) {
         Write-Host "   MISSING Visual Studio C++ tools (see docs\setup-windows.md)" -ForegroundColor Yellow
     }
 }
+# whisper-rs-sys reads the C headers with libclang. On the user's PC it found
+# neither its own headers (stdbool.h) nor Microsoft's (stdio.h: it looked in a
+# broken VS 2026) and fell back to Linux bindings that fail on Windows. Give
+# it the folders explicitly: LLVM's headers, then the developer environment's.
+if (-not $env:BINDGEN_EXTRA_CLANG_ARGS) {
+    $llvm = if ($env:LIBCLANG_PATH) { Split-Path -Parent $env:LIBCLANG_PATH } else { Join-Path $env:ProgramFiles "LLVM" }
+    $hdr = Get-ChildItem (Join-Path $llvm "lib\clang\*\include\stdbool.h") -ErrorAction SilentlyContinue |
+        Sort-Object { [int]($_.Directory.Parent.Name -replace '\D.*$', '') } | Select-Object -Last 1
+    $dirs = @()
+    if ($hdr) { $dirs += $hdr.DirectoryName }
+    else { Write-Host "   clang headers not found under $llvm" -ForegroundColor Yellow }
+    if ($env:INCLUDE) { $dirs += $env:INCLUDE -split ';' | Where-Object { $_ } }
+    else { Write-Host "   no Visual Studio INCLUDE folders: whisper.cpp bindings may fail" -ForegroundColor Yellow }
+    $env:BINDGEN_EXTRA_CLANG_ARGS = ($dirs | ForEach-Object { "-I`"$($_.TrimEnd('\') -replace '\\', '/')`"" }) -join ' '
+    Write-Host "   clang include folders: $($dirs.Count)"
+}
+
 # Build the CUDA code for this card only (e.g. RTX 4070 = 8.9 -> 89): much
 # faster to compile than every GPU generation. Test builds only: the app we
 # ship must keep all generations.
