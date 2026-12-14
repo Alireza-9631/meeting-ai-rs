@@ -91,6 +91,12 @@ It must end with `ALL OK`.
 
 - `CUDA_PATH not set` / `nvcc not found`: open a new terminal after the CUDA install.
 - `Unable to find libclang`: set `LIBCLANG_PATH` (step 4).
+- `linker link.exe not found`: the C++ part of Build Tools is missing (step 2).
+- `Generator Visual Studio 18 2026 could not find any instance`: an
+  incomplete Visual Studio is installed next to a good one. The M0 script
+  picks the complete one; for your own builds set
+  `$env:CMAKE_GENERATOR = "Visual Studio 17 2022"`, or repair/uninstall the
+  broken one in Visual Studio Installer.
 - Build very slow the first time: whisper.cpp and llama.cpp compile CUDA
   kernels for every GPU generation unless `CMAKE_CUDA_ARCHITECTURES` is set
   (the M0 script sets it; for your own builds: `$env:CMAKE_CUDA_ARCHITECTURES = "89"`).

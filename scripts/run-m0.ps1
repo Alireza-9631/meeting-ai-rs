@@ -74,6 +74,19 @@ $gpu = (& nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,n
 $cpu = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name
 $ram = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB)
 Write-Host "   GPU: $gpu`n   CPU: $cpu`n   RAM: $ram GB"
+# Use a COMPLETE Visual Studio that has the C++ tools. Without this, the build
+# picks the newest one even when it is a broken install (seen: VS 2026
+# Community incomplete next to a good Build Tools 2022).
+if (-not $env:CMAKE_GENERATOR) {
+    $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+    if (Test-Path $vswhere) {
+        # -latest skips incomplete installs
+        $vsv = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationVersion
+        $gen = @{ "16" = "Visual Studio 16 2019"; "17" = "Visual Studio 17 2022"; "18" = "Visual Studio 18 2026" }["$vsv".Split('.')[0]]
+        if ($gen) { $env:CMAKE_GENERATOR = $gen; Write-Host "   C++ tools: $gen ($vsv)" }
+        else { Write-Host "   MISSING Visual Studio C++ tools (see docs\setup-windows.md)" -ForegroundColor Yellow }
+    }
+}
 # Build the CUDA code for this card only (e.g. RTX 4070 = 8.9 -> 89): much
 # faster to compile than every GPU generation. Test builds only: the app we
 # ship must keep all generations.
