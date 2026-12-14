@@ -171,6 +171,19 @@ Dev builds compile CUDA for the local card only (`CMAKE_CUDA_ARCHITECTURES`,
 read by both whisper-rs-sys and llama-cpp-sys-2); release builds keep all
 generations.
 
+## 9. CUDA 13 (decided by the user, 14 December)
+
+The Rust app is built with the latest CUDA Toolkit (13.x). Consequences:
+- Supported cards: compute capability 7.5 and newer, i.e. **RTX 20 / GTX 16
+  series and later** (CUDA 13 dropped GTX 900/10 series and older). Those
+  older cards would use the CPU path.
+- Users need an NVIDIA driver **580 or newer**; the app must check the
+  driver at start and explain the update instead of failing.
+- The bundled ggml (whisper.cpp and llama.cpp) already supports CUDA 13
+  (its default GPU list drops the old generations under 13).
+- CTranslate2 is built for CUDA 12 today: if it cannot use CUDA 13, that
+  counts against it in the M3 choice. The Python app stays on CUDA 12.
+
 ## Still open (from the roadmap)
 
 - Minimum PC (GPU VRAM, RAM) — from the Windows numbers above (8 GB reference).

@@ -9,9 +9,10 @@ stay installed after M0 except what you want for development.
 3. **CMake** ≥ 3.24 — `winget install Kitware.CMake`.
 4. **LLVM** (for `libclang`, used by bindgen) — `winget install LLVM.LLVM`,
    then set `LIBCLANG_PATH=C:\Program Files\LLVM\bin`.
-5. **CUDA Toolkit 12.x** — https://developer.nvidia.com/cuda-downloads.
-   After install, `nvcc --version` must work in a new terminal. The NVIDIA
-   driver must be recent enough for that toolkit (`nvidia-smi` shows it).
+5. **CUDA Toolkit 13.x** (latest) — https://developer.nvidia.com/cuda-downloads.
+   After install, `nvcc --version` must work in a new terminal. CUDA 13
+   needs an NVIDIA driver **580 or newer** (`nvidia-smi` shows the version;
+   update it with the NVIDIA app if older).
 6. **Tauri CLI** (only for the shell spike) — `cargo install tauri-cli --version "^2"`.
    WebView2 is already part of Windows 10/11.
 
