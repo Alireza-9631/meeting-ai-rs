@@ -94,6 +94,12 @@ It must end with `ALL OK`.
 - `LNK1136 fichier non valide ou endommagé` on a `.obj` of ggml-cuda: too many
   CUDA compiles at once. Delete `target\release\build\llama-cpp-sys-2` and build
   with `$env:NUM_JOBS = "8"` (the M0 script does this).
+- whisper-rs-sys: `'stdbool.h' file not found`, then `attempt to compute
+  12_usize - 16_usize`: libclang does not find its own headers. Set
+  `$env:BINDGEN_EXTRA_CLANG_ARGS = '-I"C:/Program Files/LLVM/lib/clang/<version>/include"'`
+  (the M0 script does this).
+- `cublas64_12.dll is not found` in the Python comparison: the Python app's
+  venv needs `requirements-gpu.txt` (torch with CUDA 12), as for the app itself.
 - `linker link.exe not found`: the C++ part of Build Tools is missing (step 2).
 - `Generator Visual Studio 18 2026 could not find any instance`: an
   incomplete Visual Studio is installed next to a good one. The M0 script

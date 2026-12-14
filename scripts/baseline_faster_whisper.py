@@ -16,6 +16,7 @@ import argparse
 import glob
 import json
 import os
+import sys
 import time
 
 
@@ -29,6 +30,30 @@ def tracks(session):
     return out
 
 
+def gpu_dll_paths():
+    """Same as the Python app (meetingai/asr/gpu.py): cuBLAS 12 comes from the
+    torch package (requirements-gpu.txt). Without this, CUDA runs fail with
+    "cublas64_12.dll is not found". Uses find_spec: importing torch is slow."""
+    import importlib.util
+    import os
+    spec = importlib.util.find_spec("torch")
+    if not spec or not spec.origin:
+        print("[warn] torch not installed in this venv: no cuBLAS for the GPU "
+              "(install requirements-gpu.txt in the Python app)")
+        return
+    torch_dir = os.path.dirname(spec.origin)
+    dirs = [os.path.join(torch_dir, "lib")]
+    nv = os.path.join(os.path.dirname(torch_dir), "nvidia")
+    for root, _d, _f in os.walk(nv):
+        if root.endswith("bin"):
+            dirs.append(root)
+    for d in dirs:
+        if os.path.isdir(d):
+            if hasattr(os, "add_dll_directory"):
+                os.add_dll_directory(d)
+            os.environ["PATH"] = d + os.pathsep + os.environ["PATH"]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True, help="faster-whisper model folder")
@@ -39,6 +64,8 @@ def main():
     ap.add_argument("--out", default="results/fw")
     a = ap.parse_args()
 
+    if not a.cpu and sys.platform == "win32":
+        gpu_dll_paths()
     from faster_whisper import WhisperModel
     from faster_whisper.audio import decode_audio as fw_decode
 
