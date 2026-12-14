@@ -43,10 +43,16 @@ $Failed = @()
 
 function Say($msg) { Write-Host "`n>> $msg" -ForegroundColor Cyan; ">> $msg" | Out-File $Log -Append -Encoding utf8 }
 
+# Shows each line and appends it to a file in UTF-8. (Tee-Object in Windows
+# PowerShell 5.1 writes UTF-16, which made the build errors unreadable in the log.)
+function Keep($file) {
+    process { $line = "$_"; Write-Host $line; Add-Content -Path $file -Value $line -Encoding UTF8 }
+}
+
 function Step($name, [scriptblock]$body) {
     Say $name
     try {
-        & $body 2>&1 | Tee-Object -FilePath $Log -Append
+        & $body 2>&1 | Keep $Log
         if ($LASTEXITCODE -ne 0) { throw "exit code $LASTEXITCODE" }
     } catch {
         Write-Host "   FAILED: $name ($_)" -ForegroundColor Red
@@ -206,10 +212,12 @@ if (Test-Path (Join-Path $Session "transcript.json")) {
     $Copy = Join-Path $Copy (Split-Path -Leaf $Session)
     Copy-Item -Recurse $Session $Copy
     Step "M4 minutes (real code, copy of the meeting)" {
-        & $Minutes $M4Model $Copy --out $Results 2>&1 | Tee-Object -FilePath "$Results\m4-minutes.log"
+        Remove-Item "$Results\m4-minutes.log" -ErrorAction SilentlyContinue
+        & $Minutes $M4Model $Copy --out $Results 2>&1 | Keep "$Results\m4-minutes.log"
     }
     Step "M4 cancel after 3 s" {
-        & $Minutes $M4Model $Copy --cancel-after 3 2>&1 | Tee-Object -FilePath "$Results\m4-cancel.log"
+        Remove-Item "$Results\m4-cancel.log" -ErrorAction SilentlyContinue
+        & $Minutes $M4Model $Copy --cancel-after 3 2>&1 | Keep "$Results\m4-cancel.log"
         $global:LASTEXITCODE = 0
     }
 } else {
