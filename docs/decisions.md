@@ -115,6 +115,42 @@ Not done in M2: the "Enregistrer" page is not wired to the recorder yet
 (engine + page = M5). **To do on the PC**: real devices, unplugging, two
 hours, Task-Manager kill (see `docs/setup-windows.md`).
 
+## 7. M4 built-in summary
+
+`crates/summary`: the same prompts as the Python app (preset or custom), a
+whole call when the transcript fits, else parts → merge rounds → final call;
+the final call is streamed to the page; the session gets `minutes.json`,
+`state: summarized` and the same `.txt`/`.md` exports (header identical to
+Python's). 19 tests with a fake model; 27 injected bugs, all caught.
+Real runs here (CPU, Qwen2.5 1.5B Q4): a 25-line meeting in 23 s, first
+word after 6 s; the same meeting ×4 with the context forced to 2048 went
+through 3 parts + merge in 78 s; cancel stopped in 11 ms while writing and
+in 0.85 s while reading the prompt (one 512-token batch on CPU, a few ms
+on a GPU). The Python app lists the result as summarized.
+
+Findings:
+- **Repeat penalty is needed.** Without it small models loop on the same
+  heading until the token limit. The sampler now follows Ollama's defaults
+  (last 64 tokens ×1.1, top-k 40, top-p, temperature), which is what the
+  Python app gets today.
+- **Bug found by mutation testing and fixed:** if merging never got the
+  summaries short enough (very verbose model), the final call overflowed
+  the context and the whole summary failed. Merging now stops when a round
+  no longer shortens, at most 3 rounds, and what still does not fit is cut
+  and the minutes flagged `truncated` (saved in minutes.json; the page
+  should say so in M5).
+- Context size is chosen per call (prompt + answer), so a short meeting
+  does not reserve a 32k-token cache on the GPU.
+- Qwen 0.5B is only a smoke test: it loops even with the penalty. The
+  model to ship is decided with the M0 numbers (7B-class expected, as now).
+- Hand-edited minutes are never lost: they are copied to
+  `minutes.edited.json` before a new summary replaces them.
+- `cargo check` for Windows is not possible here for this crate (llama.cpp
+  needs MSVC); its own code has nothing platform-specific.
+
+Not done in M4: the page's "Régénérer" button and progress display (M5),
+model download (M3/M6).
+
 ## Still open (from the roadmap)
 
 - Minimum PC (GPU VRAM, RAM) — from the Windows numbers above.

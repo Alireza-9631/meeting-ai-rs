@@ -1,0 +1,323 @@
+//! Planning, streaming, cancel and saving, with a fake model.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+
+use meetingai_core::session::MINUTES;
+use meetingai_core::Session;
+use serde_json::{json, Value};
+use summary::{summarize, summarize_session, Event, Generation, Llm, Options, Stop, MAP_PROMPT, MERGE_PROMPT};
+
+/// One token per word. Answers "Résumé de N mots." (plus a thinking block
+/// if asked), streamed word by word.
+struct Fake {
+    limit: usize,
+    prompts: Vec<String>,
+    think: bool,
+    stop: Stop,
+    answer: Option<String>,
+    cancel_on_call: Option<(usize, Arc<AtomicBool>)>,
+}
+
+impl Fake {
+    fn new(limit: usize) -> Self {
+        Self { limit, prompts: Vec::new(), think: false, stop: Stop::End, answer: None, cancel_on_call: None }
+    }
+}
+
+impl Llm for Fake {
+    fn name(&self) -> String {
+        "fake-7b".into()
+    }
+    fn context_limit(&self) -> usize {
+        self.limit
+    }
+    fn count_tokens(&self, text: &str) -> usize {
+        text.split_whitespace().count()
+    }
+    fn generate(
+        &mut self,
+        prompt: &str,
+        max_tokens: usize,
+        cancel: &AtomicBool,
+        on_text: &mut dyn FnMut(&str),
+    ) -> anyhow::Result<Generation> {
+        assert!(
+            self.count_tokens(prompt) + max_tokens <= self.limit,
+            "prompt too big for the model: {}",
+            self.count_tokens(prompt)
+        );
+        self.prompts.push(prompt.to_string());
+        if let Some((n, flag)) = &self.cancel_on_call {
+            if self.prompts.len() == *n {
+                flag.store(true, Ordering::SeqCst);
+            }
+        }
+        if cancel.load(Ordering::SeqCst) {
+            return Ok(Generation { text: String::new(), stop: Stop::Cancelled });
+        }
+        let body = self.answer.clone().unwrap_or_else(|| format!("Résumé de {} mots.", self.count_tokens(prompt)));
+        let raw = if self.think { format!("<think>je réfléchis</think>\n{body}") } else { body };
+        let mut v = summary::Visible::default();
+        for w in raw.split_inclusive(' ') {
+            if let Some(p) = v.push(w.as_bytes()) {
+                on_text(&p);
+            }
+        }
+        Ok(Generation { text: raw, stop: self.stop })
+    }
+}
+
+fn transcript(lines: usize) -> String {
+    (0..lines).map(|i| format!("[{:02}:{:02}] Moi: phrase numéro {i} de la réunion\n", i / 60, i % 60)).collect()
+}
+
+fn run(llm: &mut Fake, text: &str) -> (anyhow::Result<summary::Minutes>, Vec<Event>) {
+    let mut events = Vec::new();
+    let r = summarize(llm, text, "", &Options::default(), &AtomicBool::new(false), &mut |e| events.push(e));
+    (r, events)
+}
+
+#[test]
+fn short_meeting_is_one_streamed_call_with_the_default_prompt() {
+    let mut llm = Fake::new(8192);
+    let (r, events) = run(&mut llm, &transcript(20));
+    let m = r.unwrap();
+    assert_eq!((m.calls, m.truncated), (1, false));
+    assert!(llm.prompts[0].starts_with("Analyse ce dialogue de réunion"));
+    assert!(llm.prompts[0].contains("\"\"\"\n[00:00] Moi: phrase numéro 0"));
+    assert_eq!(events[0], Event::Writing);
+    let streamed: String =
+        events.iter().filter_map(|e| if let Event::Text(t) = e { Some(t.as_str()) } else { None }).collect();
+    assert_eq!(streamed, m.text);
+    assert!(m.text.starts_with("Résumé de"));
+}
+
+#[test]
+fn long_meeting_is_summarised_in_parts_that_fit_then_merged() {
+    // 400 lines × 9 words = 3600 tokens; the model holds 3000
+    let mut llm = Fake::new(3000);
+    let (r, events) = run(&mut llm, &transcript(400));
+    let m = r.unwrap();
+    let parts = events.iter().filter(|e| matches!(e, Event::Part(..))).count();
+    assert!(parts >= 2, "{events:?}");
+    assert_eq!(events.iter().filter(|e| matches!(e, Event::Part(_, n) if *n == parts)).count(), parts);
+    for p in &llm.prompts[..parts] {
+        assert!(p.starts_with(MAP_PROMPT));
+    }
+    let last = llm.prompts.last().unwrap();
+    assert!(last.starts_with("Analyse ce dialogue") && last.contains(MERGE_PROMPT), "{last}");
+    assert!(last.contains("--- Extrait 1 ---") && last.contains(&format!("--- Extrait {parts} ---")));
+    // every line of the meeting went into exactly one part
+    for i in [0, 199, 399] {
+        let needle = format!("phrase numéro {i} de");
+        assert_eq!(llm.prompts[..parts].iter().filter(|p| p.contains(&needle)).count(), 1, "line {i}");
+    }
+    assert_eq!(m.calls, parts + 1);
+    assert!(events.contains(&Event::Merging));
+}
+
+#[test]
+fn very_long_meeting_merges_in_rounds() {
+    // the parts' summaries are too long together: merged in groups first
+    let mut llm = Fake::new(3000);
+    llm.answer = Some("mot ".repeat(700));
+    let (r, events) = run(&mut llm, &transcript(1500));
+    r.unwrap();
+    let merges = llm.prompts.iter().filter(|p| p.starts_with(MERGE_PROMPT)).count();
+    assert!(merges >= 1, "no intermediate merge: {} calls", llm.prompts.len());
+    assert!(events.iter().filter(|e| **e == Event::Merging).count() >= 2);
+}
+
+#[test]
+fn a_model_that_will_not_shorten_gets_three_rounds_then_a_cut() {
+    // each merge answer is ~45 % of a group: rounds only halve the count, and even one
+    // summary is longer than the final call's room
+    let mut llm = Fake::new(3000);
+    llm.answer = Some("mot ".repeat(900));
+    let (r, events) = run(&mut llm, &transcript(10_500));
+    let m = r.unwrap();
+    assert_eq!(events.iter().filter(|e| **e == Event::Merging).count(), 4, "3 rounds + the final call");
+    assert!(m.truncated, "the cut must be visible");
+}
+
+#[test]
+fn merging_stops_when_the_model_does_not_shorten() {
+    let mut llm = Fake::new(3000);
+    llm.answer = Some("mot ".repeat(1500)); // a group of one summary gives as long a summary
+    let (r, events) = run(&mut llm, &transcript(1500));
+    assert!(r.unwrap().truncated);
+    assert_eq!(
+        events.iter().filter(|e| **e == Event::Merging).count(),
+        3,
+        "round 1 only drops the part headers, round 2 changes nothing: stop"
+    );
+}
+
+#[test]
+fn thinking_never_reaches_the_minutes_or_the_page() {
+    let mut llm = Fake::new(8192);
+    llm.think = true;
+    let (r, events) = run(&mut llm, &transcript(5));
+    assert!(r.unwrap().text.starts_with("Résumé"));
+    assert!(!events.iter().any(|e| matches!(e, Event::Text(t) if t.contains("réfléchis") || t.contains('<'))));
+}
+
+#[test]
+fn a_cut_answer_is_kept_but_flagged() {
+    let mut llm = Fake::new(8192);
+    llm.stop = Stop::Length;
+    assert!(run(&mut llm, &transcript(5)).0.unwrap().truncated);
+}
+
+#[test]
+fn an_empty_answer_is_an_error() {
+    let mut llm = Fake::new(8192);
+    llm.answer = Some("<think>rien</think>  ".into());
+    let e = run(&mut llm, &transcript(5)).0.unwrap_err().to_string();
+    assert!(e.contains("Réponse vide"), "{e}");
+}
+
+#[test]
+fn cancel_stops_between_parts() {
+    let flag = Arc::new(AtomicBool::new(false));
+    let mut llm = Fake::new(3000);
+    llm.cancel_on_call = Some((1, flag.clone()));
+    let r = summarize(&mut llm, &transcript(400), "", &Options::default(), &flag, &mut |_| {});
+    assert!(r.unwrap_err().is::<summary::Cancelled>());
+    assert_eq!(llm.prompts.len(), 1, "no call after the cancel");
+}
+
+#[test]
+fn nothing_to_summarise_and_tiny_models_are_refused() {
+    assert!(run(&mut Fake::new(8192), "  \n ").0.unwrap_err().to_string().contains("Aucun texte"));
+    assert!(run(&mut Fake::new(1000), "x").0.unwrap_err().to_string().contains("trop petit"));
+    // 2048 answer + 64 margin leaves 200: too little room for any transcript
+    assert!(run(&mut Fake::new(2312), "x").0.unwrap_err().to_string().contains("trop petit"));
+}
+
+#[test]
+fn split_keeps_every_line_once_and_cuts_giant_lines() {
+    let llm = Fake::new(1000);
+    let text = format!("a b\n{}\nc d\n", "x ".repeat(50));
+    let parts = summary::split(&llm, &text, 10);
+    assert_eq!(parts.concat().split_whitespace().count(), text.split_whitespace().count());
+    assert!(parts.iter().all(|p| llm.count_tokens(p) <= 10), "{parts:?}");
+    // every line length around the budget
+    let text: String = (1..=25).map(|n| format!("{}\n", "y ".repeat(n))).collect();
+    let parts = summary::split(&llm, &text, 10);
+    assert!(parts.iter().all(|p| llm.count_tokens(p) <= 10), "{parts:?}");
+    assert_eq!(parts.concat().split_whitespace().count(), text.split_whitespace().count());
+}
+
+#[test]
+fn only_minutes_edited_by_hand_are_set_aside() {
+    let d = tempfile::tempdir().unwrap();
+    let mut s = session(d.path());
+    std::fs::write(s.folder.join(MINUTES), r#"{"text": "Ancien\n", "truncated": false, "edited": false}"#).unwrap();
+    let saved = summarize_session(
+        &mut s,
+        &mut Fake::new(8192),
+        "",
+        &Options::default(),
+        None,
+        &AtomicBool::new(false),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(saved.kept_edit, None);
+}
+
+// ---------------------------------------------------------------- session
+
+fn session(dir: &std::path::Path) -> Session {
+    let mut s = Session::create(dir, "meeting", "2026-01-02_03-04-05").unwrap();
+    s.save_transcript("[00:01] Moi: Bonjour\n[00:03] Autres: Salut\n", &json!([]));
+    s.update([("state", json!("transcribed")), ("active", Value::Null)]);
+    s
+}
+
+fn manifest(s: &Session) -> Value {
+    serde_json::from_slice(&std::fs::read(s.folder.join("session.json")).unwrap()).unwrap()
+}
+
+#[test]
+fn session_gets_its_minutes_and_exports() {
+    let d = tempfile::tempdir().unwrap();
+    let out = d.path().join("Comptes-rendus");
+    let mut s = session(d.path());
+    let saved = summarize_session(
+        &mut s,
+        &mut Fake::new(8192),
+        "Résume.",
+        &Options::default(),
+        Some((&out, "meeting", true)),
+        &AtomicBool::new(false),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(s.minutes_text().unwrap(), format!("{}\n", saved.minutes.text));
+    let m = manifest(&s);
+    assert_eq!((m["state"].as_str(), &m["active"]), (Some("summarized"), &Value::Null));
+    let names: Vec<_> = saved.exports.iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
+    assert_eq!(names, ["meeting_2026-01-02_03-04-05_minutes.txt", "meeting_2026-01-02_03-04-05_minutes.md"]);
+    let md = std::fs::read_to_string(&saved.exports[1]).unwrap();
+    assert!(md.contains("**LLM :** fake-7b") && md.contains("[00:03] Autres: Salut"));
+    assert_eq!(saved.kept_edit, None);
+}
+
+#[test]
+fn regenerating_never_loses_minutes_edited_by_hand() {
+    let d = tempfile::tempdir().unwrap();
+    let mut s = session(d.path());
+    std::fs::write(s.folder.join(MINUTES), r#"{"text": "Corrigé à la main\n", "truncated": false, "edited": true}"#)
+        .unwrap();
+    for round in 1..=2 {
+        let saved = summarize_session(
+            &mut s,
+            &mut Fake::new(8192),
+            "",
+            &Options::default(),
+            None,
+            &AtomicBool::new(false),
+            &mut |_| {},
+        )
+        .unwrap();
+        if round == 1 {
+            let kept = saved.kept_edit.unwrap();
+            assert!(std::fs::read_to_string(kept).unwrap().contains("Corrigé à la main"));
+        } else {
+            assert_eq!(saved.kept_edit, None, "the new minutes were not edited: nothing to keep");
+        }
+    }
+    assert!(s.minutes_text().unwrap().starts_with("Résumé"));
+}
+
+#[test]
+fn truncated_flag_reaches_the_file() {
+    let d = tempfile::tempdir().unwrap();
+    let mut s = session(d.path());
+    let mut llm = Fake::new(8192);
+    llm.stop = Stop::Length;
+    summarize_session(&mut s, &mut llm, "", &Options::default(), None, &AtomicBool::new(false), &mut |_| {}).unwrap();
+    let v: Value = serde_json::from_slice(&std::fs::read(s.folder.join(MINUTES)).unwrap()).unwrap();
+    assert_eq!(v["truncated"], true);
+}
+
+#[test]
+fn failure_is_offered_again_but_cancel_is_not() {
+    let d = tempfile::tempdir().unwrap();
+    let mut s = session(d.path());
+    let mut llm = Fake::new(8192);
+    llm.answer = Some(" ".into());
+    assert!(summarize_session(&mut s, &mut llm, "", &Options::default(), None, &AtomicBool::new(false), &mut |_| {})
+        .is_err());
+    assert_eq!(manifest(&s)["active"], "llm");
+    assert!(!s.folder.join(MINUTES).exists());
+    let mut llm = Fake::new(8192);
+    let r = summarize_session(&mut s, &mut llm, "", &Options::default(), None, &AtomicBool::new(true), &mut |_| {});
+    assert!(r.unwrap_err().is::<summary::Cancelled>());
+    assert!(llm.prompts.is_empty(), "the model was called after the cancel");
+    assert_eq!(manifest(&s)["active"], Value::Null);
+    assert_eq!(manifest(&s)["state"], "transcribed");
+}

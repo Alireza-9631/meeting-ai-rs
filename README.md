@@ -15,11 +15,15 @@ M1 (core) done here: `crates/core` lists, opens, edits and locks the
 Python app's meetings, and the Tauri shell's meeting page runs on it.
 M2 (recording) done here with test devices: `crates/recorder`; the real
 devices (WASAPI) and a two-hour meeting are to be tried on the Windows PC.
+M4 (minutes) done here on CPU: `crates/summary` runs llama.cpp in the app,
+long meetings in parts, streamed, instant cancel; GPU timing on the PC.
+M3 (transcription) waits for the M0 numbers (whisper.cpp or CTranslate2).
 
 | path | what it is |
 |---|---|
 | `crates/core` | sessions, locks, settings, library, editing, disk, logs (port of `meetingai/core`) |
 | `crates/recorder` | two-track recording: pause, marks, lost device, disk, auto-stop, crash-safe; import |
+| `crates/summary` | minutes with llama.cpp: same prompts, parts + merge, streaming, cancel, exports |
 | `crates/audio` | decode Opus/WAV/FLAC/MP3 to 16 kHz mono; crash-safe Opus writer |
 | `spikes/asr-bench` | whisper.cpp transcription of a session, timed, same output as the baseline |
 | `spikes/llm-bench` | llama.cpp summary in-process: streaming, speed, instant cancel |

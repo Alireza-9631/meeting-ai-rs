@@ -56,6 +56,19 @@ Note the installer size, the startup time and the memory in Task Manager.
 Open a meeting: play it, rename a speaker, edit a line. The Python app must
 then show the same changes (and the original stays in `transcript.original.json`).
 
+**Minutes** (M4, llama.cpp on the GPU; work on a COPY of a meeting folder,
+the minutes and the state are rewritten):
+
+```powershell
+cargo build -r -p summary --features cuda --example minutes
+target\release\examples\minutes.exe models\qwen2.5-7b-instruct-q4_k_m.gguf C:\copie\meeting_... --out C:\copie
+target\release\examples\minutes.exe models\qwen2.5-7b-instruct-q4_k_m.gguf C:\copie\meeting_... --cancel-after 5
+```
+
+Note the time to the first word and the total time against Ollama on the
+same meeting, and that cancel stops in well under a second. Then open the
+meeting in the Python app: same minutes, state "résumé".
+
 **Interop with the Python app** (temporary folder only; proves on Windows
 that the two lock styles see each other):
 

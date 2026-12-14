@@ -1,0 +1,20 @@
+[package]
+name = "summary"
+description = "Meeting minutes written by a local LLM (llama.cpp), in the app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+cuda = ["llama-cpp-2/cuda"]
+
+[dependencies]
+anyhow.workspace = true
+llama-cpp-2 = "0.1.161"
+log = "0.4"
+meetingai-core = { path = "../core" }
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
