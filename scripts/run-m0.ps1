@@ -12,7 +12,7 @@
 
   Usage (PowerShell, from the meeting-ai-rs folder):
     powershell -ExecutionPolicy Bypass -File scripts\run-m0.ps1
-    ... -Session "C:\Users\me\MeetingAI\meeting_2026-12-04_14-30-00"
+    ... -Session "C:\Users\me\MeetingAI\Enregistrements\meeting_2026-12-04_14-30-00"
     ... -PythonApp "C:\path\to\meeting-ai"     (for the faster-whisper baseline)
     ... -Quick                                  (small models only, ~4 GB less)
 
@@ -95,8 +95,16 @@ function M($f) { Join-Path $Models $f }
 
 # ---------------------------------------------------------------- 4. session
 if (-not $Session) {
-    $base = Join-Path $env:USERPROFILE "MeetingAI"
-    $Session = Get-ChildItem $base -Directory -ErrorAction SilentlyContinue |
+    # where the Python app records: its setting, else the installed default
+    $bases = @()
+    $cfg = Join-Path $env:LOCALAPPDATA "MeetingAI\config.json"
+    if (Test-Path $cfg) {
+        try { $rd = (Get-Content $cfg -Raw -Encoding utf8 | ConvertFrom-Json).record_dir
+              if ($rd -and [IO.Path]::IsPathRooted($rd)) { $bases += $rd } } catch {}
+    }
+    $bases += (Join-Path $env:USERPROFILE "MeetingAI\Enregistrements")
+    if ($PythonApp) { $bases += (Join-Path $PythonApp "recordings") }
+    $Session = Get-ChildItem $bases -Directory -ErrorAction SilentlyContinue |
         Where-Object { Get-ChildItem $_.FullName -Filter "*_speaker.*" -ErrorAction SilentlyContinue } |
         Sort-Object LastWriteTime -Descending | Select-Object -First 1 -ExpandProperty FullName
 }

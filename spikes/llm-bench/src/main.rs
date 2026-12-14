@@ -91,14 +91,12 @@ struct Report {
 
 fn main() -> Result<()> {
     let a = Args::parse();
-    let transcript = std::fs::read_to_string(&a.transcript)
-        .with_context(|| format!("read {}", a.transcript.display()))?;
+    let transcript =
+        std::fs::read_to_string(&a.transcript).with_context(|| format!("read {}", a.transcript.display()))?;
     if transcript.trim().is_empty() {
         bail!("empty transcript");
     }
-    let threads = a
-        .threads
-        .unwrap_or_else(|| std::thread::available_parallelism().map_or(4, |n| n.get() as i32));
+    let threads = a.threads.unwrap_or_else(|| std::thread::available_parallelism().map_or(4, |n| n.get() as i32));
 
     // Cancel = a flag checked between batches and between tokens, as the app
     // will do when the user clicks "Annuler".
@@ -117,8 +115,8 @@ fn main() -> Result<()> {
     let mut backend = LlamaBackend::init()?;
     backend.void_logs();
     let mp = LlamaModelParams::default().with_n_gpu_layers(if cfg!(feature = "cuda") { a.gpu_layers } else { 0 });
-    let model = LlamaModel::load_from_file(&backend, &a.model, &mp)
-        .with_context(|| format!("load {}", a.model.display()))?;
+    let model =
+        LlamaModel::load_from_file(&backend, &a.model, &mp).with_context(|| format!("load {}", a.model.display()))?;
     let cp = LlamaContextParams::default()
         .with_n_ctx(NonZeroU32::new(a.ctx))
         .with_n_batch(512)
@@ -212,11 +210,8 @@ fn main() -> Result<()> {
         }
     }
     let generate_seconds = tg.elapsed().as_secs_f64();
-    let cancel_latency_ms = cancelled_at
-        .lock()
-        .unwrap()
-        .filter(|_| stopped_by == "cancel")
-        .map(|at| at.elapsed().as_secs_f64() * 1000.0);
+    let cancel_latency_ms =
+        cancelled_at.lock().unwrap().filter(|_| stopped_by == "cancel").map(|at| at.elapsed().as_secs_f64() * 1000.0);
     println!();
 
     let text = strip_thinking(&String::from_utf8_lossy(&out_bytes));

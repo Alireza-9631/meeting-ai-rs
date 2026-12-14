@@ -10,9 +10,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Context, Result};
 use audio::OpusWriter;
-use wasapi::{
-    initialize_mta, Device, DeviceEnumerator, Direction, SampleType, StreamMode, WaveFormat,
-};
+use wasapi::{initialize_mta, Device, DeviceEnumerator, Direction, SampleType, StreamMode, WaveFormat};
 
 use crate::Cmd;
 
@@ -26,15 +24,14 @@ pub fn run(cmd: Cmd) -> Result<()> {
     initialize_mta().ok().map_err(|e| anyhow!("COM: {e:?}"))?;
     match cmd {
         Cmd::List => list(),
-        Cmd::Record { out, seconds, mic, speaker, bitrate } => {
-            record(&out, seconds, mic, speaker, bitrate)
-        }
+        Cmd::Record { out, seconds, mic, speaker, bitrate } => record(&out, seconds, mic, speaker, bitrate),
     }
 }
 
 fn list() -> Result<()> {
     let en = DeviceEnumerator::new()?;
-    for (title, dir) in [("Microphones", Direction::Capture), ("Outputs (captured as « Autres »)", Direction::Render)] {
+    for (title, dir) in [("Microphones", Direction::Capture), ("Outputs (captured as « Autres »)", Direction::Render)]
+    {
         println!("{title}:");
         let default = en.get_default_device(dir).ok().and_then(|d| d.get_id().ok());
         for d in &en.get_device_collection(dir)? {
@@ -83,10 +80,22 @@ fn record(root: &Path, seconds: Option<u64>, mic: Option<String>, speaker: Optio
 
     let stop = Arc::new(AtomicBool::new(false));
     let tracks = [
-        Track { label: "Autres", direction: Direction::Render, name: speaker,
-                path: folder.join(format!("meeting_{ts}_speaker.opus")), level: Default::default(), lost: Default::default() },
-        Track { label: "Moi", direction: Direction::Capture, name: mic,
-                path: folder.join(format!("meeting_{ts}_mic.opus")), level: Default::default(), lost: Default::default() },
+        Track {
+            label: "Autres",
+            direction: Direction::Render,
+            name: speaker,
+            path: folder.join(format!("meeting_{ts}_speaker.opus")),
+            level: Default::default(),
+            lost: Default::default(),
+        },
+        Track {
+            label: "Moi",
+            direction: Direction::Capture,
+            name: mic,
+            path: folder.join(format!("meeting_{ts}_mic.opus")),
+            level: Default::default(),
+            lost: Default::default(),
+        },
     ];
     let start = Instant::now();
     let mut handles = Vec::new();
@@ -146,8 +155,13 @@ fn record(root: &Path, seconds: Option<u64>, mic: Option<String>, speaker: Optio
 
 /// Captures one device until `stop`; survives the device disappearing.
 fn capture_track(
-    dir: Direction, name: Option<&str>, w: &mut OpusWriter, start: Instant,
-    stop: &AtomicBool, level: &AtomicU32, lost: &AtomicBool,
+    dir: Direction,
+    name: Option<&str>,
+    w: &mut OpusWriter,
+    start: Instant,
+    stop: &AtomicBool,
+    level: &AtomicU32,
+    lost: &AtomicBool,
 ) -> Result<String> {
     let mut written = 0usize;
     let (mut gaps, mut reopened, mut filled) = (0u32, 0u32, 0usize);
@@ -176,8 +190,15 @@ fn capture_track(
 
 #[allow(clippy::too_many_arguments)]
 fn stream(
-    dir: Direction, name: Option<&str>, w: &mut OpusWriter, start: Instant, stop: &AtomicBool,
-    level: &AtomicU32, written: &mut usize, filled: &mut usize, gaps: &mut u32,
+    dir: Direction,
+    name: Option<&str>,
+    w: &mut OpusWriter,
+    start: Instant,
+    stop: &AtomicBool,
+    level: &AtomicU32,
+    written: &mut usize,
+    filled: &mut usize,
+    gaps: &mut u32,
 ) -> Result<()> {
     let device = find(dir, name)?;
     let mut client = device.get_iaudioclient()?;
@@ -218,7 +239,14 @@ fn stream(
 
 /// Fills with silence when the track is more than MAX_LAG behind the clock,
 /// leaving room for the `incoming` samples about to be written.
-fn pad_to_clock(w: &mut OpusWriter, start: Instant, incoming: usize, written: &mut usize, filled: &mut usize, gaps: &mut u32) -> Result<()> {
+fn pad_to_clock(
+    w: &mut OpusWriter,
+    start: Instant,
+    incoming: usize,
+    written: &mut usize,
+    filled: &mut usize,
+    gaps: &mut u32,
+) -> Result<()> {
     let expected = (start.elapsed().as_secs_f64() * RATE as f64) as usize;
     let after = *written + incoming;
     if expected > after + MAX_LAG {

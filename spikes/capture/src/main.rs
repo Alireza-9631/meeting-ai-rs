@@ -3,7 +3,7 @@
 //! app uses, so both apps and asr-bench can read it.
 //!
 //!   capture list
-//!   capture record --out "%USERPROFILE%\MeetingAI" [--seconds 1800] [--mic Jabra] [--speaker Realtek]
+//!   capture record --out "%USERPROFILE%\MeetingAI\Enregistrements" [--seconds 1800] [--mic Jabra] [--speaker Realtek]
 //!
 //! Things to try during M0: play a video, stay silent for minutes (loopback
 //! sends nothing then), unplug the headset, plug it back, let it run 30 min.

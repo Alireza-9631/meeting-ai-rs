@@ -18,11 +18,7 @@ pub const WHISPER_RATE: u32 = 16_000;
 
 /// Decodes `path` to 16 kHz mono samples in [-1, 1].
 pub fn decode_16k_mono(path: &Path) -> Result<Vec<f32>> {
-    let ext = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or("")
-        .to_ascii_lowercase();
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     let samples = if ext == "opus" || (ext == "ogg" && is_ogg_opus(path)?) {
         decode_ogg_opus(path)?
     } else {
@@ -101,11 +97,7 @@ fn decode_symphonia(path: &Path) -> Result<(Vec<f32>, u32)> {
         .format(&hint, mss, &FormatOptions::default(), &MetadataOptions::default())
         .context("unsupported audio format")?;
     let mut format = probed.format;
-    let track = format
-        .tracks()
-        .iter()
-        .find(|t| t.codec_params.codec != CODEC_TYPE_NULL)
-        .context("no audio track")?;
+    let track = format.tracks().iter().find(|t| t.codec_params.codec != CODEC_TYPE_NULL).context("no audio track")?;
     let id = track.id;
     let rate = track.codec_params.sample_rate.context("unknown sample rate")?;
     let mut dec = symphonia::default::get_codecs()
@@ -140,10 +132,7 @@ fn decode_symphonia(path: &Path) -> Result<(Vec<f32>, u32)> {
 
 /// High-quality resampling (sinc). Identity when the rates match.
 pub fn resample(input: &[f32], from: u32, to: u32) -> Result<Vec<f32>> {
-    use rubato::{
-        Resampler, SincFixedIn, SincInterpolationParameters, SincInterpolationType,
-        WindowFunction,
-    };
+    use rubato::{Resampler, SincFixedIn, SincInterpolationParameters, SincInterpolationType, WindowFunction};
     if from == to || input.is_empty() {
         return Ok(input.to_vec());
     }

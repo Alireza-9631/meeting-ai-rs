@@ -70,12 +70,8 @@ impl OpusWriter {
             used += FRAME;
             self.granule += GRANULE_PER_FRAME;
             self.frames += 1;
-            let end_page = self.frames % FRAMES_PER_PAGE == 0;
-            let info = if end_page {
-                ogg::PacketWriteEndInfo::EndPage
-            } else {
-                ogg::PacketWriteEndInfo::NormalPacket
-            };
+            let end_page = self.frames.is_multiple_of(FRAMES_PER_PAGE);
+            let info = if end_page { ogg::PacketWriteEndInfo::EndPage } else { ogg::PacketWriteEndInfo::NormalPacket };
             self.ogg.write_packet(packet, self.serial, info, self.granule)?;
             if end_page {
                 self.flush_file()?;

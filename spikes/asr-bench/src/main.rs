@@ -15,8 +15,8 @@ use anyhow::{bail, Context, Result};
 use clap::Parser;
 use serde::Serialize;
 use whisper_rs::{
-    FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, WhisperVadContext,
-    WhisperVadContextParams, WhisperVadParams,
+    FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, WhisperVadContext, WhisperVadContextParams,
+    WhisperVadParams,
 };
 
 #[derive(Parser)]
@@ -99,16 +99,12 @@ fn main() -> Result<()> {
     let inputs = inputs(&a)?;
     whisper_rs::install_logging_hooks(); // whisper.cpp logs go through `log`, not stderr spam
 
-    let threads = a
-        .threads
-        .unwrap_or_else(|| std::thread::available_parallelism().map_or(4, |n| n.get() as i32));
+    let threads = a.threads.unwrap_or_else(|| std::thread::available_parallelism().map_or(4, |n| n.get() as i32));
     let gpu_build = cfg!(feature = "cuda");
     let use_gpu = gpu_build && !a.cpu;
 
     let t0 = Instant::now();
-    let mut cp = WhisperContextParameters::default();
-    cp.use_gpu = use_gpu;
-    cp.flash_attn = use_gpu;
+    let cp = WhisperContextParameters { use_gpu, flash_attn: use_gpu, ..Default::default() };
     let ctx = WhisperContext::new_with_params(path_str(&a.model)?, cp)
         .with_context(|| format!("load model {}", a.model.display()))?;
     let load_seconds = t0.elapsed().as_secs_f64();
@@ -181,8 +177,10 @@ fn main() -> Result<()> {
         }
         let transcribe_seconds = t.elapsed().as_secs_f64();
         let n = all.len() - before;
-        eprintln!("{speaker}: {n} lines in {transcribe_seconds:.1}s ({:.2}× real time)",
-                  audio_seconds / transcribe_seconds.max(1e-9));
+        eprintln!(
+            "{speaker}: {n} lines in {transcribe_seconds:.1}s ({:.2}× real time)",
+            audio_seconds / transcribe_seconds.max(1e-9)
+        );
         tracks.push(Track {
             speaker: speaker.clone(),
             file: file.display().to_string(),
@@ -223,7 +221,9 @@ fn main() -> Result<()> {
     )?;
     eprintln!(
         "done: {:.0}s of meeting in {total_seconds:.1}s ({:.2}× real time) → {}.txt",
-        audio_seconds, report.realtime_factor, a.out.display()
+        audio_seconds,
+        report.realtime_factor,
+        a.out.display()
     );
     Ok(())
 }
@@ -314,6 +314,10 @@ fn group(parts: &[(f64, f64)], gap: f64, max: f64) -> Vec<(f64, f64)> {
     out
 }
 
+fn path_str(p: &Path) -> Result<&str> {
+    p.to_str().context("path is not valid UTF-8")
+}
+
 #[cfg(test)]
 mod tests {
     use super::group;
@@ -336,8 +340,4 @@ mod tests {
     fn nothing_in_nothing_out() {
         assert!(group(&[], 1.5, 28.0).is_empty());
     }
-}
-
-fn path_str(p: &Path) -> Result<&str> {
-    p.to_str().context("path is not valid UTF-8")
 }
