@@ -125,18 +125,12 @@ if (-not $SkipBuild -or $Missing) {
     }
 }
 
-# a missing program would otherwise fail every test below with an unclear message
-foreach ($exe in "asr-bench.exe", "llm-bench.exe", "examples\minutes.exe") {
+# a program the build could not make would otherwise fail every test below unclearly
+foreach ($exe in $Programs) {
     if (-not (Test-Path (Join-Path $Bin $exe))) {
-        Write-Host "   NOT BUILT: $exe - run without -SkipBuild, or see the build errors above" -ForegroundColor Red
+        Write-Host "   NOT BUILT: $exe - see the build errors above (results\run-m0.log)" -ForegroundColor Red
         $Failed += "not built: $exe"
     }
-}
-if ($PythonApp -and -not (Test-Path (Join-Path $PythonApp ".venv\Scripts\python.exe"))) {
-    Write-Host "   -PythonApp: no .venv\Scripts\python.exe in '$PythonApp'. Give the folder of your" -ForegroundColor Red
-    Write-Host "   Python app copy that contains .venv (made by Setup_Dev.bat). Comparison skipped." -ForegroundColor Red
-    $Failed += "Python app not found: $PythonApp"
-    $PythonApp = ""
 }
 
 # ---------------------------------------------------------------- 3. models
