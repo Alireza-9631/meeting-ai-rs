@@ -98,6 +98,10 @@ It must end with `ALL OK`.
   12_usize - 16_usize`: libclang does not find its own headers. Set
   `$env:BINDGEN_EXTRA_CLANG_ARGS = '-I"C:/Program Files/LLVM/lib/clang/<version>/include"'`
   (the M0 script does this).
+- whisper-rs-sys: `'stdio.h' file not found`: clang looked in a broken Visual
+  Studio. Run the build in the good one's developer environment:
+  `& "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation`
+  (the M0 script does this).
 - `cublas64_12.dll is not found` in the Python comparison: the Python app's
   venv needs `requirements-gpu.txt` (torch with CUDA 12), as for the app itself.
 - `linker link.exe not found`: the C++ part of Build Tools is missing (step 2).

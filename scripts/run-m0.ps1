@@ -104,15 +104,24 @@ if (-not $env:NUM_JOBS) { $env:NUM_JOBS = "8" }
 
 # Use a COMPLETE Visual Studio that has the C++ tools. Without this, the build
 # picks the newest one even when it is a broken install (seen: VS 2026
-# Community incomplete next to a good Build Tools 2022).
-if (-not $env:CMAKE_GENERATOR) {
-    $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-    if (Test-Path $vswhere) {
-        # -latest skips incomplete installs
-        $vsv = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationVersion
-        $gen = @{ "16" = "Visual Studio 16 2019"; "17" = "Visual Studio 17 2022"; "18" = "Visual Studio 18 2026" }["$vsv".Split('.')[0]]
-        if ($gen) { $env:CMAKE_GENERATOR = $gen; Write-Host "   C++ tools: $gen ($vsv)" }
-        else { Write-Host "   MISSING Visual Studio C++ tools (see docs\setup-windows.md)" -ForegroundColor Yellow }
+# Community incomplete next to a good Build Tools 2022): CMake fails, and
+# libclang (whisper.cpp bindings) does not find stdio.h.
+$vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+if (Test-Path $vswhere) {
+    # -latest skips incomplete installs
+    $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -format json | ConvertFrom-Json | Select-Object -First 1
+    if ($vs) {
+        $gen = @{ "16" = "Visual Studio 16 2019"; "17" = "Visual Studio 17 2022"; "18" = "Visual Studio 18 2026" }["$($vs.installationVersion)".Split('.')[0]]
+        if ($gen -and -not $env:CMAKE_GENERATOR) { $env:CMAKE_GENERATOR = $gen }
+        Write-Host "   C++ tools: $($vs.displayName) ($($vs.installationVersion))"
+        # its developer environment (INCLUDE, LIB, PATH) for every tool, clang included
+        $devShell = Join-Path $vs.installationPath "Common7\Tools\Launch-VsDevShell.ps1"
+        if (-not $env:INCLUDE -and (Test-Path $devShell)) {
+            & $devShell -Arch amd64 -HostArch amd64 -SkipAutomaticLocation | Out-Null
+            Set-Location $Root
+        }
+    } else {
+        Write-Host "   MISSING Visual Studio C++ tools (see docs\setup-windows.md)" -ForegroundColor Yellow
     }
 }
 # Build the CUDA code for this card only (e.g. RTX 4070 = 8.9 -> 89): much
