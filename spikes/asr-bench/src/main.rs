@@ -143,7 +143,7 @@ fn main() -> Result<()> {
         // (whisper-rs's `full()` skips whisper.cpp's own VAD, so it is done here.)
         let t = Instant::now();
         let parts = match &a.vad_model {
-            Some(vad) => group(&speech_parts(vad, &pcm, threads, use_gpu)?, a.gap, MAX_UTTERANCE),
+            Some(vad) => group(&speech_parts(vad, &pcm, threads)?, a.gap, MAX_UTTERANCE),
             None => vec![(0.0, audio_seconds)],
         };
         let vad_seconds = t.elapsed().as_secs_f64();
@@ -273,10 +273,13 @@ const RATE: f64 = audio::WHISPER_RATE as f64;
 const MAX_UTTERANCE: f64 = 28.0;
 
 /// Silero VAD: (start, end) of each speech part, in seconds.
-fn speech_parts(model: &Path, pcm: &[f32], threads: i32, gpu: bool) -> Result<Vec<(f64, f64)>> {
+fn speech_parts(model: &Path, pcm: &[f32], threads: i32) -> Result<Vec<(f64, f64)>> {
     let mut cp = WhisperVadContextParams::new();
     cp.set_n_threads(threads);
-    cp.set_use_gpu(gpu);
+    // Always on the CPU: on CUDA, ggml aborts with "pre-allocated tensor
+    // (leaf_0) in a buffer (CUDA0) that cannot run the operation" (seen on an
+    // RTX 4070, CUDA 13.4). The model is tiny: ~0.5 s per minute of audio.
+    cp.set_use_gpu(false);
     let mut vctx = WhisperVadContext::new(path_str(model)?, cp)?;
     let mut vp = WhisperVadParams::new();
     vp.set_threshold(0.5);

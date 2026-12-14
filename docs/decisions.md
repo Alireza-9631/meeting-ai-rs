@@ -23,6 +23,9 @@ Findings so far:
 - whisper-rs `WhisperState::full` ignores the VAD settings (only
   `whisper_full` applies them). We run Silero VAD ourselves
   (`WhisperVadContext`) and transcribe each utterance separately.
+- The Silero VAD must run on the CPU: on CUDA (RTX 4070, CUDA 13.4) ggml
+  aborts with "pre-allocated tensor (leaf_0) in a buffer (CUDA0) that cannot
+  run the operation". It is tiny (~0.5 s per minute of audio on CPU).
 - Transcribing the concatenated speech gives wrong timestamps (also with
   DTW). Per-utterance transcription (parts merged when the gap < 1.5 s,
   capped at 28 s) gives correct times.
