@@ -31,6 +31,10 @@ Constats et décisions : `docs/decisions.md`. Installation Windows :
 
 Commandes : `cargo test` (CPU) ; comme la CI :
 `cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings`.
+La CI (Windows, Rust stable le plus récent) compile aussi le code
+Windows seul (WASAPI), que la commande Linux ne voit pas : le vérifier avec
+`cargo +stable clippy --target x86_64-pc-windows-msvc -p recorder -p capture -p meetingai-core -p audio --all-targets -- -D warnings`
+(toolchain et cible à jour : `rustup update`, `rustup target add x86_64-pc-windows-msvc`).
 
 ## Décisions prises avec l'utilisateur
 - NVIDIA seul ; CUDA 13 (cartes RTX 20 / GTX 16 et plus, pilote ≥ 580).

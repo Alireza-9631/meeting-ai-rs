@@ -118,11 +118,7 @@ impl Stream for WasapiStream {
         }
         let n = self.q.len() / 4;
         out.extend(
-            self.q
-                .drain(..n * 4)
-                .collect::<Vec<u8>>()
-                .chunks_exact(4)
-                .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])),
+            self.q.drain(..n * 4).collect::<Vec<u8>>().as_chunks::<4>().0.iter().map(|&c| f32::from_le_bytes(c)),
         );
         Ok(())
     }
