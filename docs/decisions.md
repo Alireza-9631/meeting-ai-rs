@@ -32,8 +32,14 @@ Findings so far:
   DTW). Per-utterance transcription (parts merged when the gap < 1.5 s,
   capped at 28 s) gives correct times.
 
-Decision: _pending the faster-whisper run on the same meeting_ (run-m0 with
-`-PythonApp`). whisper.cpp alone already meets the need on the desktop GPU.
+Decision (with the user, 19 December): **whisper.cpp (whisper-rs) for M3**,
+without the faster-whisper run on the desktop. Reasons: both engines run the
+same model (large-v3-turbo), so the text should be close; whisper.cpp
+already does 25 min in 21 s on the RTX 5070 Ti; it needs no Python (the
+point of the rewrite); faster-whisper's CUDA 12 libraries predate the RTX 50
+cards. M3's exit test "at least as good as the Python app" is replaced by
+the quality test (docs/todo.md, Q1) on the 25 min meeting. If whisper.cpp
+falls short there, CTranslate2 from Rust (`ct2rs`) stays the fallback.
 
 ## 2. Summary — llama.cpp in-process vs Ollama
 

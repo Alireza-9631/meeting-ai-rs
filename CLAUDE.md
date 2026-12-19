@@ -47,14 +47,14 @@ Commandes : `cargo test` (CPU) ; comme la CI :
 
 ## État (19 décembre 2026)
 Fait : M1 core, M2 enregistreur (vrai WASAPI pas encore essayé), M4
-compte-rendu. M3 (transcription) attend les mesures M0 : whisper.cpp ou
-CTranslate2. M5 = brancher les pages.
+compte-rendu. M3 (transcription) : moteur whisper.cpp choisi le
+19 décembre, sans comparaison avec faster-whisper (decisions.md section 1).
+M5 = brancher les pages. Idées vitesse et qualité : `docs/todo.md`.
 
 M0 fait sur le PC DE BUREAU (19 décembre, réunion de 25 min en français) :
 whisper.cpp large-v3-turbo 20,8 s en tout (73× temps réel), compte-rendu
 Qwen3.5-9B en 9,6 s, annulation 113 ms (chiffres dans decisions.md,
-sections 1 et 7). Manque : faster-whisper sur la même réunion
-(`-PythonApp`) pour choisir le moteur de M3. Le portable a servi à trouver
+sections 1 et 7). Le portable a servi à trouver
 les erreurs d'installation. Correctifs désormais dans le code ou le script, utiles sur toute
 machine :
 - Visual Studio incomplet (le portable a un VS 2026 Community cassé à côté
@@ -70,12 +70,8 @@ machine :
 Le PC de bureau est installé (VS, CUDA 13, outils) et compile tout.
 Réunion de test : `%USERPROFILE%\MeetingAI\Enregistrements\meeting_2026-12-19_13-00-00`
 (copie d'un m4a de 25 min, piste unique `_speaker`, donc tout est « Autres »).
-Copie Python pour la comparaison : `%USERPROFILE%\Meeting-AI` (avec
-`Setup_Dev.bat` et `requirements-gpu.txt`), pas encore prête.
 
-Prochaine étape, sur le PC de bureau : préparer la copie Python, puis
-`powershell -ExecutionPolicy Bypass -File scripts\run-m0.ps1 -SkipBuild -Session "$env:USERPROFILE\MeetingAI\Enregistrements\meeting_2026-12-19_13-00-00" -PythonApp "$env:USERPROFILE\Meeting-AI"`,
-comparer vitesse et textes (`results\asr-*.txt`, `fw-*.txt`), compléter
-`docs/decisions.md` (section 1) et décider du moteur de M3. Plus tard,
-refaire la mesure sur le portable (8 Go) pour vérifier que les modèles y
-tiennent.
+Prochaine étape : M3 (transcription dans l'appli avec whisper.cpp) et Q1
+(test de qualité, `docs/todo.md`), qui sert aussi de test de sortie de M3.
+Plus tard, refaire M0 sur le portable (8 Go) pour vérifier que les modèles
+y tiennent.
