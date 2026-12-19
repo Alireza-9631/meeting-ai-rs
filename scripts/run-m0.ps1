@@ -29,6 +29,8 @@ param(
 )
 
 $ErrorActionPreference = "Continue"
+# The programs print UTF-8: read it as UTF-8, or accents come out as "r├®union"
+[Console]::OutputEncoding = New-Object Text.UTF8Encoding $false
 $Root = Split-Path -Parent $PSScriptRoot
 Set-Location $Root
 $Models = Join-Path $Root "models"
@@ -51,7 +53,13 @@ function Say($msg) { Write-Host "`n>> $msg" -ForegroundColor Cyan; ">> $msg" | O
 # Shows each line and appends it to a file in UTF-8. (Tee-Object in Windows
 # PowerShell 5.1 writes UTF-16, which made the build errors unreadable in the log.)
 function Keep($file) {
-    process { $line = "$_"; Write-Host $line; Add-Content -Path $file -Value $line -Encoding UTF8 }
+    process {
+        # a program's stderr arrives as error records; a blank one prints as
+        # "System.Management.Automation.RemoteException"
+        $line = if ($_ -is [System.Management.Automation.ErrorRecord]) { $_.Exception.Message } else { "$_" }
+        if ($line -eq "System.Management.Automation.RemoteException") { $line = "" }
+        Write-Host $line; Add-Content -Path $file -Value $line -Encoding UTF8
+    }
 }
 
 function Step($name, [scriptblock]$body) {
@@ -260,7 +268,9 @@ if ($HasTranscript -or $Transcript) {
         [IO.File]::WriteAllText((Join-Path $Copy "session.json"), $manifest, (New-Object Text.UTF8Encoding $false))
     }
     if (-not $HasTranscript) {
-        $json = @{ text = (Get-Content $Transcript -Raw -Encoding utf8); segments = @(); edited = $false } | ConvertTo-Json
+        # not Get-Content: Windows PowerShell's ConvertTo-Json then writes its
+        # hidden properties too, and "text" is no longer a string
+        $json = @{ text = [IO.File]::ReadAllText($Transcript, [Text.Encoding]::UTF8); segments = @(); edited = $false } | ConvertTo-Json
         # UTF-8 WITHOUT BOM: Windows PowerShell's utf8 adds one, which JSON readers refuse
         [IO.File]::WriteAllText((Join-Path $Copy "transcript.json"), $json, (New-Object Text.UTF8Encoding $false))
         Write-Host "   M4 uses the transcript from $(Split-Path -Leaf $Transcript)"
