@@ -239,8 +239,8 @@ if ($Transcript) {
     # --no-think: like the app (crates/summary), Qwen3.x answers without a thinking phase
     $Qwen = M "Qwen3.5-9B-Q4_K_M.gguf"
     Step "Qwen3.5-9B, GPU" { & $Llm --model $Qwen --transcript $Transcript --no-think --out "$Results\llm-qwen3.5-9b" }
-    Step "Cancel test (stop after 5 s)" {
-        & $Llm --model $Qwen --transcript $Transcript --no-think --cancel-after 5 --out "$Results\llm-cancel"
+    Step "Cancel test (stop after 1 s)" {
+        & $Llm --model $Qwen --transcript $Transcript --no-think --cancel-after 1 --out "$Results\llm-cancel"
     }
 } else {
     Write-Host "   No transcript produced: skipping the LLM tests." -ForegroundColor Red
@@ -279,9 +279,9 @@ if ($HasTranscript -or $Transcript) {
         Remove-Item "$Results\m4-minutes.log" -ErrorAction SilentlyContinue
         & $Minutes $M4Model $Copy --out $Results 2>&1 | Keep "$Results\m4-minutes.log"
     }
-    Step "M4 cancel after 3 s" {
+    Step "M4 cancel after 1 s" {
         Remove-Item "$Results\m4-cancel.log" -ErrorAction SilentlyContinue
-        & $Minutes $M4Model $Copy --cancel-after 3 2>&1 | Keep "$Results\m4-cancel.log"
+        & $Minutes $M4Model $Copy --cancel-after 1 2>&1 | Keep "$Results\m4-cancel.log"
         $global:LASTEXITCODE = 0
     }
 } else {
