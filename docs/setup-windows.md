@@ -9,7 +9,8 @@ stay installed after M0 except what you want for development.
 3. **CMake** ≥ 3.24 — `winget install Kitware.CMake`.
 4. **LLVM** (for `libclang`, used by bindgen) — `winget install LLVM.LLVM`,
    then set `LIBCLANG_PATH=C:\Program Files\LLVM\bin`.
-5. **CUDA Toolkit 13.x** (latest) — https://developer.nvidia.com/cuda-downloads.
+5. **CUDA Toolkit 13.x** (latest), installed **after** step 2 so it adds its
+   Visual Studio support (otherwise CMake says "No CUDA toolset found") — https://developer.nvidia.com/cuda-downloads.
    After install, `nvcc --version` must work in a new terminal. CUDA 13
    needs an NVIDIA driver **580 or newer** (`nvidia-smi` shows the version;
    update it with the NVIDIA app if older).
