@@ -5,18 +5,16 @@
     1. checks the tools (cargo, cmake, nvcc, nvidia-smi)
     2. builds asr-bench and llm-bench with CUDA
     3. downloads the models into .\models (resumable; skip with -SkipDownload)
-    4. transcription: whisper.cpp large-v3-turbo and small on GPU, small on CPU,
-       and today's Python engine (faster-whisper) with the same models
-    5. summary: Qwen2.5-7B (today's Ollama model), Qwen3-8B, Mistral-7B,
-       Qwen3-4B on GPU, a cancel test, and the real M4 minutes code on a COPY
-       of the meeting
+    4. transcription with THE model (Whisper large-v3-turbo) on the GPU, with
+       whisper.cpp and with today's engine (faster-whisper): this decides M3
+    5. summary with THE model (Qwen2.5-7B, today's Ollama model) on the GPU,
+       a cancel test, and the real M4 minutes code on a COPY of the meeting
     6. writes results\summary.md - send that file (and results\*.txt / *.md) back
 
   Usage (PowerShell, from the meeting-ai-rs folder):
     powershell -ExecutionPolicy Bypass -File scripts\run-m0.ps1
     ... -Session "C:\Users\me\MeetingAI\Enregistrements\meeting_2026-12-04_14-30-00"
     ... -PythonApp "C:\path\to\meeting-ai"     (for the faster-whisper baseline)
-    ... -Quick                                  (small models only, ~3 GB instead of ~20 GB)
     ... -CudaArch 89                            (GPU generation; found by itself)
 
   Pick a REAL meeting of 20-60 minutes: short tests say little about speed.
@@ -27,7 +25,6 @@ param(
     [string]$PythonApp = "",
     [switch]$SkipDownload,
     [switch]$SkipBuild,
-    [switch]$Quick,
     [string]$CudaArch = ""
 )
 
@@ -167,18 +164,12 @@ foreach ($exe in $Programs) {
 # ---------------------------------------------------------------- 3. models
 $HF = "https://huggingface.co"
 $Files = [ordered]@{
-    "ggml-small.bin"                   = "$HF/ggerganov/whisper.cpp/resolve/main/ggml-small.bin"
     "ggml-silero-v5.1.2.bin"           = "$HF/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin"
-    "Qwen3-4B-Q4_K_M.gguf"             = "$HF/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf"
+    "ggml-large-v3-turbo-q8_0.bin"     = "$HF/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q8_0.bin"
+    "Qwen2.5-7B-Instruct-Q4_K_M.gguf"  = "$HF/bartowski/Qwen2.5-7B-Instruct-GGUF/resolve/main/Qwen2.5-7B-Instruct-Q4_K_M.gguf"
 }
-if (-not $Quick) {
-    $Files["ggml-large-v3-turbo-q8_0.bin"] = "$HF/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q8_0.bin"
-    $Files["Qwen3-8B-Q4_K_M.gguf"] = "$HF/Qwen/Qwen3-8B-GGUF/resolve/main/Qwen3-8B-Q4_K_M.gguf"
-    $Files["Qwen2.5-7B-Instruct-Q4_K_M.gguf"] = "$HF/bartowski/Qwen2.5-7B-Instruct-GGUF/resolve/main/Qwen2.5-7B-Instruct-Q4_K_M.gguf"
-    $Files["Mistral-7B-Instruct-v0.3-Q4_K_M.gguf"] = "$HF/bartowski/Mistral-7B-Instruct-v0.3-GGUF/resolve/main/Mistral-7B-Instruct-v0.3-Q4_K_M.gguf"
-}
-# today's engine with large-v3-turbo (CTranslate2 format), for the same-model comparison
-if ($PythonApp -and -not $Quick) {
+# the same Whisper model in CTranslate2 format, for today's engine
+if ($PythonApp) {
     New-Item -ItemType Directory -Force (Join-Path $Models "fw-large-v3-turbo") | Out-Null
     foreach ($f in "model.bin", "config.json", "tokenizer.json", "vocabulary.json", "preprocessor_config.json") {
         $Files["fw-large-v3-turbo\$f"] = "$HF/mobiuslabsgmbh/faster-whisper-large-v3-turbo/resolve/main/$f"
@@ -216,50 +207,29 @@ Say "Meeting: $Session"
 # ---------------------------------------------------------------- 5. transcription
 $Asr = Join-Path $Bin "asr-bench.exe"
 $Vad = M "ggml-silero-v5.1.2.bin"
-if (-not $Quick) {
-    Step "whisper.cpp large-v3-turbo q8, GPU" {
-        & $Asr --model (M "ggml-large-v3-turbo-q8_0.bin") --session $Session --vad-model $Vad --out "$Results\asr-turbo-gpu"
-    }
-}
-Step "whisper.cpp small, GPU" {
-    & $Asr --model (M "ggml-small.bin") --session $Session --vad-model $Vad --out "$Results\asr-small-gpu"
-}
-Step "whisper.cpp small, CPU" {
-    & $Asr --model (M "ggml-small.bin") --session $Session --vad-model $Vad --cpu --out "$Results\asr-small-cpu"
+Step "whisper.cpp large-v3-turbo, GPU" {
+    & $Asr --model (M "ggml-large-v3-turbo-q8_0.bin") --session $Session --vad-model $Vad --out "$Results\asr-turbo-gpu"
 }
 
 if ($PythonApp) {
     $py = Join-Path $PythonApp ".venv\Scripts\python.exe"
-    $fw = Join-Path $PythonApp "models\whisper\small"
-    if (-not $Quick) {
-        Step "Python faster-whisper large-v3-turbo, GPU (today's engine, same model)" {
-            & $py -X utf8 scripts\baseline_faster_whisper.py --model (M "fw-large-v3-turbo") --session $Session --out "$Results\fw-turbo-gpu"
-        }
-    }
-    Step "Python faster-whisper small, GPU (today's engine)" {
-        & $py -X utf8 scripts\baseline_faster_whisper.py --model $fw --session $Session --out "$Results\fw-small-gpu"
-    }
-    Step "Python faster-whisper small, CPU" {
-        & $py -X utf8 scripts\baseline_faster_whisper.py --model $fw --session $Session --cpu --out "$Results\fw-small-cpu"
+    Step "faster-whisper large-v3-turbo, GPU (today's engine, same model)" {
+        & $py -X utf8 scripts\baseline_faster_whisper.py --model (M "fw-large-v3-turbo") --session $Session --out "$Results\fw-turbo-gpu"
     }
 } else {
     Write-Host "   (no -PythonApp: skipping the faster-whisper baseline)" -ForegroundColor Yellow
 }
 
 # ---------------------------------------------------------------- 6. summary (LLM)
-$Transcript = @("$Results\asr-turbo-gpu.txt", "$Results\asr-small-gpu.txt", "$Results\asr-small-cpu.txt") |
+$Transcript = @("$Results\asr-turbo-gpu.txt", "$Results\fw-turbo-gpu.txt") |
     Where-Object { Test-Path $_ } | Select-Object -First 1
 $Llm = Join-Path $Bin "llm-bench.exe"
 if ($Transcript) {
     Say "Summaries from $Transcript"
-    if (-not $Quick) {
-        Step "Qwen2.5-7B (today's Ollama model)" { & $Llm --model (M "Qwen2.5-7B-Instruct-Q4_K_M.gguf") --transcript $Transcript --out "$Results\llm-qwen2.5-7b" }
-        Step "Qwen3-8B" { & $Llm --model (M "Qwen3-8B-Q4_K_M.gguf") --transcript $Transcript --no-think --out "$Results\llm-qwen3-8b" }
-        Step "Mistral-7B" { & $Llm --model (M "Mistral-7B-Instruct-v0.3-Q4_K_M.gguf") --transcript $Transcript --out "$Results\llm-mistral-7b" }
-    }
-    Step "Qwen3-4B" { & $Llm --model (M "Qwen3-4B-Q4_K_M.gguf") --transcript $Transcript --no-think --out "$Results\llm-qwen3-4b" }
+    $Qwen = M "Qwen2.5-7B-Instruct-Q4_K_M.gguf"
+    Step "Qwen2.5-7B, GPU" { & $Llm --model $Qwen --transcript $Transcript --out "$Results\llm-qwen2.5-7b" }
     Step "Cancel test (stop after 5 s)" {
-        & $Llm --model (M "Qwen3-4B-Q4_K_M.gguf") --transcript $Transcript --no-think --cancel-after 5 --out "$Results\llm-cancel"
+        & $Llm --model $Qwen --transcript $Transcript --cancel-after 5 --out "$Results\llm-cancel"
     }
 } else {
     Write-Host "   No transcript produced: skipping the LLM tests." -ForegroundColor Red
@@ -267,15 +237,31 @@ if ($Transcript) {
 }
 
 # The real M4 code, on a COPY of the meeting (minutes and state are rewritten).
-# It uses the meeting's own transcript from the Python app.
+# It uses the meeting's transcript from the Python app, or else the Whisper
+# transcript this run just made.
 $Minutes = Join-Path $Bin "examples\minutes.exe"
 $Copy = Join-Path $Results "m4-meeting"
-$M4Model = if ($Quick) { M "Qwen3-4B-Q4_K_M.gguf" } else { M "Qwen2.5-7B-Instruct-Q4_K_M.gguf" }
-if (Test-Path (Join-Path $Session "transcript.json")) {
+$M4Model = M "Qwen2.5-7B-Instruct-Q4_K_M.gguf"
+$HasTranscript = Test-Path (Join-Path $Session "transcript.json")
+if ($HasTranscript -or $Transcript) {
     Remove-Item -Recurse -Force $Copy -ErrorAction SilentlyContinue
     New-Item -ItemType Directory -Force $Copy | Out-Null
     $Copy = Join-Path $Copy (Split-Path -Leaf $Session)
     Copy-Item -Recurse $Session $Copy
+    # an old recording copied by hand has no session.json: give the copy one
+    # (same format as the Python app), or it is not a meeting folder
+    if (-not (Test-Path (Join-Path $Copy "session.json"))) {
+        $ts = if ((Split-Path -Leaf $Copy) -match '\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}') { $Matches[0] } else { Get-Date -Format "yyyy-MM-dd_HH-mm-ss" }
+        $manifest = [ordered]@{ version = 1; ts = $ts; created = $null; state = "transcribed"; active = $null;
+                                dismissed = $false; title = ""; marks = @(); imported = $false } | ConvertTo-Json
+        [IO.File]::WriteAllText((Join-Path $Copy "session.json"), $manifest, (New-Object Text.UTF8Encoding $false))
+    }
+    if (-not $HasTranscript) {
+        $json = @{ text = (Get-Content $Transcript -Raw -Encoding utf8); segments = @(); edited = $false } | ConvertTo-Json
+        # UTF-8 WITHOUT BOM: Windows PowerShell's utf8 adds one, which JSON readers refuse
+        [IO.File]::WriteAllText((Join-Path $Copy "transcript.json"), $json, (New-Object Text.UTF8Encoding $false))
+        Write-Host "   M4 uses the transcript from $(Split-Path -Leaf $Transcript)"
+    }
     Step "M4 minutes (real code, copy of the meeting)" {
         Remove-Item "$Results\m4-minutes.log" -ErrorAction SilentlyContinue
         & $Minutes $M4Model $Copy --out $Results 2>&1 | Keep "$Results\m4-minutes.log"
@@ -286,7 +272,7 @@ if (Test-Path (Join-Path $Session "transcript.json")) {
         $global:LASTEXITCODE = 0
     }
 } else {
-    Write-Host "   The meeting has no transcript.json: skipping the M4 minutes test." -ForegroundColor Yellow
+    Write-Host "   No transcript at all: skipping the M4 minutes test." -ForegroundColor Yellow
 }
 
 # ---------------------------------------------------------------- 7. report

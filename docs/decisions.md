@@ -174,6 +174,10 @@ Dev builds compile CUDA for the local card only (`CMAKE_CUDA_ARCHITECTURES`,
 read by both whisper-rs-sys and llama-cpp-sys-2); release builds keep all
 generations.
 
+**19 December:** the user chose to focus on these two models only. The
+M0 script no longer measures other models (small, Qwen3, Mistral); the
+only comparison left is the transcription ENGINE on the same model.
+
 ## 9. CUDA 13 (decided by the user, 14 December)
 
 The Rust app is built with the latest CUDA Toolkit (13.x). Consequences:

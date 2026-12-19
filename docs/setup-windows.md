@@ -27,12 +27,17 @@ powershell -ExecutionPolicy Bypass -File scripts\run-m0.ps1 `
 ```
 
 The script builds with CUDA for your card only (it reads the GPU generation
-from `nvidia-smi`: RTX 4070 Laptop = 89), downloads ~20 GB of models into
-`models\` (`-Quick`: ~3 GB), runs every test and writes `results\summary.md`.
-The main pair it measures is the planned default for NVIDIA cards with
-8 GB: **Whisper large-v3-turbo** and **Qwen2.5-7B** (today's Ollama model),
-each against today's engine on the same model. The M4 minutes run uses a
-copy of the meeting; your meeting itself is not changed.
+from `nvidia-smi`: RTX 4070 Laptop = 89), downloads the two chosen models
+(~7 GB: **Whisper large-v3-turbo** and **Qwen2.5-7B**, today's Ollama model;
++1.6 GB with `-PythonApp` for the comparison), runs the tests and writes
+`results\summary.md`. Transcription runs with whisper.cpp and with today's
+engine on the same model: that decides M3. The M4 minutes run uses a copy
+of the meeting (with this run's transcript if the meeting has none); your
+meeting itself is not changed.
+
+Models from earlier versions of the script are no longer used and can be
+deleted from `models\`: `ggml-small.bin`, `Qwen3-4B-Q4_K_M.gguf`,
+`Qwen3-8B-Q4_K_M.gguf`, `Mistral-7B-Instruct-v0.3-Q4_K_M.gguf` (~12 GB).
 
 ## Manual parts
 
@@ -115,5 +120,5 @@ It must end with `ALL OK`.
   (the M0 script sets it; for your own builds: `$env:CMAKE_CUDA_ARCHITECTURES = "89"`).
   Never set it for a build you give to others: it would only run on your
   card's generation. Later builds are incremental.
-- Out of GPU memory with the 7-8B models on a 6-8 GB card: re-run llm-bench
+- Out of GPU memory with the 7B model on a 6-8 GB card: re-run llm-bench
   with `--gpu-layers 20` (part of the model then runs on the CPU).

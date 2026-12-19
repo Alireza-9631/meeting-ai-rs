@@ -35,8 +35,10 @@ Commandes : `cargo test` (CPU) ; comme la CI :
 ## Décisions prises avec l'utilisateur
 - NVIDIA seul ; CUDA 13 (cartes RTX 20 / GTX 16 et plus, pilote ≥ 580).
 - PC de référence : RTX 4070 Laptop 8 Go, Core Ultra 9 185H, 32 Go.
-- Modèles par défaut (≥ 8 Go) : Whisper large-v3-turbo, Qwen2.5-7B Q4_K_M,
-  chargés l'un après l'autre.
+- UN modèle par tâche, sur lequel on se concentre (choix de l'utilisateur,
+  19 décembre) : Whisper large-v3-turbo pour la transcription, Qwen2.5-7B
+  Q4_K_M pour le compte-rendu, chargés l'un après l'autre. Pas de
+  comparaison d'autres modèles ; `run-m0.ps1` ne mesure plus que ces deux-là.
 
 ## État (19 décembre 2026)
 Fait : M1 core, M2 enregistreur (vrai WASAPI pas encore essayé), M4
