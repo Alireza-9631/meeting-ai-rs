@@ -7,7 +7,7 @@
     3. downloads the models into .\models (resumable; skip with -SkipDownload)
     4. transcription with THE model (Whisper large-v3-turbo) on the GPU, with
        whisper.cpp and with today's engine (faster-whisper): this decides M3
-    5. summary with THE model (Qwen2.5-7B, today's Ollama model) on the GPU,
+    5. summary with THE model (Qwen3.5-9B) on the GPU,
        a cancel test, and the real M4 minutes code on a COPY of the meeting
     6. writes results\summary.md - send that file (and results\*.txt / *.md) back
 
@@ -166,7 +166,7 @@ $HF = "https://huggingface.co"
 $Files = [ordered]@{
     "ggml-silero-v5.1.2.bin"           = "$HF/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin"
     "ggml-large-v3-turbo-q8_0.bin"     = "$HF/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q8_0.bin"
-    "Qwen2.5-7B-Instruct-Q4_K_M.gguf"  = "$HF/bartowski/Qwen2.5-7B-Instruct-GGUF/resolve/main/Qwen2.5-7B-Instruct-Q4_K_M.gguf"
+    "Qwen3.5-9B-Q4_K_M.gguf"           = "$HF/unsloth/Qwen3.5-9B-GGUF/resolve/main/Qwen3.5-9B-Q4_K_M.gguf"
 }
 # the same Whisper model in CTranslate2 format, for today's engine
 if ($PythonApp) {
@@ -226,10 +226,11 @@ $Transcript = @("$Results\asr-turbo-gpu.txt", "$Results\fw-turbo-gpu.txt") |
 $Llm = Join-Path $Bin "llm-bench.exe"
 if ($Transcript) {
     Say "Summaries from $Transcript"
-    $Qwen = M "Qwen2.5-7B-Instruct-Q4_K_M.gguf"
-    Step "Qwen2.5-7B, GPU" { & $Llm --model $Qwen --transcript $Transcript --out "$Results\llm-qwen2.5-7b" }
+    # --no-think: like the app (crates/summary), Qwen3.x answers without a thinking phase
+    $Qwen = M "Qwen3.5-9B-Q4_K_M.gguf"
+    Step "Qwen3.5-9B, GPU" { & $Llm --model $Qwen --transcript $Transcript --no-think --out "$Results\llm-qwen3.5-9b" }
     Step "Cancel test (stop after 5 s)" {
-        & $Llm --model $Qwen --transcript $Transcript --cancel-after 5 --out "$Results\llm-cancel"
+        & $Llm --model $Qwen --transcript $Transcript --no-think --cancel-after 5 --out "$Results\llm-cancel"
     }
 } else {
     Write-Host "   No transcript produced: skipping the LLM tests." -ForegroundColor Red
@@ -241,7 +242,7 @@ if ($Transcript) {
 # transcript this run just made.
 $Minutes = Join-Path $Bin "examples\minutes.exe"
 $Copy = Join-Path $Results "m4-meeting"
-$M4Model = M "Qwen2.5-7B-Instruct-Q4_K_M.gguf"
+$M4Model = M "Qwen3.5-9B-Q4_K_M.gguf"
 $HasTranscript = Test-Path (Join-Path $Session "transcript.json")
 if ($HasTranscript -or $Transcript) {
     Remove-Item -Recurse -Force $Copy -ErrorAction SilentlyContinue

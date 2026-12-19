@@ -5,7 +5,7 @@
 //! per second, and how fast "Cancel" stops it.
 //!
 //! Example (Windows, NVIDIA):
-//!   llm-bench --model models\Qwen2.5-7B-Instruct-Q4_K_M.gguf --transcript results\asr-small-gpu.txt --out results\llm-qwen7b
+//!   llm-bench --model models\Qwen3.5-9B-Q4_K_M.gguf --transcript results\asr-turbo-gpu.txt --no-think --out results\llm-qwen3.5-9b
 
 use std::io::Write;
 use std::num::NonZeroU32;
@@ -36,7 +36,7 @@ Rédige en français, de façon concise et factuelle. N'invente aucune informati
 #[derive(Parser)]
 #[command(about = "Meeting summary with llama.cpp (GGUF), streamed, with cancel")]
 struct Args {
-    /// GGUF model, e.g. Qwen2.5-7B-Instruct-Q4_K_M.gguf
+    /// GGUF model, e.g. Qwen3.5-9B-Q4_K_M.gguf
     #[arg(long)]
     model: PathBuf,
     /// Transcript in the app's format ("[mm:ss] Speaker: text" per line)

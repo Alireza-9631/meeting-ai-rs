@@ -159,8 +159,13 @@ model download (M3/M6).
 Reference PC: the user's **RTX 4070 Laptop, 8 GB**. Defaults for NVIDIA
 cards with 8 GB or more:
 - transcription: **Whisper large-v3-turbo** (Python app today: `small`);
-- minutes: **Qwen2.5-7B-Instruct Q4_K_M** (same model as today's
-  `qwen2.5:7b` in Ollama), ~5-6 GB with a long meeting's context.
+- minutes: **Qwen3.5-9B Q4_K_M** (Apache 2.0, March 2026), 5.7 GB file.
+  Chosen by the user on 19 December over Qwen2.5-7B (today's Ollama
+  model): on the same French test meeting with our minutes code, Qwen3.5
+  kept the budget figures and the recruitment decision that Qwen2.5 lost
+  or misfiled, and wrote a task table with owners and deadlines. On CPU
+  it took 133 s vs 79 s (bigger model); GPU speed: from M0. The bundled
+  llama.cpp supports it (`qwen35`); like Qwen3 it gets `/no_think`.
 The two run one after the other, never loaded together (M3/M5 must unload
 Whisper before the summary). Cards under 8 GB: smaller models, to be set
 from the M0 numbers. Laptops: full speed only on the charger.

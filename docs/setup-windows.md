@@ -28,7 +28,7 @@ powershell -ExecutionPolicy Bypass -File scripts\run-m0.ps1 `
 
 The script builds with CUDA for your card only (it reads the GPU generation
 from `nvidia-smi`: RTX 4070 Laptop = 89), downloads the two chosen models
-(~7 GB: **Whisper large-v3-turbo** and **Qwen2.5-7B**, today's Ollama model;
+(~6.5 GB: **Whisper large-v3-turbo** and **Qwen3.5-9B**;
 +1.6 GB with `-PythonApp` for the comparison), runs the tests and writes
 `results\summary.md`. Transcription runs with whisper.cpp and with today's
 engine on the same model: that decides M3. The M4 minutes run uses a copy
@@ -73,8 +73,8 @@ the minutes and the state are rewritten):
 ```powershell
 $env:CMAKE_CUDA_ARCHITECTURES = "89"     # your card only: much shorter build
 cargo build -r -p summary --features cuda --example minutes
-target\release\examples\minutes.exe models\qwen2.5-7b-instruct-q4_k_m.gguf C:\copie\meeting_... --out C:\copie
-target\release\examples\minutes.exe models\qwen2.5-7b-instruct-q4_k_m.gguf C:\copie\meeting_... --cancel-after 5
+target\release\examples\minutes.exe models\Qwen3.5-9B-Q4_K_M.gguf C:\copie\meeting_... --out C:\copie
+target\release\examples\minutes.exe models\Qwen3.5-9B-Q4_K_M.gguf C:\copie\meeting_... --cancel-after 5
 ```
 
 Note the time to the first word and the total time against Ollama on the
