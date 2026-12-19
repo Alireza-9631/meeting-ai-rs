@@ -16,8 +16,8 @@ order: Q1, then Q2 + Q3, then Q4.
   list. Seen: "Josphine", "Kildekijhart".
 - [ ] **Q3. Participants, roles, date and title in the summary prompt.**
   Seen: Marc called both "Président" and "Secrétaire".
-- [ ] **Q4. Speakers: Intervenant 1, 2, 3, renamable (diarization).** See
-  below.
+- [ ] **Q4. Speakers: Intervenant 1, 2, 3, renamable (diarization)**, on
+  both tracks: several people can sit around the laptop's mic. See below.
 - [ ] **Q5. Check pass after the minutes**: a second call checks each task
   and decision against the transcript (about 10 s on the 5070 Ti).
   Temperature 0.2–0.3 so two runs give the same minutes.
@@ -51,9 +51,22 @@ order: Q1, then Q2 + Q3, then Q4.
 4. **Alignment**: each Whisper line gets the speaker who talks most during
    its time span.
 
-In our app: only the "Autres" track needs it ("Moi" is the user). Later,
-a voice renamed "Nicolas" can be recognised in the next meetings, with its
-fingerprint stored on the PC only.
+In our app, BOTH tracks are separated, each on its own:
+- "Moi" (microphone) can be several people sitting around the laptop, not
+  only the user. Its speakers are numbered like the others, and can be
+  shown as "dans la salle" on the page.
+- "Autres" (PC sound) are the people on the call.
+- The same voice cannot be on both tracks, except through echo: without a
+  headset the mic hears the call from the laptop speakers. A mic speaker
+  whose fingerprint matches an "Autres" speaker is echo and is dropped
+  (this also covers Q8).
+- Optional: the user records a few seconds of their voice once, and is then
+  named automatically among the mic speakers.
+- Voices far from the laptop's mic are quieter: expect more mistakes there
+  than on the call audio.
+
+Later, a voice renamed "Nicolas" can be recognised in the next meetings,
+with its fingerprint stored on the PC only.
 
 Rust options (to measure): `sherpa-onnx` 2.0 (official Rust wrapper,
 offline diarization, CPU or CUDA), `pyannote-rs`, `speakrs`. Check each
