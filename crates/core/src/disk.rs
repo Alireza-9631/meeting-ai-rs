@@ -16,9 +16,12 @@ pub enum Verdict {
     Stop,
 }
 
-/// Free bytes, or None if the system does not answer.
+/// Free bytes, or None if the system does not answer. A folder that does not
+/// exist yet gets the space of its nearest existing parent, where it will be
+/// created: Windows already answers so, Linux would refuse.
 pub fn free_bytes(path: &Path) -> Option<u64> {
-    fs4::available_space(path).ok()
+    let place = path.ancestors().find(|p| p.exists()).unwrap_or(path);
+    fs4::available_space(place).ok()
 }
 
 /// `mb_per_hour`: recording rate, to warn when less than 2 h remain.
@@ -54,6 +57,8 @@ mod tests {
     #[test]
     fn free_space_is_reported() {
         assert!(free_bytes(&std::env::temp_dir()).is_some_and(|b| b > 0));
-        assert_eq!(free_bytes(Path::new("/no/such/folder/x")), None);
+        // not created yet: the space where it will be created
+        let tmp = std::env::temp_dir();
+        assert!(free_bytes(&tmp.join("no-such-folder-mai").join("x")).is_some_and(|b| b > 0));
     }
 }
