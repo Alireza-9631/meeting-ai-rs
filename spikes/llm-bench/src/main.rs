@@ -102,14 +102,6 @@ fn main() -> Result<()> {
     // will do when the user clicks "Annuler".
     let cancel = Arc::new(AtomicBool::new(false));
     let cancelled_at: Arc<std::sync::Mutex<Option<Instant>>> = Default::default();
-    if let Some(secs) = a.cancel_after {
-        let (c, at) = (cancel.clone(), cancelled_at.clone());
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_secs_f64(secs));
-            *at.lock().unwrap() = Some(Instant::now());
-            c.store(true, Ordering::SeqCst);
-        });
-    }
 
     let t0 = Instant::now();
     let mut backend = LlamaBackend::init()?;
@@ -125,6 +117,16 @@ fn main() -> Result<()> {
     let mut ctx = model.new_context(&backend, cp).context("create context")?;
     let load_seconds = t0.elapsed().as_secs_f64();
     eprintln!("model loaded in {load_seconds:.1}s");
+    // the Cancel timer starts once the model is loaded, as in the app, where
+    // the user can only click "Annuler" on a summary that has started
+    if let Some(secs) = a.cancel_after {
+        let (c, at) = (cancel.clone(), cancelled_at.clone());
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs_f64(secs));
+            *at.lock().unwrap() = Some(Instant::now());
+            c.store(true, Ordering::SeqCst);
+        });
+    }
 
     // Same single-call prompt as the Python app, through the model's own chat template.
     let mut user = format!("{PROMPT}\n\n\"\"\"\n{}\n\"\"\"", transcript.trim());
@@ -148,6 +150,7 @@ fn main() -> Result<()> {
     let tp = Instant::now();
     let mut batch = LlamaBatch::new(512, 1);
     let mut stopped_by = "end";
+    let mut read = 0usize;
     for (k, chunk) in tokens.chunks(512).enumerate() {
         if cancel.load(Ordering::SeqCst) {
             stopped_by = "cancel";
@@ -160,9 +163,10 @@ fn main() -> Result<()> {
             batch.add(t, pos, &[0], last_chunk && j + 1 == chunk.len())?;
         }
         ctx.decode(&mut batch)?;
+        read += chunk.len();
     }
     let prompt_seconds = tp.elapsed().as_secs_f64();
-    eprintln!("transcript read: {} tokens in {prompt_seconds:.1}s", tokens.len());
+    eprintln!("transcript read: {read} of {} tokens in {prompt_seconds:.1}s", tokens.len());
 
     // 2) write the summary, streamed
     let mut sampler = LlamaSampler::chain_simple([
@@ -224,7 +228,8 @@ fn main() -> Result<()> {
         load_seconds,
         prompt_tokens: tokens.len(),
         prompt_seconds,
-        prompt_tokens_per_second: tokens.len() as f64 / prompt_seconds.max(1e-9),
+        // tokens actually read: a Cancel can stop the reading early
+        prompt_tokens_per_second: read as f64 / prompt_seconds.max(1e-9),
         first_token_seconds,
         generated_tokens: n_gen,
         generate_seconds,
