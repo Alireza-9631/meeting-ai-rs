@@ -4,8 +4,12 @@ One-time installs on the PC with the NVIDIA card. All are free; none needs to
 stay installed after M0 except what you want for development.
 
 1. **Rust** — https://rustup.rs, default toolchain `stable-x86_64-pc-windows-msvc`.
-2. **Visual Studio 2022 Build Tools** — workload "Desktop development with C++"
-   (MSVC + Windows SDK). Needed by Rust (msvc), whisper.cpp and llama.cpp.
+2. **Visual Studio 2022 or 2026** (Build Tools, or Community with the editor)
+   — workload "Desktop development with C++" (MSVC + Windows SDK), and let
+   the install finish: an incomplete one breaks the build. Needed by Rust
+   (msvc), whisper.cpp and llama.cpp. 2022 is the tested one; with 2026, if
+   CUDA says "unsupported Microsoft Visual Studio version", add the 2022
+   Build Tools (the M0 script picks a complete install that works).
 3. **CMake** ≥ 3.24 — `winget install Kitware.CMake`.
 4. **LLVM** (for `libclang`, used by bindgen) — `winget install LLVM.LLVM`,
    then set `LIBCLANG_PATH=C:\Program Files\LLVM\bin`.
