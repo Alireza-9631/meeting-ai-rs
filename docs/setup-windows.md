@@ -9,7 +9,7 @@ stay installed after M0 except what you want for development.
    the install finish: an incomplete one breaks the build. Needed by Rust
    (msvc), whisper.cpp and llama.cpp. 2022 is the tested one; with 2026, if
    CUDA says "unsupported Microsoft Visual Studio version", add the 2022
-   Build Tools (the M0 script picks a complete install that works).
+   Build Tools: the M0 script then prefers 2022.
 3. **CMake** ≥ 3.24 — `winget install Kitware.CMake`.
 4. **LLVM** (for `libclang`, used by bindgen) — `winget install LLVM.LLVM`,
    then set `LIBCLANG_PATH=C:\Program Files\LLVM\bin`.

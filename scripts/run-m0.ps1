@@ -90,8 +90,10 @@ if (-not $env:NUM_JOBS) { $env:NUM_JOBS = "8" }
 # libclang (whisper.cpp bindings) does not find stdio.h.
 $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
 if (Test-Path $vswhere) {
-    # -latest skips incomplete installs
-    $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -format json | ConvertFrom-Json | Select-Object -First 1
+    # complete installs only (vswhere skips incomplete ones without -all); prefer
+    # 2022, the version tested with CUDA, else the newest
+    $all = @(& $vswhere -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -format json | ConvertFrom-Json)
+    $vs = @($all | Where-Object { "$($_.installationVersion)".StartsWith("17.") }) + @($all | Sort-Object { [version]$_.installationVersion } -Descending) | Select-Object -First 1
     if ($vs) {
         $gen = @{ "16" = "Visual Studio 16 2019"; "17" = "Visual Studio 17 2022"; "18" = "Visual Studio 18 2026" }["$($vs.installationVersion)".Split('.')[0]]
         if ($gen -and -not $env:CMAKE_GENERATOR) { $env:CMAKE_GENERATOR = $gen }
