@@ -13,9 +13,8 @@ Already decided by the user: separate repo `meeting-ai-rs`; NVIDIA (CUDA) only.
 |---|---|---|---|
 | base, 50 s synthetic meeting, CPU | 5.8–7.3 s | 2.8 s (int8) | Linux |
 | timestamps on that meeting | 5/5 lines right | 5/5 lines right | Linux |
-| small / large-v3-turbo, real meeting, GPU | _pending_ | _pending_ | Windows |
-| small, real meeting, CPU | _pending_ | _pending_ | Windows |
-| text quality (read both) | _pending_ | _pending_ | Windows |
+| large-v3-turbo, 25 min French meeting (m4a), RTX 5070 Ti | 20.8 s in all (73×): decode 1.2 s, VAD 2.8 s, transcription 16.2 s (94×), load 0.6 s | _pending_ | Windows, 19 Dec |
+| text quality (read both) | good enough for the summary: names, dates, decisions found (one name misspelled) | _pending_ | Windows |
 
 Findings so far:
 - On CPU, whisper.cpp is ~2–2.5× slower than CTranslate2 int8. If the GPU
@@ -25,12 +24,16 @@ Findings so far:
   (`WhisperVadContext`) and transcribe each utterance separately.
 - The Silero VAD must run on the CPU: on CUDA (RTX 4070, CUDA 13.4) ggml
   aborts with "pre-allocated tensor (leaf_0) in a buffer (CUDA0) that cannot
-  run the operation". It is tiny (~0.5 s per minute of audio on CPU).
+  run the operation". It is tiny, but must run on ONE thread: it runs one
+  small step per 32 ms of audio and more threads only add waiting. With all
+  24 cores of a Core Ultra 7 270K it took 131 s for 25 min (87% of the run);
+  with 1 thread, 2.8 s.
 - Transcribing the concatenated speech gives wrong timestamps (also with
   DTW). Per-utterance transcription (parts merged when the gap < 1.5 s,
   capped at 28 s) gives correct times.
 
-Decision: _pending GPU results_.
+Decision: _pending the faster-whisper run on the same meeting_ (run-m0 with
+`-PythonApp`). whisper.cpp alone already meets the need on the desktop GPU.
 
 ## 2. Summary — llama.cpp in-process vs Ollama
 
@@ -150,6 +153,13 @@ Findings:
   `minutes.edited.json` before a new summary replaces them.
 - `cargo check` for Windows is not possible here for this crate (llama.cpp
   needs MSVC); its own code has nothing platform-specific.
+
+Real run on the desktop (RTX 5070 Ti, Qwen3.5-9B Q4_K_M, 19 Dec): the
+25 min meeting (7,714 tokens) fits in one call; prompt read in 1.5 s,
+86 tokens/s, minutes written in 9.6 s, model loaded in 2.5 s; cancel 113 ms.
+The minutes are right (decisions, task table with owners and deadlines,
+dates). Small slips: a name misspelled once, roles mixed up in one run, the
+next meeting's date filed under open points.
 
 Not done in M4: the page's "Régénérer" button and progress display (M5),
 model download (M3/M6).

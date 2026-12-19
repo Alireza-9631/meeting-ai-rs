@@ -50,9 +50,12 @@ Fait : M1 core, M2 enregistreur (vrai WASAPI pas encore essayé), M4
 compte-rendu. M3 (transcription) attend les mesures M0 : whisper.cpp ou
 CTranslate2. M5 = brancher les pages.
 
-M0 commencé sur le PORTABLE : tout y compile (voir `docs/setup-windows.md`,
-Troubleshooting) ; la dernière exécution s'est arrêtée sur le VAD (corrigé
-depuis). Correctifs désormais dans le code ou le script, utiles sur toute
+M0 fait sur le PC DE BUREAU (19 décembre, réunion de 25 min en français) :
+whisper.cpp large-v3-turbo 20,8 s en tout (73× temps réel), compte-rendu
+Qwen3.5-9B en 9,6 s, annulation 113 ms (chiffres dans decisions.md,
+sections 1 et 7). Manque : faster-whisper sur la même réunion
+(`-PythonApp`) pour choisir le moteur de M3. Le portable a servi à trouver
+les erreurs d'installation. Correctifs désormais dans le code ou le script, utiles sur toute
 machine :
 - Visual Studio incomplet (le portable a un VS 2026 Community cassé à côté
   des Build Tools 2022) : le script prend une installation complète et
@@ -60,20 +63,19 @@ machine :
 - 8 compilations CUDA au plus (`NUM_JOBS`), sinon un `.obj` abîmé (LNK1136).
 - libclang (bindgen de whisper-rs-sys) reçoit les dossiers d'en-têtes en
   `-I` (`BINDGEN_EXTRA_CLANG_ARGS`).
-- Le VAD Silero tourne sur le CPU (sur CUDA, ggml s'arrête).
+- Le VAD Silero tourne sur le CPU (sur CUDA, ggml s'arrête), sur UN fil
+  (avec tous les cœurs : 131 s au lieu de 2,8 s pour 25 min).
 - Installer CUDA APRÈS les Build Tools (sinon CMake : « No CUDA toolset »).
 
-Le PC de bureau repart de zéro (installation selon `docs/setup-windows.md`).
-Chemins prévus : `%USERPROFILE%\meeting-ai-rs`, copie Python éventuelle
-`%USERPROFILE%\Meeting-AI` (avec `Setup_Dev.bat` et `requirements-gpu.txt`
-pour la comparaison). Réunion de test : copier
-`%USERPROFILE%\MeetingAI\Enregistrements\meeting_2026-09-27_01-50-57` depuis
-le portable (ancienne, courte, en WAV), ou mieux une vraie réunion de 20 à
-60 min.
+Le PC de bureau est installé (VS, CUDA 13, outils) et compile tout.
+Réunion de test : `%USERPROFILE%\MeetingAI\Enregistrements\meeting_2026-12-19_13-00-00`
+(copie d'un m4a de 25 min, piste unique `_speaker`, donc tout est « Autres »).
+Copie Python pour la comparaison : `%USERPROFILE%\Meeting-AI` (avec
+`Setup_Dev.bat` et `requirements-gpu.txt`), pas encore prête.
 
-Prochaine étape, sur le PC de bureau :
-`powershell -ExecutionPolicy Bypass -File scripts\run-m0.ps1 -Session "$env:USERPROFILE\MeetingAI\Enregistrements\meeting_2026-09-27_01-50-57"`
-(+ `-PythonApp "$env:USERPROFILE\Meeting-AI"` si la copie Python est prête),
-puis lire `results\summary.md` et les textes, remplir `docs/decisions.md`
-(section 1) et décider du moteur de M3. Plus tard, refaire la mesure sur le
-portable (8 Go) pour vérifier que les modèles y tiennent.
+Prochaine étape, sur le PC de bureau : préparer la copie Python, puis
+`powershell -ExecutionPolicy Bypass -File scripts\run-m0.ps1 -SkipBuild -Session "$env:USERPROFILE\MeetingAI\Enregistrements\meeting_2026-12-19_13-00-00" -PythonApp "$env:USERPROFILE\Meeting-AI"`,
+comparer vitesse et textes (`results\asr-*.txt`, `fw-*.txt`), compléter
+`docs/decisions.md` (section 1) et décider du moteur de M3. Plus tard,
+refaire la mesure sur le portable (8 Go) pour vérifier que les modèles y
+tiennent.
