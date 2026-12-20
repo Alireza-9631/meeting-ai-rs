@@ -30,6 +30,9 @@ pub struct Fact {
     pub scope: Scope,
     /// Every group must match; a group matches when one of its words does.
     pub all: Vec<Vec<String>>,
+    /// And none of these words may be there (same line, or the document).
+    #[serde(default)]
+    pub none: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
@@ -117,7 +120,9 @@ fn has(text: &str, word: &str) -> bool {
 }
 
 fn matches(text: &str, fact: &Fact) -> bool {
-    !fact.all.is_empty() && fact.all.iter().all(|group| group.iter().any(|w| has(text, w)))
+    !fact.all.is_empty()
+        && fact.all.iter().all(|group| group.iter().any(|w| has(text, w)))
+        && !fact.none.iter().any(|w| has(text, w))
 }
 
 fn check(lines: &[(String, &str)], doc: &str, fact: &Fact) -> Hit {
@@ -180,6 +185,7 @@ mod tests {
             text: id.into(),
             scope,
             all: all.iter().map(|g| g.iter().map(|w| w.to_string()).collect()).collect(),
+            none: vec![],
         }
     }
 
@@ -249,6 +255,15 @@ mod tests {
     }
 
     #[test]
+    fn none_words_block_a_match() {
+        let mut x = fact("X3", Scope::Line, &[&["recrut*"], &["president"]]);
+        x.none = vec!["nicolas".into()];
+        let facts = Facts { meeting: String::new(), facts: vec![], forbidden: vec![x] };
+        assert_eq!(score(&facts, "| Lancer le recrutement | Le Président |").wrong, 1);
+        assert_eq!(score(&facts, "Nicolas lance le recrutement, accepté par le président").wrong, 0);
+    }
+
+    #[test]
     fn empty_fact_never_matches_and_no_facts_scores_zero() {
         let facts = Facts { meeting: String::new(), facts: vec![fact("E", Scope::Doc, &[])], forbidden: vec![] };
         assert_eq!(score(&facts, "anything").found, 0);
@@ -263,5 +278,6 @@ mod tests {
         assert_eq!(f.facts[0].scope, Scope::Line);
         assert_eq!(f.facts[1].scope, Scope::Doc);
         assert!(f.forbidden.is_empty());
+        assert!(f.facts[0].none.is_empty());
     }
 }

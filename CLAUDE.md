@@ -77,9 +77,10 @@ Le PC de bureau est installé (VS, CUDA 13, outils) et compile tout.
 Réunion de test : `%USERPROFILE%\MeetingAI\Enregistrements\meeting_2026-12-19_13-00-00`
 (copie d'un m4a de 25 min, piste unique `_speaker`, donc tout est « Autres »).
 
-Prochaine étape : M3 (transcription dans l'appli avec whisper.cpp). Q1
-(test de qualité) : outil fait ; les faits de la réunion de 25 min
-(`quality/reunion-lerian-nti-25min.facts.json`) sont un brouillon tiré de
-deux comptes-rendus, à vérifier sur la transcription (points « à vérifier »).
+Q1 (test de qualité) fait : `quality/reunion-lerian-nti-25min.facts.json`
+vérifié sur la transcription ; scores 82 % et 86 % (les deux donnent le
+recrutement au président au lieu de Nicolas). À lancer avec
+`run-m0.ps1 -Facts quality\reunion-lerian-nti-25min.facts.json`.
+Prochaine étape : M3 (transcription dans l'appli avec whisper.cpp).
 Plus tard, refaire M0 sur le portable (8 Go) pour vérifier que les modèles
 y tiennent.

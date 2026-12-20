@@ -6,12 +6,10 @@ order: Q1, then Q2 + Q3, then Q4.
 
 ## Quality
 
-- [~] **Q1. Quality test.** Tool done (`tools/score`, `quality/`,
-  `run-m0.ps1 -Facts`); the facts of the 25 min meeting are a draft to check
-  against the transcript. Write down once the facts the 25 min test
-  meeting must give (6 tasks with owner and deadline, decisions, dates
-  3 March and Tuesday 4 April 14:00, names) and a tool that scores each run:
-  found / missed / invented. Every change below is measured with it.
+- [x] **Q1. Quality test.** `tools/score`, `quality/` (22 facts and 4
+  forbidden for the 25 min meeting, checked against the transcript),
+  `run-m0.ps1 -Facts`. First scores: 82 % and 86 %; both minutes give the
+  recruitment to the chair instead of Nicolas.
 - [ ] **Q2. Glossary of names and words.** Whisper's initial prompt
   (participants, companies, jargon) and the same list in the summary prompt.
   In the app: a per-meeting "Participants / vocabulaire" field and a global

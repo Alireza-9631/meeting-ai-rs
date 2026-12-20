@@ -1,5 +1,5 @@
 {
-  "meeting": "Réunion en français - Lerian-Nti (25 min, m4a). DRAFT from two Qwen3.5-9B minutes: every fact marked (à vérifier) must be checked against the transcript or the audio.",
+  "meeting": "Réunion en français - Lerian-Nti (25 min, m4a). Checked on 20 December against the whisper.cpp large-v3-turbo transcript: a chair (« président », never named), Marc (secretary of this meeting, commercial side), Nicolas (HR director); Joséphine (financial director) absent, sick.",
   "facts": [
     {
       "id": "D1",
@@ -82,7 +82,7 @@
     },
     {
       "id": "D6",
-      "text": "Remplacement de Mme Kildekijhart, démission en décembre (orthographe à vérifier)",
+      "text": "Une collaboratrice administrative démissionne et part en décembre (nom incertain : la transcription donne Kildekijhart, Hilde Gerhards, Kierhart)",
       "scope": "doc",
       "all": [
         [
@@ -172,21 +172,19 @@
     },
     {
       "id": "T3",
-      "text": "Lancer le recrutement immédiatement (responsable à vérifier : le président)",
+      "text": "Nicolas lance lui-même, sans attendre, le recrutement (le président accepte son offre)",
       "all": [
         [
-          "recrut*"
+          "nicolas"
         ],
         [
-          "immediat*",
-          "sans attendre",
-          "tout de suite"
+          "recrut*"
         ]
       ]
     },
     {
       "id": "T4",
-      "text": "Vérifier la date de livraison des nouveaux ordinateurs portables (responsable à vérifier)",
+      "text": "Le président vérifie la date de livraison des nouveaux ordinateurs portables et en informe Marc",
       "all": [
         [
           "livraison"
@@ -195,6 +193,9 @@
           "ordinateur*",
           "portable*",
           "laptop*"
+        ],
+        [
+          "president"
         ]
       ]
     },
@@ -211,6 +212,28 @@
           "directrice financiere",
           "dgf",
           "daf"
+        ]
+      ]
+    },
+    {
+      "id": "T6",
+      "text": "Marc fait des propositions concrètes pour améliorer le volet client (layout) du système",
+      "all": [
+        [
+          "marc"
+        ],
+        [
+          "proposition*",
+          "propose*",
+          "amelior*"
+        ],
+        [
+          "layout",
+          "interface",
+          "volet client",
+          "systeme",
+          "site",
+          "fournisseur"
         ]
       ]
     },
@@ -293,6 +316,48 @@
           "six mois"
         ]
       ]
+    },
+    {
+      "id": "F6",
+      "text": "Marc est le secrétaire de cette réunion",
+      "all": [
+        [
+          "marc"
+        ],
+        [
+          "secretaire"
+        ]
+      ]
+    },
+    {
+      "id": "F7",
+      "text": "Nicolas est le directeur des ressources humaines",
+      "all": [
+        [
+          "nicolas"
+        ],
+        [
+          "ressources humaines",
+          "drh",
+          "rh"
+        ]
+      ]
+    },
+    {
+      "id": "F8",
+      "text": "Le département administratif travaille en effectif réduit depuis 6 mois (temps partiels, heures supplémentaires)",
+      "all": [
+        [
+          "administratif*"
+        ],
+        [
+          "effectif reduit",
+          "temps partiel",
+          "heures supplementaires",
+          "surcharge",
+          "sous effectif"
+        ]
+      ]
     }
   ],
   "forbidden": [
@@ -307,12 +372,39 @@
     },
     {
       "id": "X2",
-      "text": "Marc présenté comme président (à vérifier : Marc est le secrétaire ?)",
+      "text": "Marc présenté comme président (il est secrétaire ; le président n'est jamais nommé)",
       "all": [
         [
           "president marc",
           "marc president",
           "president m marc"
+        ]
+      ]
+    },
+    {
+      "id": "X3",
+      "text": "Recrutement confié au président (c'est Nicolas qui le lance)",
+      "all": [
+        [
+          "recrut*"
+        ],
+        [
+          "president"
+        ]
+      ],
+      "none": [
+        "nicolas"
+      ]
+    },
+    {
+      "id": "X4",
+      "text": "Nicolas présenté comme directeur commercial (il est DRH)",
+      "all": [
+        [
+          "nicolas"
+        ],
+        [
+          "directeur commercial"
         ]
       ]
     }
