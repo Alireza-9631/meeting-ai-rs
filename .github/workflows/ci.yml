@@ -22,4 +22,4 @@ jobs:
       - name: Lint
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Test
-        run: cargo test --workspace --exclude shell
+        run: cargo test --workspace --exclude meetingai

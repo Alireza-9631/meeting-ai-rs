@@ -33,8 +33,12 @@ use crate::{Generation, Llm, Stop};
 
 /// Loading a 9B model from a slow disk can take a while.
 const LOAD_TIMEOUT: Duration = Duration::from_secs(600);
-/// Any other answer.
+/// Any other answer but a generation's pieces.
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(120);
+/// After a cancel, how long the model may take to stop. A generation has no
+/// other limit: on the CPU, reading a long prompt takes minutes before the
+/// first word, and a helper that dies closes its pipe, which is seen at once.
+const CANCEL_GRACE: Duration = Duration::from_secs(3);
 
 const GONE: &str = "Le moteur de compte-rendu s'est arrêté.";
 
@@ -150,21 +154,24 @@ impl Llm for RemoteLlm {
     ) -> Result<Generation> {
         self.send(&json!({"op": "generate", "prompt": prompt, "max": max_tokens}))?;
         let mut asked = false;
-        let mut quiet = Duration::ZERO;
+        let mut since_cancel = Duration::ZERO;
+        let mut so_far = String::new();
         loop {
             if cancel.load(Ordering::SeqCst) && !asked {
                 asked = true;
                 self.send(&json!({"op": "cancel"}))?;
             }
             let v = match self.lines.recv_timeout(Duration::from_millis(20)) {
-                Ok(v) => {
-                    quiet = Duration::ZERO;
-                    v
-                }
+                Ok(v) => v,
                 Err(RecvTimeoutError::Timeout) => {
-                    quiet += Duration::from_millis(20);
-                    if quiet > ANSWER_TIMEOUT {
-                        bail!("Le moteur de compte-rendu ne répond plus.");
+                    if asked {
+                        since_cancel += Duration::from_millis(20);
+                        // still busy (one long piece of work): stop waiting;
+                        // dropping this client then ends the helper
+                        if since_cancel > CANCEL_GRACE {
+                            log::warn!("llm helper: no answer {CANCEL_GRACE:?} after cancel");
+                            return Ok(Generation { text: so_far, stop: Stop::Cancelled });
+                        }
                     }
                     continue;
                 }
@@ -183,6 +190,7 @@ impl Llm for RemoteLlm {
             }
             if let Some(t) = v["text"].as_str() {
                 on_text(t);
+                so_far.push_str(t);
             }
         }
     }

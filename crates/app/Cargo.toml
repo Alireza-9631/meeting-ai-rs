@@ -1,0 +1,29 @@
+[package]
+name = "meetingai"
+description = "Meeting AI: the window (Tauri) around the engine, with the real devices and Whisper"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+cuda = ["whisper/cuda"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+anyhow.workspace = true
+engine = { path = "../engine" }
+log = "0.4"
+meetingai-core = { path = "../core" }
+recorder = { path = "../recorder" }
+serde_json.workspace = true
+summary = { path = "../summary" }
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+transcribe = { path = "../transcribe" }
+whisper = { path = "../whisper" }
+
+[dev-dependencies]
+tempfile = "3"

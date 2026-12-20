@@ -22,6 +22,8 @@ pub struct Endpoint {
     pub id: String,
     pub name: String,
     pub default: bool,
+    /// The device's own channel count (the Python labels show it for mics).
+    pub channels: u16,
 }
 
 /// Outputs (for "Autres") and microphones (for "Moi").
@@ -35,7 +37,9 @@ pub fn list() -> Result<(Vec<Endpoint>, Vec<Endpoint>)> {
         for d in &en.get_device_collection(dir)? {
             let d = d?;
             let id = d.get_id()?;
+            let channels = d.get_iaudioclient().and_then(|c| c.get_mixformat()).map(|f| f.get_nchannels()).unwrap_or(2);
             v.push(Endpoint {
+                channels,
                 default: Some(&id) == default.as_ref(),
                 name: d.get_friendlyname().unwrap_or_default(),
                 id,

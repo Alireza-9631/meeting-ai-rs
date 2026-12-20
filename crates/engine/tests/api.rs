@@ -1,0 +1,353 @@
+//! What the page may call: names, argument checks, the window's side
+//! (file dialog, close), editing, and the Python app's device labels.
+
+mod support;
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use engine::api::{Api, Host, COMMANDS};
+use engine::devices::{mic_label, output_label, short_id};
+use engine::{Engine, Phase};
+use meetingai_core::config;
+use serde_json::{json, Value};
+use support::Demo;
+
+#[derive(Default)]
+struct Window {
+    closed: AtomicBool,
+    picks: AtomicUsize,
+    /// What the dialog returns; None = cancelled.
+    file: Mutex<Option<PathBuf>>,
+    /// If set, the dialog stays open until the test sends something.
+    hold: Mutex<Option<Receiver<()>>>,
+}
+
+struct Shared(Arc<Window>);
+
+impl Host for Shared {
+    fn pick_audio(&self) -> Option<PathBuf> {
+        self.0.picks.fetch_add(1, Ordering::SeqCst);
+        // not under the lock: a second dialog must not wait for the first
+        let hold = self.0.hold.lock().unwrap().take();
+        if let Some(rx) = hold {
+            let _ = rx.recv();
+        }
+        self.0.file.lock().unwrap().clone()
+    }
+    fn close(&self) {
+        self.0.closed.store(true, Ordering::SeqCst);
+    }
+}
+
+struct Rig {
+    api: Arc<Api>,
+    win: Arc<Window>,
+    llm: Arc<AtomicBool>,
+    dir: tempfile::TempDir,
+}
+
+fn rig(mode: &str) -> Rig {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = config::defaults();
+    s.insert("record_dir".into(), json!(dir.path().join("rec").to_string_lossy()));
+    s.insert("output_dir".into(), json!(dir.path().join("out").to_string_lossy()));
+    s.insert("run_mode".into(), json!(engine::MODES.iter().find(|m| m.0 == mode).unwrap().1));
+    let demo = Demo::default();
+    let llm = demo.llm_ready.clone();
+    let e = Engine::new(Box::new(demo), s, Some(dir.path().join("config.json")));
+    e.refresh_devices();
+    let win = Arc::new(Window::default());
+    let api = Arc::new(Api::new(e, Box::new(Shared(win.clone())), "9.9.9"));
+    Rig { api, win, llm, dir }
+}
+
+impl Rig {
+    fn call(&self, name: &str, args: Value) -> Value {
+        self.api.call(name, args.as_array().unwrap()).unwrap()
+    }
+    fn e(&self) -> &Engine {
+        self.api.engine()
+    }
+    fn wait_idle(&self) {
+        assert!(self.e().wait_idle(Duration::from_secs(20)), "still {:?}", self.e().phase());
+    }
+    fn wait_phase(&self, p: Phase) {
+        let t = Instant::now();
+        while self.e().phase() != p {
+            assert!(t.elapsed() < Duration::from_secs(20), "never {p:?}, still {:?}", self.e().phase());
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+    fn record(&self, secs: f64) {
+        assert_eq!(self.call("start", json!([])), json!(true));
+        std::thread::sleep(Duration::from_secs_f64(secs));
+        self.call("stop", json!([]));
+    }
+    fn only_meeting(&self) -> String {
+        let list = self.call("meetings", json!([]));
+        assert_eq!(list.as_array().unwrap().len(), 1, "{list}");
+        list[0]["id"].as_str().unwrap().to_string()
+    }
+    fn events(&self) -> Vec<Value> {
+        self.call("poll", json!([]))["events"].as_array().unwrap().clone()
+    }
+}
+
+fn write_wav(path: &Path, secs: f32) {
+    let pcm: Vec<f32> = (0..(16_000.0 * secs) as usize).map(|i| 0.3 * (i as f32 * 0.17).sin()).collect();
+    let data: Vec<u8> = pcm.iter().flat_map(|x| ((x * 32767.0) as i16).to_le_bytes()).collect();
+    let mut b = Vec::new();
+    b.extend_from_slice(b"RIFF");
+    b.extend_from_slice(&(36 + data.len() as u32).to_le_bytes());
+    b.extend_from_slice(b"WAVEfmt ");
+    for v in [16u32.to_le_bytes(), [1, 0, 1, 0], 16_000u32.to_le_bytes(), 32_000u32.to_le_bytes(), [2, 0, 16, 0]] {
+        b.extend_from_slice(&v);
+    }
+    b.extend_from_slice(b"data");
+    b.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    b.extend_from_slice(&data);
+    std::fs::write(path, b).unwrap();
+}
+
+// ------------------------------------------------------------------ tests
+
+#[test]
+fn only_the_commands_can_be_called() {
+    let r = rig("auto");
+    for bad in ["", "emit", "close", "settings", "_e", "state ", "STATE", "import", "__proto__"] {
+        assert!(r.api.call(bad, &[]).is_err(), "{bad:?} was accepted");
+    }
+    assert_eq!(COMMANDS.len(), 23);
+    // the commands that change nothing answer without error
+    for ok in ["state", "poll", "meetings", "check_llm", "restart", "refresh_devices"] {
+        assert!(r.api.call(ok, &[]).is_ok(), "{ok}");
+    }
+}
+
+#[test]
+fn the_state_has_the_version_and_the_model() {
+    let r = rig("auto");
+    let s = r.call("state", json!([]));
+    assert_eq!(
+        (&s["version"], &s["update"], &s["llm"], &s["phase"]),
+        (&json!("9.9.9"), &Value::Null, &json!(true), &json!("idle"))
+    );
+    assert_eq!(s["speaker"], "Haut-parleurs   ·a1b2c3");
+    assert_eq!(r.call("check_llm", json!([])), json!(true));
+    r.llm.store(false, Ordering::SeqCst);
+    assert_eq!(r.call("check_llm", json!([])), json!(false));
+    assert_eq!(r.call("state", json!([]))["llm"], json!(false));
+    // no updates yet
+    assert_eq!(r.call("restart", json!([])), json!(false));
+}
+
+#[test]
+fn options_take_only_text() {
+    let r = rig("auto");
+    for bad in [
+        json!([]),
+        json!(["mode"]),
+        json!(["mode", 1]),
+        json!([1, "ask"]),
+        json!(["mode", "vite"]),
+        json!(["record_dir", "C:\\"]),
+    ] {
+        assert_eq!(r.call("set_option", bad.clone()), json!(false), "{bad}");
+    }
+    assert_eq!(r.call("set_option", json!(["mode", "manual"])), json!(true));
+    assert_eq!(r.call("state", json!([]))["mode"], "manual");
+    let (c, _) = config::load(&r.dir.path().join("config.json"));
+    assert_eq!(c["run_mode"], "Manuel (étape par étape)");
+}
+
+#[test]
+fn only_a_real_true_is_a_yes() {
+    let r = rig("ask");
+    r.record(0.6);
+    r.wait_phase(Phase::Finishing);
+    // wait for the question
+    let t = Instant::now();
+    while r.call("state", json!([]))["gate"].is_null() {
+        assert!(t.elapsed() < Duration::from_secs(10));
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    r.call("answer", json!(["yes"]));
+    r.wait_idle();
+    let id = r.only_meeting();
+    assert_eq!(r.call("meeting", json!([id]))["status"], "recorded", "\"yes\" is not a yes");
+
+    let r = rig("ask");
+    r.record(0.6);
+    let t = Instant::now();
+    while r.call("state", json!([]))["gate"].is_null() {
+        assert!(t.elapsed() < Duration::from_secs(10));
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    r.call("answer", json!([true]));
+    // the next question (minutes?) comes after the transcription
+    let t = Instant::now();
+    loop {
+        let g = r.call("state", json!([]))["gate"].clone();
+        if g.as_str().is_some_and(|q| q.starts_with('②')) {
+            break;
+        }
+        assert!(t.elapsed() < Duration::from_secs(10), "{g}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    r.call("answer", json!([false]));
+    r.wait_idle();
+    let id = r.only_meeting();
+    assert_eq!(r.call("meeting", json!([id]))["status"], "transcribed");
+}
+
+#[test]
+fn import_takes_the_path_from_the_dialog_only() {
+    let r = rig("auto");
+    // cancelled dialog: nothing
+    assert_eq!(r.call("import_audio", json!(["C:\\Windows\\win.ini"])), json!(false));
+    assert_eq!(r.win.picks.load(Ordering::SeqCst), 1);
+    assert_eq!(r.call("meetings", json!([])), json!([]));
+    // a file chosen in the dialog: imported and processed
+    let f = r.dir.path().join("Point équipe.wav");
+    write_wav(&f, 1.0);
+    *r.win.file.lock().unwrap() = Some(f);
+    assert_eq!(r.call("import_audio", json!([])), json!(true));
+    r.wait_idle();
+    let id = r.only_meeting();
+    let m = r.call("meeting", json!([id]));
+    assert_eq!((&m["status"], &m["title"]), (&json!("summarized"), &json!("Point équipe")));
+}
+
+#[test]
+fn one_file_dialog_at_a_time() {
+    let r = rig("auto");
+    let (tx, rx): (Sender<()>, Receiver<()>) = channel();
+    *r.win.hold.lock().unwrap() = Some(rx);
+    let api = r.api.clone();
+    let first = std::thread::spawn(move || api.call("import_audio", &[]).unwrap());
+    let t = Instant::now();
+    while r.win.picks.load(Ordering::SeqCst) == 0 {
+        assert!(t.elapsed() < Duration::from_secs(5));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // the second click while the dialog is open opens nothing
+    assert_eq!(r.call("import_audio", json!([])), json!(false));
+    assert_eq!(r.win.picks.load(Ordering::SeqCst), 1);
+    tx.send(()).unwrap();
+    assert_eq!(first.join().unwrap(), json!(false));
+    // closed: a new dialog may open
+    assert_eq!(r.call("import_audio", json!([])), json!(false));
+    assert_eq!(r.win.picks.load(Ordering::SeqCst), 2);
+}
+
+#[test]
+fn closing_while_idle_closes_at_once() {
+    let r = rig("auto");
+    assert!(r.api.may_close());
+    assert!(!r.events().iter().any(|e| e["name"] == "confirm_close"));
+}
+
+#[test]
+fn closing_during_a_recording_asks_first() {
+    let r = rig("auto");
+    assert_eq!(r.call("start", json!([])), json!(true));
+    r.wait_phase(Phase::Recording);
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(!r.api.may_close(), "closed without asking");
+    let ev = r.events();
+    assert!(ev.iter().any(|e| e["name"] == "confirm_close" && e["data"]["phase"] == "recording"), "{ev:?}");
+    assert_eq!(r.e().phase(), Phase::Recording, "asking does not stop anything");
+    assert!(!r.win.closed.load(Ordering::SeqCst));
+    // the user agrees: the engine closes, the window closes, and the
+    // window's own close request then goes through
+    r.call("close_window", json!([]));
+    assert!(r.win.closed.load(Ordering::SeqCst));
+    assert_eq!(r.call("poll", json!([]))["levels"], json!({}), "the recording goes on");
+    assert_eq!(r.call("start", json!([])), json!(false), "the engine is closed");
+    assert!(r.api.may_close());
+    // closing is not cancelling: the meeting is offered at the next start
+    let id = r.only_meeting();
+    let m = meetingai_core::library::find(&r.dir.path().join("rec"), &id).unwrap();
+    assert_eq!(m.active().cloned(), Some(json!("rec")));
+}
+
+#[test]
+fn meetings_are_read_and_edited_through_the_page() {
+    let r = rig("auto");
+    r.record(0.8);
+    r.wait_idle();
+    let id = r.only_meeting();
+    let m = r.call("meeting", json!([id]));
+    assert_eq!(m["status"], "summarized");
+    assert!(m["summary"].as_str().unwrap().contains("20 000 €"), "{m}");
+    let rev = m["rev"].as_str().unwrap().to_string();
+    // rename, save the minutes, a stale revision refused
+    assert_eq!(r.call("rename", json!([id, "Point budget"]))["title"], "Point budget");
+    let saved = r.call("save_summary", json!([id, "## Nouveau", rev]));
+    assert_eq!(saved["summary"], "## Nouveau\n", "{saved}");
+    assert_eq!(r.call("save_summary", json!([id, "## Autre", rev])), json!("stale"));
+    // a renamed speaker
+    let rev = saved["rev"].as_str().unwrap();
+    let v = r.call("rename_speaker", json!([id, "Autres", "Sophie", rev]));
+    assert!(v["speakers"].as_array().unwrap().contains(&json!("Sophie")), "{v}");
+    // the transcript, line by line
+    let n = v["segments"].as_array().unwrap().len();
+    let texts: Vec<String> = (0..n).map(|i| format!("Ligne {i}.")).collect();
+    let v = r.call("save_transcript", json!([id, texts, v["rev"]]));
+    assert_eq!(v["segments"][0]["text"], "Ligne 0.", "{v}");
+    // bad arguments
+    assert_eq!(r.call("save_transcript", json!([id, "pas une liste", v["rev"]])), json!("invalid"));
+    assert_eq!(r.call("rename", json!([id])), json!("invalid"));
+    assert_eq!(r.call("rename", json!(["inconnue", "x"])), json!("missing"));
+    assert_eq!(r.call("rename", json!([])), json!("missing"));
+    assert_eq!(r.call("meeting", json!(["inconnue"])), Value::Null);
+    // the player gets audio in base64, never a path
+    let a = r.call("audio", json!([id, "spk", 0]));
+    assert!(a["size"].as_u64().unwrap() > 0 && !a["data"].as_str().unwrap().is_empty(), "{a}");
+    for bad in
+        [json!([id, "spk"]), json!([id, "../session.json", 0]), json!([id, "spk", "0"]), json!(["inconnue", "spk", 0])]
+    {
+        assert_eq!(r.call("audio", bad.clone()), Value::Null, "{bad}");
+    }
+}
+
+#[test]
+fn devices_are_listed_again_only_when_idle() {
+    let r = rig("auto");
+    r.events();
+    r.call("refresh_devices", json!([]));
+    assert!(r.events().iter().any(|e| e["name"] == "devices"));
+    assert_eq!(r.call("start", json!([])), json!(true));
+    r.wait_phase(Phase::Recording);
+    r.events();
+    r.call("refresh_devices", json!([]));
+    assert!(!r.events().iter().any(|e| e["name"] == "devices"), "listed again during a recording");
+    r.call("cancel", json!([]));
+    r.wait_idle();
+}
+
+#[test]
+fn resume_and_dismiss_need_a_meeting() {
+    let r = rig("auto");
+    for name in ["resume", "dismiss"] {
+        assert_eq!(r.call(name, json!([])), json!(false));
+        assert_eq!(r.call(name, json!([7])), json!(false));
+        assert_eq!(r.call(name, json!(["inconnue"])), json!(false));
+    }
+}
+
+#[test]
+fn device_labels_are_the_python_apps() {
+    let id = "{0.0.0.00000000}.{a1b2c3d4-e5f6-4711-8899-0011aabbccdd}";
+    assert_eq!(short_id(id), "bbccdd");
+    assert_eq!(short_id(" abc} "), "abc");
+    assert_eq!(short_id("1234567"), "234567");
+    assert_eq!(short_id("éàçèùô€"), "àçèùô€", "characters, not bytes");
+    assert_eq!(output_label("Haut-parleurs (Realtek)", id), "Haut-parleurs (Realtek)   ·bbccdd");
+    assert_eq!(mic_label("Micro", id, 1), "Micro   ·bbccdd (mono)");
+    assert_eq!(mic_label("Micro", id, 2), "Micro   ·bbccdd (2ch)");
+}

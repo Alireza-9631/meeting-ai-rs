@@ -27,6 +27,10 @@ use serde_json::{json, Map, Value};
 use summary::Llm;
 use transcribe::{Asr, Control, Vad};
 
+pub mod api;
+pub mod devices;
+pub mod models;
+
 pub type Settings = Map<String, Value>;
 
 /// Whisper and, if there is one, the VAD for one transcription.
@@ -184,7 +188,9 @@ impl Engine {
 
     // ---------------------------------------------------------- events
 
-    fn emit(&self, name: &str, data: Value) {
+    /// Queues an event for the page (the window's own events, like the
+    /// close confirmation, go through here too).
+    pub fn emit(&self, name: &str, data: Value) {
         let mut q = self.0.queue.lock().unwrap_or_else(|e| e.into_inner());
         if q.len() >= QUEUE {
             q.pop_front();
@@ -240,6 +246,11 @@ impl Engine {
     }
 
     // --------------------------------------------------------- reading
+
+    /// The summary model and its helper are installed.
+    pub fn llm_ready(&self) -> bool {
+        self.0.back.llm_ready()
+    }
 
     pub fn phase(&self) -> Phase {
         self.st().phase

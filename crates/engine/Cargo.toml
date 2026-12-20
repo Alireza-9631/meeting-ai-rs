@@ -12,6 +12,7 @@ log = "0.4"
 meetingai-core = { path = "../core" }
 recorder = { path = "../recorder" }
 serde_json.workspace = true
+base64 = "0.22"
 summary = { path = "../summary" }
 transcribe = { path = "../transcribe" }
 

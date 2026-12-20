@@ -33,15 +33,22 @@ Constats et décisions : `docs/decisions.md`. Installation Windows :
   `crates/llama`, avec ce programme `meetingai-llm`.
 - `crates/engine` : le moteur sans fenêtre (phases, commandes, événements,
   enregistrement → transcription → compte-rendu, reprise, import).
+  `engine::api` : les commandes de la page (seuls les noms de `COMMANDS`
+  passent) ; `cargo run -p engine --example page` montre la vraie page dans
+  un navigateur, avec de faux périphériques et modèles.
+- `crates/app` (paquet `meetingai`) : la fenêtre Tauri autour du moteur, les
+  vrais périphériques (WASAPI) et Whisper ; `ui/` : la page (celle de
+  l'appli Python, une seule commande Tauri `call`).
 - **whisper.cpp et llama.cpp ne vont jamais dans le même programme** (deux
   copies de ggml : symboles en double). L'appli contient Whisper ; le modèle
   de compte-rendu tourne dans `meetingai-llm` (decisions.md section 11).
-- `spikes/` : asr-bench (whisper.cpp), llm-bench, capture, shell (Tauri).
-- `scripts/run-m0.ps1` : toutes les mesures M0 sur le PC.
+- `spikes/` : asr-bench (whisper.cpp), llm-bench, capture.
+- `scripts/run-m0.ps1` : toutes les mesures M0 sur le PC ; `scripts/run-app.ps1` :
+  compile l'appli avec CUDA, place les modèles et la lance.
 - `tools/score` + `quality/` : test de qualité (faits attendus dans le
   compte-rendu, trouvés / manquants / faux) ; `run-m0.ps1 -Facts …`.
 
-Commandes : `cargo test` (CPU) ; comme la CI :
+Commandes : `cargo test` (CPU ; la CI ne lance pas les tests de `meetingai`) ; comme la CI :
 `cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings`.
 La CI (Windows, Rust stable le plus récent) compile aussi le code
 Windows seul (WASAPI), que la commande Linux ne voit pas : le vérifier avec
@@ -66,7 +73,8 @@ Fait : M1 core, M2 enregistreur (vrai WASAPI pas encore essayé), M4
 compte-rendu, M3 transcription (whisper.cpp, decisions.md section 10 ;
 essayée sur le PC le 20 décembre : 20,3 s pour 25 min, 165 lignes ;
 compte-rendu tiré de cette transcription : 20/22 faits, 0 faux).
-M5 en cours : moteur (`crates/engine`) fait ; puis l'appli Tauri, la page
+M5 en cours : moteur (`crates/engine`) fait ; appli Tauri branchée
+(`crates/app`, essayée ici sous Linux, pas encore sur le PC) ; puis la page
 Réglages, l'assistant de premier lancement. Idées : `docs/todo.md`.
 
 M0 fait sur le PC DE BUREAU (19 décembre, réunion de 25 min en français) :

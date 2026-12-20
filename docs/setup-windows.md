@@ -18,7 +18,7 @@ stay installed after M0 except what you want for development.
    After install, `nvcc --version` must work in a new terminal. CUDA 13
    needs an NVIDIA driver **580 or newer** (`nvidia-smi` shows the version;
    update it with the NVIDIA app if older).
-6. **Tauri CLI** (only for the shell spike) — `cargo install tauri-cli --version "^2"`.
+6. **Tauri CLI** (only to make an installer later) — `cargo install tauri-cli --version "^2"`.
    WebView2 is already part of Windows 10/11.
 
 Open a **new** "x64 Native Tools Command Prompt for VS 2022" (or a PowerShell
@@ -60,17 +60,23 @@ from Task Manager mid-recording: the meeting must then be offered for
 resumption, with at most a couple of seconds lost. Open each recording in
 the Python app and in the Rust window (`cargo tauri dev`).
 
-**Shell** (Tauri window with today's pages):
+**The app** (M5: the window, the engine, WASAPI, Whisper, and the summary
+model in its helper `meetingai-llm`):
 
 ```powershell
-cd spikes\shell
-cargo tauri dev            # opens the window, lists your meetings
-cargo tauri build          # installer in target\release\bundle\nsis
+.\scripts\run-app.ps1              # builds with CUDA, places the models, starts the app
+.\scripts\run-app.ps1 -SkipBuild   # starts what is built
 ```
 
-Note the installer size, the startup time and the memory in Task Manager.
-Open a meeting: play it, rename a speaker, edit a line. The Python app must
-then show the same changes (and the original stays in `transcript.original.json`).
+It builds `target\release\meetingai.exe` and `meetingai-llm.exe` (the helper
+must stay next to the app), copies the models downloaded by `run-m0.ps1`
+from `models\` to `%LOCALAPPDATA%\MeetingAI\models\whisper` and `...\llm`,
+and starts the app. It uses the Python app's settings and meetings; the log
+is `%LOCALAPPDATA%\MeetingAI\logs\app.log`. To try: record a short meeting
+(Moi + Autres), let it transcribe and summarise, open it, play it, rename a
+speaker; import an audio file; close the window during a recording (it must
+ask first, and the meeting must be offered again at the next start). The
+Python app must show the same meetings.
 
 **Minutes** (M4, llama.cpp on the GPU; work on a COPY of a meeting folder,
 the minutes and the state are rewritten):

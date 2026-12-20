@@ -21,8 +21,11 @@ order: Q1, then Q2 + Q3, then Q4.
 - [ ] **Q5. Check pass after the minutes**: a second call checks each task
   and decision against the transcript (about 10 s on the 5070 Ti).
   Temperature 0.2–0.3 so two runs give the same minutes.
-- [ ] **Q6. Qwen thinking mode on 16 GB cards**: measure with Q1 against
-  `/no_think` (maybe on for big cards, off for 8 GB).
+- [ ] **Q6. Qwen thinking mode on 16 GB cards**: measure with Q1, thinking
+  on against off (maybe on for big cards, off for 8 GB). Note (20 Dec):
+  `/no_think` does not stop Qwen3.5; until then the M0/M4 runs probably
+  thought. Thinking is now really off (empty thinking block, decisions.md
+  section 12): re-run the quality test first.
 - [ ] **Q7. Filter Whisper's invented phrases** ("Sous-titrage …", "Merci
   d'avoir regardé") and repeated lines on silence or music.
 - [ ] **Q8. Echo between the tracks**: without a headset the mic also hears

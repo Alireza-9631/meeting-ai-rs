@@ -687,7 +687,7 @@
     on("mNext", () => { S.last = S.meeting.id; resume(S.meeting.id); });
     on("restart", () => call("restart"));
     on("checkLlm", async () => {
-      if (await call("check_llm") === false) toast("Ollama ne répond pas ou n'a aucun modèle.", "warn");
+      if (await call("check_llm") === false) toast("Le modèle de compte-rendu est toujours absent.", "warn");
     });
     on("askYes", () => answered(true));
     on("askNo", () => answered(false));

@@ -38,11 +38,19 @@ impl Llm for Echo {
         if prompt == "boom" {
             bail!("plus de mémoire GPU");
         }
+        // "silence:<ms> …" says nothing for a while first (a long prompt on
+        // the CPU); "deaf …" then works 10 s without looking at cancel
+        if let Some(ms) = prompt.strip_prefix("silence:").and_then(|r| r.split_whitespace().next()) {
+            std::thread::sleep(Duration::from_millis(ms.parse().unwrap()));
+        }
         let mut text = String::new();
         for w in prompt.split_whitespace().take(max) {
             let piece = format!("{w} ");
             on_text(&piece);
             text.push_str(&piece);
+        }
+        if prompt.starts_with("deaf") {
+            std::thread::sleep(Duration::from_secs(10));
         }
         if self.slow {
             while !cancel.load(Ordering::SeqCst) {
@@ -119,6 +127,33 @@ fn cancel_reaches_the_model_at_once() {
     let mut fast = pair(false).unwrap();
     let g = fast.llm.generate("encore", 10, &AtomicBool::new(false), &mut |_| {}).unwrap();
     assert_eq!(g.stop, Stop::End);
+}
+
+#[test]
+fn a_long_silence_before_the_first_word_is_not_an_error() {
+    let mut p = pair(false).unwrap();
+    let t0 = Instant::now();
+    let g = p.llm.generate("silence:3500 Bonjour", 10, &AtomicBool::new(false), &mut |_| {}).unwrap();
+    assert_eq!(g, Generation { text: "silence:3500 Bonjour ".into(), stop: Stop::End });
+    assert!(t0.elapsed() >= Duration::from_millis(3500));
+}
+
+#[test]
+fn a_model_that_does_not_hear_cancel_is_left_after_a_few_seconds() {
+    let mut p = pair(false).unwrap();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let c = cancel.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(200));
+        c.store(true, Ordering::SeqCst);
+    });
+    let t0 = Instant::now();
+    let mut seen = String::new();
+    let g = p.llm.generate("deaf un deux", 10, &cancel, &mut |t| seen.push_str(t)).unwrap();
+    let took = t0.elapsed();
+    assert_eq!(g, Generation { text: "deaf un deux ".into(), stop: Stop::Cancelled }, "what was written is kept");
+    assert_eq!(seen, "deaf un deux ");
+    assert!(took >= Duration::from_secs(3) && took < Duration::from_secs(5), "{took:?}");
 }
 
 #[test]

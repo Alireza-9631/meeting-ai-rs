@@ -66,12 +66,28 @@ impl LlamaLlm {
     }
 
     fn chat(&self, prompt: &str) -> Result<String> {
+        let tmpl = self.model.chat_template(None)?;
+        let start = answer_start(tmpl.to_str().unwrap_or(""));
         let mut user = prompt.to_string();
-        if self.no_think {
+        if self.no_think && start.is_empty() {
             user.push_str("\n/no_think");
         }
-        let tmpl = self.model.chat_template(None)?;
-        Ok(self.model.apply_chat_template(&tmpl, &[LlamaChatMessage::new("user".into(), user)?], true)?)
+        let mut p = self.model.apply_chat_template(&tmpl, &[LlamaChatMessage::new("user".into(), user)?], true)?;
+        p.push_str(start);
+        Ok(p)
+    }
+}
+
+/// What the model's own template writes at the start of the answer when
+/// thinking is off. llama.cpp does not run the template (it only recognises
+/// its format, here ChatML) and leaves this out: Qwen3.5 then thinks, and
+/// can spend the whole answer on it. Its template's default is an empty
+/// thinking block, written here; `/no_think` (Qwen3) does not stop Qwen3.5.
+pub fn answer_start(template: &str) -> &'static str {
+    if template.contains("enable_thinking") && template.contains("</think>") {
+        "<think>\n\n</think>\n\n"
+    } else {
+        ""
     }
 }
 

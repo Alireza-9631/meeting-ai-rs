@@ -299,6 +299,53 @@ crash). Decision:
   a cancel not sticking to the next request, errors and a dead helper
   reported instead of hanging).
 
+## 12. M5 the app window
+
+`crates/app` (package `meetingai`) replaces the shell spike: Tauri around
+the engine, with the real devices (WASAPI) and Whisper; the minutes model
+runs in `meetingai-llm`, which must sit next to `meetingai.exe`.
+- The page (`ui/`, the Python app's, unchanged but for the Ollama wording)
+  reaches Rust through ONE Tauri command, `call(name, args)`;
+  `engine::api` accepts only the 23 names of the Python app's `COMMANDS`
+  and checks every argument (only a real `true` answers yes, options must
+  be text, the import path comes from the file dialog, never the page).
+  The command runs off the window's thread, so a dialog never freezes it.
+- Closing during work asks first (`confirm_close`, as in Python); once the
+  user agrees, the engine closes (the meeting stays offered) and then the
+  window.
+- Device labels are the Python app's (`Name   ·a1b2c3`, mics with
+  `(mono)` / `(2ch)`), so a shared `config.json` keeps its devices.
+- Models: `%LOCALAPPDATA%\MeetingAI\models\whisper` (Whisper, Silero)
+  and `...\models\llm` (Qwen3.5-9B); a file counts only at its full size.
+  Download comes with the Settings page and the first-run wizard.
+- Tests: 12 for the page commands (19 of 20 injected bugs caught; the last
+  one is equivalent: the editor already refuses a wrong line count). The
+  real page was driven in Chromium on the real engine with demo devices and
+  models (`cargo run -p engine --example page`): record, mark, both
+  questions, minutes written live, the meeting page; no page error. The
+  real Tauri window starts on Linux and answers through `call`.
+- The real backends end to end (`crates/app/tests/real.rs`, ignored: a
+  recorded two-track meeting resumed, whisper.cpp large-v3-turbo in the
+  app, Qwen3.5-9B in `meetingai-llm`, here on the CPU) found a bug the
+  fakes could not: the client gave up when the helper was silent for 120 s,
+  and on the CPU the 9B model reads a long prompt for longer than that
+  before its first word, so a PC without a working GPU would never get
+  minutes. Now a generation has no time limit (a helper that dies closes
+  its pipe, which is seen at once); only after a cancel does the client
+  stop waiting, 3 s later, keeping the text written so far, and the helper
+  is then ended. 2 more protocol tests; 5 injected bugs, all caught.
+- The same run then found that **Qwen3.5 thinks despite `/no_think`**: its
+  answer was cut at the length limit with nothing left once the thinking
+  block was removed. Its template turns thinking off by default by writing
+  an empty `<think></think>` block at the start of the answer, but
+  llama.cpp does not run the template (it recognises ChatML and leaves the
+  block out), and `/no_think` is a Qwen3 switch. The block is now written
+  by us when the template has the `enable_thinking` switch
+  (`llama::answer_start`, 2 tests, 4 injected bugs caught). After the fix
+  the whole run (1 min meeting, 2 tracks, CPU only) took 150 s and gave good
+  minutes. **The M0 and M4 figures for Qwen3.5 (9.6 s, 11.2 s, 20/22 facts)
+  were probably made with thinking on**: re-run the quality test on the PC.
+
 ## Still open (from the roadmap)
 
 - Minimum PC (GPU VRAM, RAM) — from the Windows numbers above (8 GB reference).

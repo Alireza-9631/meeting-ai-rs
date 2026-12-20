@@ -12,11 +12,11 @@ members = [
     "spikes/asr-bench",
     "spikes/llm-bench",
     "spikes/capture",
-    "spikes/shell",
+    "crates/app",
     "tools/score",
 ]
-# Built by `cargo build` everywhere. The Tauri shell needs WebView2 (Windows)
-# and is built on its own: `cargo build -p shell`.
+# Built by `cargo build` everywhere. The app (Tauri) needs a webview and
+# whisper.cpp; it is built on its own: `cargo build -p meetingai`.
 default-members = [
     "crates/audio",
     "crates/core",
