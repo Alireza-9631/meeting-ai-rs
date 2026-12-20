@@ -6,7 +6,9 @@ order: Q1, then Q2 + Q3, then Q4.
 
 ## Quality
 
-- [ ] **Q1. Quality test.** Write down once the facts the 25 min test
+- [~] **Q1. Quality test.** Tool done (`tools/score`, `quality/`,
+  `run-m0.ps1 -Facts`); the facts of the 25 min meeting are a draft to check
+  against the transcript. Write down once the facts the 25 min test
   meeting must give (6 tasks with owner and deadline, decisions, dates
   3 March and Tuesday 4 April 14:00, names) and a tool that scores each run:
   found / missed / invented. Every change below is measured with it.

@@ -28,6 +28,8 @@ Constats et décisions : `docs/decisions.md`. Installation Windows :
 - `crates/summary` : compte-rendu avec llama.cpp (parties + fusion, flux, annulation).
 - `spikes/` : asr-bench (whisper.cpp), llm-bench, capture, shell (Tauri).
 - `scripts/run-m0.ps1` : toutes les mesures M0 sur le PC.
+- `tools/score` + `quality/` : test de qualité (faits attendus dans le
+  compte-rendu, trouvés / manquants / faux) ; `run-m0.ps1 -Facts …`.
 
 Commandes : `cargo test` (CPU) ; comme la CI :
 `cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings`.
@@ -75,7 +77,9 @@ Le PC de bureau est installé (VS, CUDA 13, outils) et compile tout.
 Réunion de test : `%USERPROFILE%\MeetingAI\Enregistrements\meeting_2026-12-19_13-00-00`
 (copie d'un m4a de 25 min, piste unique `_speaker`, donc tout est « Autres »).
 
-Prochaine étape : M3 (transcription dans l'appli avec whisper.cpp) et Q1
-(test de qualité, `docs/todo.md`), qui sert aussi de test de sortie de M3.
+Prochaine étape : M3 (transcription dans l'appli avec whisper.cpp). Q1
+(test de qualité) : outil fait ; les faits de la réunion de 25 min
+(`quality/reunion-lerian-nti-25min.facts.json`) sont un brouillon tiré de
+deux comptes-rendus, à vérifier sur la transcription (points « à vérifier »).
 Plus tard, refaire M0 sur le portable (8 Go) pour vérifier que les modèles
 y tiennent.

@@ -9,13 +9,16 @@
        whisper.cpp and with today's engine (faster-whisper): this decides M3
     5. summary with THE model (Qwen3.5-9B) on the GPU,
        a cancel test, and the real M4 minutes code on a COPY of the meeting
-    6. writes results\summary.md - send that file (and results\*.txt / *.md) back
+    6. with -Facts: the quality test (facts found / missing / wrong) on both
+       minutes, see quality\*.facts.json
+    7. writes results\summary.md - send that file (and results\*.txt / *.md) back
 
   Usage (PowerShell, from the meeting-ai-rs folder):
     powershell -ExecutionPolicy Bypass -File scripts\run-m0.ps1
     ... -Session "C:\Users\me\MeetingAI\Enregistrements\meeting_2026-12-04_14-30-00"
     ... -PythonApp "C:\path\to\meeting-ai"     (for the faster-whisper baseline)
     ... -CudaArch 89                            (GPU generation; found by itself)
+    ... -Facts quality\reunion-lerian-nti-25min.facts.json   (quality test)
 
   Pick a REAL meeting of 20-60 minutes: short tests say little about speed.
   Nothing is installed or sent anywhere; models come from huggingface.co.
@@ -25,7 +28,8 @@ param(
     [string]$PythonApp = "",
     [switch]$SkipDownload,
     [switch]$SkipBuild,
-    [string]$CudaArch = ""
+    [string]$CudaArch = "",
+    [string]$Facts = ""
 )
 
 $ErrorActionPreference = "Continue"
@@ -149,7 +153,7 @@ if ($CudaArch) {
 
 # ---------------------------------------------------------------- 2. build
 $Bin = Join-Path $Root "target\release"
-$Programs = "asr-bench.exe", "llm-bench.exe", "examples\minutes.exe"
+$Programs = "asr-bench.exe", "llm-bench.exe", "examples\minutes.exe", "score.exe"
 $Missing = $Programs | Where-Object { -not (Test-Path (Join-Path $Bin $_)) }
 if ($SkipBuild -and $Missing) {
     Write-Host "   -SkipBuild ignored, not built yet: $($Missing -join ', ')" -ForegroundColor Yellow
@@ -161,6 +165,7 @@ if (-not $SkipBuild -or $Missing) {
     Step "Building the M4 minutes program with CUDA" {
         cargo build --release -p summary --features cuda --example minutes
     }
+    Step "Building the quality test (score)" { cargo build --release -p score }
 }
 
 # a program the build could not make would otherwise fail every test below unclearly
@@ -288,6 +293,27 @@ if ($HasTranscript -or $Transcript) {
     Write-Host "   No transcript at all: skipping the M4 minutes test." -ForegroundColor Yellow
 }
 
+# ---------------------------------------------------------------- 6. quality
+Remove-Item "$Results\quality.json", "$Results\m4-minutes.md" -ErrorAction SilentlyContinue
+if ($Facts -and -not (Test-Path $Facts)) {
+    Write-Host "   -Facts `"$Facts`" not found: skipping the quality test." -ForegroundColor Yellow
+} elseif ($Facts) {
+    # this run's M4 minutes, as saved in the copy (the exports get _2, _3... names)
+    $mj = if ($Copy) { Join-Path $Copy "minutes.json" } else { "" }
+    if ($mj -and (Test-Path $mj)) {
+        $text = ([IO.File]::ReadAllText($mj, [Text.Encoding]::UTF8) | ConvertFrom-Json).text
+        [IO.File]::WriteAllText("$Results\m4-minutes.md", $text, (New-Object Text.UTF8Encoding $false))
+    }
+    $texts = @("$Results\llm-qwen3.5-9b.md", "$Results\m4-minutes.md") | Where-Object { Test-Path $_ }
+    if ($texts) {
+        Step "Quality test (facts from $(Split-Path -Leaf $Facts))" {
+            & (Join-Path $Bin "score.exe") $Facts @texts --json "$Results\quality.json" 2>&1 | Keep "$Results\quality.log"
+        }
+    } else {
+        Write-Host "   No minutes written: nothing to score." -ForegroundColor Yellow
+    }
+}
+
 # ---------------------------------------------------------------- 7. report
 Say "Writing results\summary.md"
 $md = @("# M0 results - $(Get-Date -Format 'yyyy-MM-dd HH:mm')", "",
@@ -310,6 +336,17 @@ $md += "", "## M4 minutes (real code)", ""
 foreach ($l in "m4-minutes.log", "m4-cancel.log") {
     $f = Join-Path $Results $l
     if (Test-Path $f) { $md += Get-Content $f -Encoding utf8 | Where-Object { $_ -match '^(model loaded|done in|stopped|exports|\[)' } | ForEach-Object { "- $_" } }
+}
+if (Test-Path "$Results\quality.json") {
+    $md += "", "## Quality ($(Split-Path -Leaf $Facts))", "",
+           "| minutes | facts found | score | wrong | missing | wrong facts |", "|---|---|---|---|---|---|"
+    foreach ($q in (Get-Content "$Results\quality.json" -Raw -Encoding utf8 | ConvertFrom-Json)) {
+        $r = $q.report
+        $miss = ($r.facts | Where-Object { -not $_.found } | ForEach-Object { $_.id }) -join " "
+        $bad = ($r.forbidden | Where-Object { $_.found } | ForEach-Object { $_.id }) -join " "
+        $md += "| $($q.file) | $($r.found)/$($r.total) | {0:N0} % | $($r.wrong) | $miss | $bad |" -f $r.score
+    }
+    $md += "", "Details: results\quality.log"
 }
 $md += "", "## Failed steps", ""
 if ($Failed.Count) { $md += $Failed | ForEach-Object { "- $_" } } else { $md += "- none" }

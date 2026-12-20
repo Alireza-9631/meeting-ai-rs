@@ -1,0 +1,320 @@
+{
+  "meeting": "Réunion en français - Lerian-Nti (25 min, m4a). DRAFT from two Qwen3.5-9B minutes: every fact marked (à vérifier) must be checked against the transcript or the audio.",
+  "facts": [
+    {
+      "id": "D1",
+      "text": "Compte-rendu précédent approuvé après ajout de la date de la journée portes ouvertes",
+      "all": [
+        [
+          "approuv*",
+          "valid*",
+          "adopt*"
+        ],
+        [
+          "porte ouverte",
+          "portes ouvertes"
+        ]
+      ]
+    },
+    {
+      "id": "D2",
+      "text": "Journée portes ouvertes le 3 mars (2013)",
+      "scope": "doc",
+      "all": [
+        [
+          "porte ouverte",
+          "portes ouvertes"
+        ],
+        [
+          "3 mars"
+        ]
+      ]
+    },
+    {
+      "id": "D3",
+      "text": "Réductions aux gros clients seulement ponctuelles ou saisonnières",
+      "all": [
+        [
+          "reduction*",
+          "remise*",
+          "rabais"
+        ],
+        [
+          "gros clients",
+          "grands clients"
+        ],
+        [
+          "ponctuel*",
+          "saisonn*",
+          "occasionnel*"
+        ]
+      ]
+    },
+    {
+      "id": "D4",
+      "text": "Contacter le fournisseur informatique pour améliorer le layout et l'interactivité, pour la fin de l'année",
+      "all": [
+        [
+          "fournisseur",
+          "societe it",
+          "societe informatique",
+          "prestataire"
+        ],
+        [
+          "layout",
+          "interface",
+          "interactivite",
+          "ergonomie"
+        ]
+      ]
+    },
+    {
+      "id": "D5",
+      "text": "Recrutement immédiat (interne et externe) d'un poste administratif trilingue",
+      "all": [
+        [
+          "recrut*"
+        ],
+        [
+          "trilingue"
+        ]
+      ]
+    },
+    {
+      "id": "D6",
+      "text": "Remplacement de Mme Kildekijhart, démission en décembre (orthographe à vérifier)",
+      "scope": "doc",
+      "all": [
+        [
+          "demission*",
+          "demissionn*",
+          "depart"
+        ],
+        [
+          "decembre"
+        ]
+      ]
+    },
+    {
+      "id": "D7",
+      "text": "20 ans de service de M. (Pierre) Valéry fêtés aux frais de l'entreprise",
+      "scope": "doc",
+      "all": [
+        [
+          "valery"
+        ],
+        [
+          "20 ans",
+          "vingt ans"
+        ],
+        [
+          "frais de l entreprise",
+          "aux frais",
+          "pris en charge",
+          "drink",
+          "pot",
+          "evenement"
+        ]
+      ]
+    },
+    {
+      "id": "D8",
+      "text": "Étude de marché (nouvelles niches) reportée à la prochaine réunion",
+      "all": [
+        [
+          "etude de marche"
+        ],
+        [
+          "report*",
+          "prochaine reunion",
+          "ordre du jour"
+        ]
+      ]
+    },
+    {
+      "id": "T1",
+      "text": "Marc rédige le compte-rendu pour la fin de la semaine",
+      "all": [
+        [
+          "marc"
+        ],
+        [
+          "compte rendu",
+          "proces verbal",
+          "pv"
+        ],
+        [
+          "fin de semaine",
+          "fin de la semaine"
+        ]
+      ]
+    },
+    {
+      "id": "T2",
+      "text": "Nicolas soumet une proposition de coût pour la fête des 20 ans",
+      "all": [
+        [
+          "nicolas"
+        ],
+        [
+          "proposition*",
+          "budget*",
+          "cout"
+        ],
+        [
+          "20 ans",
+          "valery",
+          "evenement",
+          "drink",
+          "fete"
+        ]
+      ]
+    },
+    {
+      "id": "T3",
+      "text": "Lancer le recrutement immédiatement (responsable à vérifier : le président)",
+      "all": [
+        [
+          "recrut*"
+        ],
+        [
+          "immediat*",
+          "sans attendre",
+          "tout de suite"
+        ]
+      ]
+    },
+    {
+      "id": "T4",
+      "text": "Vérifier la date de livraison des nouveaux ordinateurs portables (responsable à vérifier)",
+      "all": [
+        [
+          "livraison"
+        ],
+        [
+          "ordinateur*",
+          "portable*",
+          "laptop*"
+        ]
+      ]
+    },
+    {
+      "id": "T5",
+      "text": "Consulter la directrice financière (Joséphine) sur le paiement des bonus, réponse avant la fin du mois",
+      "all": [
+        [
+          "bonus",
+          "prime*"
+        ],
+        [
+          "joséphine",
+          "directrice financiere",
+          "dgf",
+          "daf"
+        ]
+      ]
+    },
+    {
+      "id": "F1",
+      "text": "Prochaine réunion le mardi 4 avril à 14 h",
+      "scope": "doc",
+      "all": [
+        [
+          "4 avril"
+        ],
+        [
+          "14h",
+          "14 h",
+          "14h00",
+          "14 heures",
+          "14 00"
+        ]
+      ]
+    },
+    {
+      "id": "F2",
+      "text": "Joséphine (directrice financière) absente, malade",
+      "all": [
+        [
+          "joséphine"
+        ],
+        [
+          "absent*",
+          "malade",
+          "maladie",
+          "excus*"
+        ]
+      ]
+    },
+    {
+      "id": "F3",
+      "text": "Frais commerciaux en hausse de 20 %",
+      "all": [
+        [
+          "frais commerciaux",
+          "couts commerciaux",
+          "depenses commerciales",
+          "frais commerciaux ont augmente"
+        ],
+        [
+          "20 %",
+          "20%",
+          "20 pour cent",
+          "vingt pour cent"
+        ]
+      ]
+    },
+    {
+      "id": "F4",
+      "text": "Chiffre d'affaires stagnant à cause de la crise",
+      "all": [
+        [
+          "chiffre d affaires"
+        ],
+        [
+          "stagn*",
+          "stable",
+          "crise"
+        ]
+      ]
+    },
+    {
+      "id": "F5",
+      "text": "Nouveau système de gestion utilisé depuis 6 mois",
+      "scope": "doc",
+      "all": [
+        [
+          "systeme de gestion",
+          "nouveau systeme",
+          "logiciel"
+        ],
+        [
+          "6 mois",
+          "six mois"
+        ]
+      ]
+    }
+  ],
+  "forbidden": [
+    {
+      "id": "X1",
+      "text": "Nom mal écrit : « Josphine » au lieu de Joséphine",
+      "all": [
+        [
+          "josphine"
+        ]
+      ]
+    },
+    {
+      "id": "X2",
+      "text": "Marc présenté comme président (à vérifier : Marc est le secrétaire ?)",
+      "all": [
+        [
+          "president marc",
+          "marc president",
+          "president m marc"
+        ]
+      ]
+    }
+  ]
+}

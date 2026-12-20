@@ -9,6 +9,7 @@ members = [
     "spikes/llm-bench",
     "spikes/capture",
     "spikes/shell",
+    "tools/score",
 ]
 # Built by `cargo build` everywhere. The Tauri shell needs WebView2 (Windows)
 # and is built on its own: `cargo build -p shell`.
@@ -20,6 +21,7 @@ default-members = [
     "spikes/asr-bench",
     "spikes/llm-bench",
     "spikes/capture",
+    "tools/score",
 ]
 
 [workspace.package]
