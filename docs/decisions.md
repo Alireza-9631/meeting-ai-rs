@@ -254,7 +254,12 @@ Real run on the desktop (RTX 5070 Ti, large-v3-turbo q8_0, 20 Dec, the
 transcription in 19.9 s (76× real time, same as the M0 bench); cancel
 stopped in 993 ms (it waits for the utterance being transcribed, up to
 28 s of audio). The M4 minutes written from this transcript took 9.2 s.
-That run still had the 8 long lines (the sentence rule came after it).
+That run still had the 8 long lines. Run again with the sentence rule
+(same day): 165 lines (98 characters typical, longest 471), 20.3 s;
+cancel 1,004 ms. Minutes from this transcript scored **20/22 facts (91 %),
+0 wrong** on the quality test, the best score so far (the llm-bench
+minutes from the benchmark transcript: 18/22, 2 wrong). Missing: T6 (Marc
+makes proposals for the client side) and F5 (system in use for 6 months).
 
 Not done in M3: the "Transcrire" page and progress display (M5).
 Diarization (several people per track) is Q4 in `docs/todo.md`.

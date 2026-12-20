@@ -56,7 +56,8 @@ Windows seul (WASAPI), que la commande Linux ne voit pas : le vérifier avec
 ## État (20 décembre 2026)
 Fait : M1 core, M2 enregistreur (vrai WASAPI pas encore essayé), M4
 compte-rendu, M3 transcription (whisper.cpp, decisions.md section 10 ;
-essayée sur le PC le 20 décembre : 19,9 s pour 25 min).
+essayée sur le PC le 20 décembre : 20,3 s pour 25 min, 165 lignes ;
+compte-rendu tiré de cette transcription : 20/22 faits, 0 faux).
 M5 = brancher les pages. Idées vitesse et qualité : `docs/todo.md`.
 
 M0 fait sur le PC DE BUREAU (19 décembre, réunion de 25 min en français) :
@@ -83,7 +84,6 @@ Q1 (test de qualité) fait : `quality/reunion-lerian-nti-25min.facts.json`
 vérifié sur la transcription ; scores 82 % et 86 % (les deux donnent le
 recrutement au président au lieu de Nicolas). À lancer avec
 `run-m0.ps1 -Facts quality\reunion-lerian-nti-25min.facts.json`.
-Prochaine étape : relancer `run-m0.ps1 -Facts …` sur le PC (nouvelles lignes,
-test de qualité), puis M5 (brancher les pages).
+Prochaine étape : M5 (brancher les pages).
 Plus tard, refaire M0 sur le portable (8 Go) pour vérifier que les modèles
 y tiennent.

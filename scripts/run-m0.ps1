@@ -315,7 +315,7 @@ if ($M3Ok) {
 }
 
 # ---------------------------------------------------------------- 6. quality
-Remove-Item "$Results\quality.json", "$Results\m4-minutes.md" -ErrorAction SilentlyContinue
+Remove-Item "$Results\quality.json", "$Results\quality.log", "$Results\m4-minutes.md" -ErrorAction SilentlyContinue
 if ($Facts -and -not (Test-Path $Facts)) {
     Write-Host "   -Facts `"$Facts`" not found: skipping the quality test." -ForegroundColor Yellow
 } elseif ($Facts) {
