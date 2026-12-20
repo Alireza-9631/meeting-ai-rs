@@ -1,0 +1,26 @@
+[package]
+name = "transcribe"
+description = "Meeting transcription with whisper.cpp, in the app (M3)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# NVIDIA GPU (needs the CUDA toolkit to build)
+cuda = ["whisper-rs/cuda"]
+
+[dependencies]
+anyhow.workspace = true
+audio = { path = "../audio" }
+log = "0.4"
+meetingai-core = { path = "../core" }
+serde_json.workspace = true
+sha2 = "0.10"
+# first-run model download; proxy from HTTPS_PROXY, system certificates
+# (company proxies that inspect TLS install their root there)
+ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier"] }
+whisper-rs = "0.16"
+
+[dev-dependencies]
+tempfile = "3"

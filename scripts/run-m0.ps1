@@ -9,9 +9,11 @@
        whisper.cpp and with today's engine (faster-whisper): this decides M3
     5. summary with THE model (Qwen3.5-9B) on the GPU,
        a cancel test, and the real M4 minutes code on a COPY of the meeting
-    6. with -Facts: the quality test (facts found / missing / wrong) on both
+    6. the real M3 transcription then M4 minutes code, on a COPY of the meeting
+       (and a cancel test of each)
+    7. with -Facts: the quality test (facts found / missing / wrong) on both
        minutes, see quality\*.facts.json
-    7. writes results\summary.md - send that file (and results\*.txt / *.md) back
+    8. writes results\summary.md - send that file (and results\*.txt / *.md) back
 
   Usage (PowerShell, from the meeting-ai-rs folder):
     powershell -ExecutionPolicy Bypass -File scripts\run-m0.ps1
@@ -153,7 +155,7 @@ if ($CudaArch) {
 
 # ---------------------------------------------------------------- 2. build
 $Bin = Join-Path $Root "target\release"
-$Programs = "asr-bench.exe", "llm-bench.exe", "examples\minutes.exe", "score.exe"
+$Programs = "asr-bench.exe", "llm-bench.exe", "examples\minutes.exe", "examples\transcribe.exe", "score.exe"
 $Missing = $Programs | Where-Object { -not (Test-Path (Join-Path $Bin $_)) }
 if ($SkipBuild -and $Missing) {
     Write-Host "   -SkipBuild ignored, not built yet: $($Missing -join ', ')" -ForegroundColor Yellow
@@ -164,6 +166,9 @@ if (-not $SkipBuild -or $Missing) {
     }
     Step "Building the M4 minutes program with CUDA" {
         cargo build --release -p summary --features cuda --example minutes
+    }
+    Step "Building the M3 transcription program with CUDA" {
+        cargo build --release -p transcribe --features cuda --example transcribe
     }
     Step "Building the quality test (score)" { cargo build --release -p score }
 }
@@ -252,34 +257,43 @@ if ($Transcript) {
     $Failed += "LLM (no transcript)"
 }
 
-# The real M4 code, on a COPY of the meeting (minutes and state are rewritten).
-# It uses the meeting's transcript from the Python app, or else the Whisper
-# transcript this run just made.
+# The real M3 then M4 code, on a COPY of the meeting (transcript, minutes and
+# state are rewritten there; the meeting itself is never touched).
+$Tx = Join-Path $Bin "examples\transcribe.exe"
 $Minutes = Join-Path $Bin "examples\minutes.exe"
-$Copy = Join-Path $Results "m4-meeting"
 $M4Model = M "Qwen3.5-9B-Q4_K_M.gguf"
-$HasTranscript = Test-Path (Join-Path $Session "transcript.json")
-if ($HasTranscript -or $Transcript) {
-    Remove-Item -Recurse -Force $Copy -ErrorAction SilentlyContinue
-    New-Item -ItemType Directory -Force $Copy | Out-Null
-    $Copy = Join-Path $Copy (Split-Path -Leaf $Session)
-    Copy-Item -Recurse $Session $Copy
-    # an old recording copied by hand has no session.json: give the copy one
-    # (same format as the Python app), or it is not a meeting folder
-    if (-not (Test-Path (Join-Path $Copy "session.json"))) {
-        $ts = if ((Split-Path -Leaf $Copy) -match '\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}') { $Matches[0] } else { Get-Date -Format "yyyy-MM-dd_HH-mm-ss" }
-        $manifest = [ordered]@{ version = 1; ts = $ts; created = $null; state = "transcribed"; active = $null;
-                                dismissed = $false; title = ""; marks = @(); imported = $false } | ConvertTo-Json
-        [IO.File]::WriteAllText((Join-Path $Copy "session.json"), $manifest, (New-Object Text.UTF8Encoding $false))
-    }
-    if (-not $HasTranscript) {
-        # not Get-Content: Windows PowerShell's ConvertTo-Json then writes its
-        # hidden properties too, and "text" is no longer a string
-        $json = @{ text = [IO.File]::ReadAllText($Transcript, [Text.Encoding]::UTF8); segments = @(); edited = $false } | ConvertTo-Json
-        # UTF-8 WITHOUT BOM: Windows PowerShell's utf8 adds one, which JSON readers refuse
-        [IO.File]::WriteAllText((Join-Path $Copy "transcript.json"), $json, (New-Object Text.UTF8Encoding $false))
-        Write-Host "   M4 uses the transcript from $(Split-Path -Leaf $Transcript)"
-    }
+$Copy = Join-Path $Results "m4-meeting"
+Remove-Item -Recurse -Force $Copy -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force $Copy | Out-Null
+$Copy = Join-Path $Copy (Split-Path -Leaf $Session)
+Copy-Item -Recurse $Session $Copy
+Remove-Item "$Results\m3-*.log", "$Results\m3-transcript.txt" -ErrorAction SilentlyContinue
+# an old recording copied by hand has no session.json: give the copy one
+# (same format as the Python app), or it is not a meeting folder
+if (-not (Test-Path (Join-Path $Copy "session.json"))) {
+    $ts = if ((Split-Path -Leaf $Copy) -match '\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}') { $Matches[0] } else { Get-Date -Format "yyyy-MM-dd_HH-mm-ss" }
+    $manifest = [ordered]@{ version = 1; ts = $ts; created = $null; state = "recorded"; active = $null;
+                            dismissed = $false; title = ""; marks = @(); imported = $false } | ConvertTo-Json
+    [IO.File]::WriteAllText((Join-Path $Copy "session.json"), $manifest, (New-Object Text.UTF8Encoding $false))
+}
+Step "M3 transcription (real code, copy of the meeting)" {
+    & $Tx $Copy --model (M "ggml-large-v3-turbo-q8_0.bin") --vad $Vad 2>&1 | Keep "$Results\m3-transcribe.log"
+}
+$M3Ok = (Test-Path "$Results\m3-transcribe.log") -and (Select-String -Path "$Results\m3-transcribe.log" -Pattern '^done in' -Quiet)
+if ($M3Ok) {
+    $t = ([IO.File]::ReadAllText((Join-Path $Copy "transcript.json"), [Text.Encoding]::UTF8) | ConvertFrom-Json).text
+    [IO.File]::WriteAllText("$Results\m3-transcript.txt", $t, (New-Object Text.UTF8Encoding $false))
+    Write-Host "   M4 uses the transcript from M3 (results\m3-transcript.txt)"
+} elseif ($Transcript) {
+    # M3 failed: M4 still runs, on the benchmark's transcript
+    # (not Get-Content: Windows PowerShell's ConvertTo-Json then writes its
+    # hidden properties too, and "text" is no longer a string)
+    $json = @{ text = [IO.File]::ReadAllText($Transcript, [Text.Encoding]::UTF8); segments = @(); edited = $false } | ConvertTo-Json
+    # UTF-8 WITHOUT BOM: Windows PowerShell's utf8 adds one, which JSON readers refuse
+    [IO.File]::WriteAllText((Join-Path $Copy "transcript.json"), $json, (New-Object Text.UTF8Encoding $false))
+    Write-Host "   M3 failed: M4 uses the transcript from $(Split-Path -Leaf $Transcript)" -ForegroundColor Yellow
+}
+if (Test-Path (Join-Path $Copy "transcript.json")) {
     Step "M4 minutes (real code, copy of the meeting)" {
         Remove-Item "$Results\m4-minutes.log" -ErrorAction SilentlyContinue
         & $Minutes $M4Model $Copy --out $Results 2>&1 | Keep "$Results\m4-minutes.log"
@@ -291,6 +305,13 @@ if ($HasTranscript -or $Transcript) {
     }
 } else {
     Write-Host "   No transcript at all: skipping the M4 minutes test." -ForegroundColor Yellow
+}
+if ($M3Ok) {
+    # last: a cancel leaves the transcript and the minutes as they are
+    Step "M3 cancel after 3 s" {
+        & $Tx $Copy --model (M "ggml-large-v3-turbo-q8_0.bin") --vad $Vad --cancel-after 3 2>&1 | Keep "$Results\m3-cancel.log"
+        $global:LASTEXITCODE = 0
+    }
 }
 
 # ---------------------------------------------------------------- 6. quality
@@ -332,6 +353,11 @@ foreach ($j in Get-ChildItem $Results -Filter "llm-*.json") {
     $r = Get-Content $j.FullName -Raw -Encoding utf8 | ConvertFrom-Json
     $md += "| $($j.BaseName) | $($r.model_size_mb) | $($r.prompt_tokens) | {0:N0} | {1:N1} | {2:N1} | {3:N1} | $($r.stopped_by) | {4} |" -f $r.prompt_tokens_per_second, $r.first_token_seconds, $r.tokens_per_second, $r.total_seconds, $(if ($null -ne $r.cancel_latency_ms) { [math]::Round($r.cancel_latency_ms) } else { "" })
 }
+$md += "", "## M3 transcription (real code)", ""
+foreach ($l in "m3-transcribe.log", "m3-cancel.log") {
+    $f = Join-Path $Results $l
+    if (Test-Path $f) { $md += Get-Content $f -Encoding utf8 | Where-Object { $_ -match '^(model loaded|done in|stopped|GPU|\S+: \d+s of audio)' } | ForEach-Object { "- $_" } }
+}
 $md += "", "## M4 minutes (real code)", ""
 foreach ($l in "m4-minutes.log", "m4-cancel.log") {
     $f = Join-Path $Results $l
@@ -350,6 +376,6 @@ if (Test-Path "$Results\quality.json") {
 }
 $md += "", "## Failed steps", ""
 if ($Failed.Count) { $md += $Failed | ForEach-Object { "- $_" } } else { $md += "- none" }
-$md += "", "Read and compare the texts too: results\asr-*.txt, fw-*.txt, llm-*.md, *_minutes.md."
+$md += "", "Read and compare the texts too: results\m3-transcript.txt, asr-*.txt, fw-*.txt, llm-*.md, m4-minutes.md."
 $md | Out-File (Join-Path $Results "summary.md") -Encoding utf8
 Get-Content (Join-Path $Results "summary.md")

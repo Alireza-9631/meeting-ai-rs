@@ -1,0 +1,215 @@
+//! Transcribing a meeting folder, as the Python app's `do_asr`.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use anyhow::{bail, Context, Result};
+use meetingai_core::files::write_new;
+use meetingai_core::session::TRANSCRIPT;
+use meetingai_core::text::{render_segments, srt_time, Segment};
+use meetingai_core::Session;
+use serde_json::{json, Value};
+
+use crate::{merge, transcribe_track, Asr, Cancelled, Control, Event, Options, Vad, RATE};
+
+/// A hand-edited transcript is copied to `transcript.edited.json` (then
+/// `_2`, …) before a new transcription replaces it.
+pub const EDITED_PREFIX: &str = "transcript.edited";
+
+/// Which copies go to the output folder (the Python app's settings).
+#[derive(Debug, Clone, Default)]
+pub struct Exports {
+    pub dir: PathBuf,
+    pub prefix: String,
+    /// `save_merged_txt`: `<prefix>_<ts>_transcript.txt`
+    pub merged_txt: bool,
+    /// `save_speaker_txt`: one file per speaker
+    pub speaker_txt: bool,
+    /// `save_json`: `<prefix>_<ts>_segments.json`
+    pub json: bool,
+    /// `save_srt`: `<prefix>_<ts>.srt`
+    pub srt: bool,
+}
+
+impl Exports {
+    pub fn from_config(c: &serde_json::Map<String, Value>) -> Self {
+        use meetingai_core::config::Get;
+        Self {
+            dir: meetingai_core::paths::output_dir(c.str("output_dir")),
+            prefix: match c.str("file_prefix").trim() {
+                "" => "meeting".into(),
+                p => p.to_string(),
+            },
+            merged_txt: c.bool("save_merged_txt"),
+            speaker_txt: c.bool("save_speaker_txt"),
+            json: c.bool("save_json"),
+            srt: c.bool("save_srt"),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Saved {
+    pub text: String,
+    pub segments: Vec<Segment>,
+    /// Lines per track: (Autres, Moi).
+    pub counts: (usize, usize),
+    pub exports: Vec<PathBuf>,
+    pub kept_edit: Option<PathBuf>,
+}
+
+/// Transcribes the session's tracks into `transcript.json` (state
+/// `transcribed`). The caller holds the session lock. After a failure the
+/// session stays `active: "asr"`, so it is offered again; after a cancel
+/// nothing is due and the old transcript, if any, is untouched.
+pub fn transcribe_session(
+    s: &mut Session,
+    asr: &mut dyn Asr,
+    vad: Option<&mut dyn Vad>,
+    opts: &Options,
+    exports: Option<&Exports>,
+    ctl: &Control,
+    on_event: &mut dyn FnMut(Event),
+) -> Result<Saved> {
+    let tracks = s.audio();
+    if !tracks.any() {
+        bail!("Aucun enregistrement disponible dans cette réunion.");
+    }
+    s.update([("active", json!("asr"))]);
+    let r = run(&tracks, asr, vad, opts, ctl, on_event);
+    let (spk, mic) = match r {
+        Ok(v) => v,
+        Err(e) => {
+            if e.is::<Cancelled>() {
+                s.update([("active", Value::Null)]);
+            }
+            return Err(e);
+        }
+    };
+    let counts = (spk.len(), mic.len());
+    let merged = merge(spk.clone(), mic.clone());
+    let text = render_segments(&merged, opts.timestamps);
+    if text.trim().is_empty() {
+        bail!("Aucune parole détectée dans les fichiers.");
+    }
+    let kept_edit = keep_edited(&s.folder)?;
+    if !s.save_transcript(&text, &serde_json::to_value(&merged)?) {
+        bail!("Transcription non enregistrée dans le dossier de la réunion.");
+    }
+    s.update([("active", Value::Null)]);
+    let mut files = Vec::new();
+    if let Some(x) = exports {
+        files = export(x, s.ts(), &text, &merged, &spk, &mic, opts)?;
+    }
+    Ok(Saved { text, segments: merged, counts, exports: files, kept_edit })
+}
+
+type Tracks = (Vec<Segment>, Vec<Segment>);
+
+fn run(
+    tracks: &meetingai_core::session::Tracks,
+    asr: &mut dyn Asr,
+    mut vad: Option<&mut dyn Vad>,
+    opts: &Options,
+    ctl: &Control,
+    on_event: &mut dyn FnMut(Event),
+) -> Result<Tracks> {
+    // decode both first: the progress bar needs the total length
+    let mut pcm = Vec::new();
+    for (key, path) in tracks.iter() {
+        if ctl.cancelled() {
+            bail!(Cancelled);
+        }
+        let p = audio::decode_16k_mono(path).with_context(|| format!("Lecture de {}", name(path)))?;
+        pcm.push((key, p));
+    }
+    let total: f64 = pcm.iter().map(|(_, p)| p.len() as f64 / RATE).sum();
+    let (mut spk, mut mic, mut done) = (Vec::new(), Vec::new(), 0.0);
+    for (key, p) in &pcm {
+        let speaker = if *key == "spk" { &opts.name_others } else { &opts.name_me };
+        let lines = transcribe_track(
+            asr,
+            vad.as_mut().map(|v| &mut **v as &mut dyn Vad),
+            p,
+            speaker,
+            opts,
+            ctl,
+            on_event,
+            done,
+            total,
+        )?;
+        done += p.len() as f64 / RATE;
+        if *key == "spk" {
+            spk = lines;
+        } else {
+            mic = lines;
+        }
+    }
+    Ok((spk, mic))
+}
+
+fn name(p: &Path) -> String {
+    p.file_name().map_or_else(|| p.display().to_string(), |n| n.to_string_lossy().into_owned())
+}
+
+fn keep_edited(folder: &Path) -> Result<Option<PathBuf>> {
+    let Ok(bytes) = fs::read(folder.join(TRANSCRIPT)) else { return Ok(None) };
+    let edited = serde_json::from_slice::<Value>(&bytes).ok().is_some_and(|v| v.get("edited") == Some(&json!(true)));
+    if !edited {
+        return Ok(None);
+    }
+    let name = write_new(folder, &format!("{EDITED_PREFIX}.json"), &String::from_utf8_lossy(&bytes))?;
+    Ok(Some(folder.join(name)))
+}
+
+/// Same files as the Python app in the output folder.
+fn export(
+    x: &Exports,
+    ts: &str,
+    text: &str,
+    merged: &[Segment],
+    spk: &[Segment],
+    mic: &[Segment],
+    opts: &Options,
+) -> Result<Vec<PathBuf>> {
+    fs::create_dir_all(&x.dir)?;
+    let pfx = format!("{}_{ts}", x.prefix);
+    let mut out = Vec::new();
+    let mut w = |nm: String, c: &str| -> Result<()> {
+        out.push(x.dir.join(write_new(&x.dir, &nm, c)?));
+        Ok(())
+    };
+    if x.merged_txt {
+        w(format!("{pfx}_transcript.txt"), text)?;
+    }
+    if x.speaker_txt {
+        if !spk.is_empty() {
+            w(format!("{pfx}_{}.txt", opts.name_others), &render_segments(spk, opts.timestamps))?;
+        }
+        if !mic.is_empty() {
+            w(format!("{pfx}_{}.txt", opts.name_me), &render_segments(mic, opts.timestamps))?;
+        }
+    }
+    if x.json {
+        let doc = json!({"session": ts, "segments": merged});
+        w(format!("{pfx}_segments.json"), &serde_json::to_string_pretty(&doc)?)?;
+    }
+    if x.srt {
+        let srt: String = merged
+            .iter()
+            .enumerate()
+            .map(|(i, s)| {
+                format!(
+                    "{}\n{} --> {}\n{}: {}\n\n",
+                    i + 1,
+                    srt_time(s.start),
+                    srt_time(s.end.max(s.start + 1.0)),
+                    s.speaker,
+                    s.text
+                )
+            })
+            .collect();
+        w(format!("{pfx}.srt"), &srt)?;
+    }
+    Ok(out)
+}

@@ -1,0 +1,133 @@
+//! The real engine: whisper.cpp (whisper-rs) and its Silero VAD.
+
+use std::path::Path;
+
+use anyhow::{Context, Result};
+use whisper_rs::{
+    FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, WhisperState, WhisperVadContext,
+    WhisperVadContextParams, WhisperVadParams,
+};
+
+use crate::{Asr, Options, Piece, Vad};
+
+fn path_str(p: &Path) -> Result<&str> {
+    p.to_str().context("chemin de modèle invalide (caractères non UTF-8)")
+}
+
+pub struct WhisperAsr {
+    state: WhisperState,
+    // the state borrows the model's memory: keep the context alive
+    _ctx: WhisperContext,
+    name: String,
+    threads: i32,
+    pub gpu: bool,
+}
+
+impl WhisperAsr {
+    /// Loads on the GPU when built with CUDA and `gpu` is asked; if that
+    /// fails (no card, driver too old, not enough memory), on the CPU.
+    /// `on_fallback` gets the reason, for the journal.
+    pub fn load(model: &Path, gpu: bool, on_fallback: &mut dyn FnMut(String)) -> Result<Self> {
+        whisper_rs::install_logging_hooks();
+        let path = path_str(model)?;
+        let try_gpu = gpu && cfg!(feature = "cuda");
+        let open = |use_gpu: bool| {
+            let cp = WhisperContextParameters { use_gpu, flash_attn: use_gpu, ..Default::default() };
+            WhisperContext::new_with_params(path, cp)
+        };
+        let (ctx, used_gpu) = match open(try_gpu) {
+            Ok(c) => (c, try_gpu),
+            Err(e) if try_gpu => {
+                on_fallback(format!("GPU indisponible ({e}). Repli CPU…"));
+                (open(false).with_context(|| format!("Chargement de {}", model.display()))?, false)
+            }
+            Err(e) => return Err(e).with_context(|| format!("Chargement de {}", model.display())),
+        };
+        let state = ctx.create_state().context("Préparation du modèle")?;
+        let name = model.file_stem().map_or_else(|| "whisper".into(), |s| s.to_string_lossy().into_owned());
+        let threads = std::thread::available_parallelism().map_or(4, |n| n.get() as i32);
+        Ok(Self { state, _ctx: ctx, name, threads, gpu: used_gpu })
+    }
+}
+
+impl Asr for WhisperAsr {
+    fn name(&self) -> String {
+        format!("{} ({})", self.name, if self.gpu { "GPU" } else { "CPU" })
+    }
+
+    fn transcribe(&mut self, pcm: &[f32], o: &Options) -> Result<Vec<Piece>> {
+        let strategy = if o.beam > 1 {
+            SamplingStrategy::BeamSearch { beam_size: o.beam, patience: -1.0 }
+        } else {
+            SamplingStrategy::Greedy { best_of: 1 }
+        };
+        let mut p = FullParams::new(strategy);
+        p.set_n_threads(self.threads);
+        p.set_language(Some(o.language.as_deref().unwrap_or("auto")));
+        p.set_print_progress(false);
+        p.set_print_realtime(false);
+        p.set_print_special(false);
+        p.set_print_timestamps(false);
+        // as faster-whisper with one temperature: no fallback to higher ones
+        p.set_temperature(o.temperature);
+        p.set_temperature_inc(0.0);
+        p.set_no_speech_thold(o.no_speech);
+        p.set_logprob_thold(o.log_prob);
+        p.set_entropy_thold(o.compression_ratio);
+        p.set_no_context(!o.condition_previous);
+        p.set_suppress_blank(true);
+        // faster-whisper's default suppress_tokens=[-1]: no non-speech symbols
+        p.set_suppress_nst(true);
+        if !o.initial_prompt.is_empty() {
+            p.set_initial_prompt(&o.initial_prompt);
+        }
+        self.state.full(p, pcm).context("Transcription")?;
+        let mut out = Vec::new();
+        for seg in self.state.as_iter() {
+            // times in hundredths of a second
+            out.push(Piece {
+                start: seg.start_timestamp() as f64 / 100.0,
+                end: seg.end_timestamp() as f64 / 100.0,
+                text: seg.to_str_lossy()?.into_owned(),
+            });
+        }
+        Ok(out)
+    }
+}
+
+pub struct SileroVad {
+    ctx: WhisperVadContext,
+}
+
+impl SileroVad {
+    /// Always on the CPU, on ONE thread: on CUDA ggml aborts ("pre-allocated
+    /// tensor in a buffer that cannot run the operation"), and Silero runs a
+    /// tiny step per 32 ms of audio, so threads only add waiting (25 min: 131 s
+    /// with all 24 cores of a Core Ultra 7 270K, 2.8 s with one).
+    pub fn load(model: &Path) -> Result<Self> {
+        let mut cp = WhisperVadContextParams::new();
+        cp.set_n_threads(1);
+        cp.set_use_gpu(false);
+        let ctx = WhisperVadContext::new(path_str(model)?, cp)
+            .with_context(|| format!("Chargement du VAD {}", model.display()))?;
+        Ok(Self { ctx })
+    }
+}
+
+impl Vad for SileroVad {
+    fn speech(&mut self, pcm: &[f32], o: &Options) -> Result<Vec<(f64, f64)>> {
+        let mut vp = WhisperVadParams::new();
+        vp.set_threshold(o.vad_threshold);
+        vp.set_min_silence_duration(o.vad_silence_ms);
+        vp.set_speech_pad(o.speech_pad_ms);
+        let segs = self.ctx.segments_from_samples(vp, pcm).context("Détection de la parole")?;
+        Ok((0..segs.num_segments())
+            .filter_map(|i| {
+                // hundredths of a second
+                let s = segs.get_segment_start_timestamp(i)? as f64 / 100.0;
+                let e = segs.get_segment_end_timestamp(i)? as f64 / 100.0;
+                (e > s).then_some((s, e))
+            })
+            .collect())
+    }
+}

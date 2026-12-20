@@ -35,10 +35,10 @@ The script builds with CUDA for your card only (it reads the GPU generation
 from `nvidia-smi`: RTX 4070 Laptop = 89), downloads the two chosen models
 (~6.5 GB: **Whisper large-v3-turbo** and **Qwen3.5-9B**;
 +1.6 GB with `-PythonApp` for the comparison), runs the tests and writes
-`results\summary.md`. Transcription runs with whisper.cpp and with today's
-engine on the same model: that decides M3. The M4 minutes run uses a copy
-of the meeting (with this run's transcript if the meeting has none); your
-meeting itself is not changed.
+`results\summary.md`. The app's own transcription (M3) then summary (M4)
+run on a copy of the meeting (`results\m4-meeting`); your meeting itself
+is not changed. The transcript is in `results\m3-transcript.txt`, the
+minutes in `results\m4-minutes.md`.
 
 Models from earlier versions of the script are no longer used and can be
 deleted from `models\`: `ggml-small.bin`, `Qwen3-4B-Q4_K_M.gguf`,

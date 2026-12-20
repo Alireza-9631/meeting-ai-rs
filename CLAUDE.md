@@ -25,6 +25,8 @@ Constats et décisions : `docs/decisions.md`. Installation Windows :
 - `crates/recorder` : enregistrement deux pistes (WASAPI), pause, moments,
   piste perdue qui revient, disque, arrêt auto, import.
 - `crates/audio` : décodage Opus/WAV/FLAC/MP3 → 16 kHz mono, écriture Opus.
+- `crates/transcribe` : transcription whisper.cpp (VAD Silero, fusion
+  Moi + Autres, exports Python, annulation, pause, téléchargement du modèle).
 - `crates/summary` : compte-rendu avec llama.cpp (parties + fusion, flux, annulation).
 - `spikes/` : asr-bench (whisper.cpp), llm-bench, capture, shell (Tauri).
 - `scripts/run-m0.ps1` : toutes les mesures M0 sur le PC.
@@ -35,7 +37,7 @@ Commandes : `cargo test` (CPU) ; comme la CI :
 `cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings`.
 La CI (Windows, Rust stable le plus récent) compile aussi le code
 Windows seul (WASAPI), que la commande Linux ne voit pas : le vérifier avec
-`cargo +stable clippy --target x86_64-pc-windows-msvc -p recorder -p capture -p meetingai-core -p audio --all-targets -- -D warnings`
+`cargo +stable clippy --target x86_64-pc-windows-msvc -p recorder -p capture -p meetingai-core -p audio -p score --all-targets -- -D warnings`
 (toolchain et cible à jour : `rustup update`, `rustup target add x86_64-pc-windows-msvc`).
 
 ## Décisions prises avec l'utilisateur
@@ -51,10 +53,10 @@ Windows seul (WASAPI), que la commande Linux ne voit pas : le vérifier avec
   test, voir decisions.md section 8), chargés l'un après l'autre. Pas de
   comparaison d'autres modèles ; `run-m0.ps1` ne mesure plus que ces deux-là.
 
-## État (19 décembre 2026)
+## État (20 décembre 2026)
 Fait : M1 core, M2 enregistreur (vrai WASAPI pas encore essayé), M4
-compte-rendu. M3 (transcription) : moteur whisper.cpp choisi le
-19 décembre, sans comparaison avec faster-whisper (decisions.md section 1).
+compte-rendu, M3 transcription (whisper.cpp, decisions.md section 10 ;
+vrai essai GPU sur le PC à faire avec `run-m0.ps1`).
 M5 = brancher les pages. Idées vitesse et qualité : `docs/todo.md`.
 
 M0 fait sur le PC DE BUREAU (19 décembre, réunion de 25 min en français) :
@@ -81,6 +83,6 @@ Q1 (test de qualité) fait : `quality/reunion-lerian-nti-25min.facts.json`
 vérifié sur la transcription ; scores 82 % et 86 % (les deux donnent le
 recrutement au président au lieu de Nicolas). À lancer avec
 `run-m0.ps1 -Facts quality\reunion-lerian-nti-25min.facts.json`.
-Prochaine étape : M3 (transcription dans l'appli avec whisper.cpp).
+Prochaine étape : essai M3 sur le PC, puis M5 (brancher les pages).
 Plus tard, refaire M0 sur le portable (8 Go) pour vérifier que les modèles
 y tiennent.
