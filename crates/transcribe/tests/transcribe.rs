@@ -478,11 +478,13 @@ fn only_the_exports_asked_are_written_and_short_lines_last_1_s_in_srt() {
 #[test]
 fn exports_come_from_the_python_settings() {
     let mut c = meetingai_core::config::defaults();
-    c.insert("output_dir".into(), json!("/abs/out"));
+    // absolute on every OS ("/abs/out" is not absolute on Windows)
+    let out = std::env::temp_dir().join("meetingai-out");
+    c.insert("output_dir".into(), json!(out.to_string_lossy()));
     c.insert("file_prefix".into(), json!(" "));
     c.insert("save_srt".into(), json!(true));
     let x = Exports::from_config(&c);
-    assert_eq!(x.dir, std::path::PathBuf::from("/abs/out"));
+    assert_eq!(x.dir, out);
     assert_eq!(x.prefix, "meeting");
     assert_eq!((x.merged_txt, x.speaker_txt, x.json, x.srt), (true, true, false, true));
 }
