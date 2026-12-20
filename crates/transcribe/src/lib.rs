@@ -21,7 +21,6 @@ use serde_json::{Map, Value};
 
 pub mod models;
 pub mod session;
-pub mod whisper;
 
 pub use session::{transcribe_session, Saved};
 

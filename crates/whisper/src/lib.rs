@@ -8,7 +8,7 @@ use whisper_rs::{
     WhisperVadContextParams, WhisperVadParams,
 };
 
-use crate::{Asr, Options, Piece, Vad};
+use transcribe::{Asr, Options, Piece, Vad};
 
 fn path_str(p: &Path) -> Result<&str> {
     p.to_str().context("chemin de modèle invalide (caractères non UTF-8)")

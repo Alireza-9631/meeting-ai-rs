@@ -15,8 +15,8 @@ use std::time::{Duration, Instant};
 use anyhow::{bail, Context, Result};
 use transcribe::models::{self, ModelFile};
 use transcribe::session::Exports;
-use transcribe::whisper::{SileroVad, WhisperAsr};
 use transcribe::{transcribe_session, Asr, Control, Event, Options};
+use whisper::{SileroVad, WhisperAsr};
 
 fn flag(a: &[String], name: &str) -> Option<String> {
     a.iter().position(|x| x == name).and_then(|i| a.get(i + 1)).cloned()

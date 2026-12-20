@@ -25,9 +25,17 @@ Constats et décisions : `docs/decisions.md`. Installation Windows :
 - `crates/recorder` : enregistrement deux pistes (WASAPI), pause, moments,
   piste perdue qui revient, disque, arrêt auto, import.
 - `crates/audio` : décodage Opus/WAV/FLAC/MP3 → 16 kHz mono, écriture Opus.
-- `crates/transcribe` : transcription whisper.cpp (VAD Silero, fusion
+- `crates/transcribe` : règles de transcription (VAD, lignes, fusion
   Moi + Autres, exports Python, annulation, pause, téléchargement du modèle).
-- `crates/summary` : compte-rendu avec llama.cpp (parties + fusion, flux, annulation).
+  Le moteur whisper.cpp est dans `crates/whisper`.
+- `crates/summary` : compte-rendu (parties + fusion, flux, annulation) et
+  `remote` (le modèle dans un programme à part). llama.cpp est dans
+  `crates/llama`, avec ce programme `meetingai-llm`.
+- `crates/engine` : le moteur sans fenêtre (phases, commandes, événements,
+  enregistrement → transcription → compte-rendu, reprise, import).
+- **whisper.cpp et llama.cpp ne vont jamais dans le même programme** (deux
+  copies de ggml : symboles en double). L'appli contient Whisper ; le modèle
+  de compte-rendu tourne dans `meetingai-llm` (decisions.md section 11).
 - `spikes/` : asr-bench (whisper.cpp), llm-bench, capture, shell (Tauri).
 - `scripts/run-m0.ps1` : toutes les mesures M0 sur le PC.
 - `tools/score` + `quality/` : test de qualité (faits attendus dans le
@@ -58,7 +66,8 @@ Fait : M1 core, M2 enregistreur (vrai WASAPI pas encore essayé), M4
 compte-rendu, M3 transcription (whisper.cpp, decisions.md section 10 ;
 essayée sur le PC le 20 décembre : 20,3 s pour 25 min, 165 lignes ;
 compte-rendu tiré de cette transcription : 20/22 faits, 0 faux).
-M5 = brancher les pages. Idées vitesse et qualité : `docs/todo.md`.
+M5 en cours : moteur (`crates/engine`) fait ; puis l'appli Tauri, la page
+Réglages, l'assistant de premier lancement. Idées : `docs/todo.md`.
 
 M0 fait sur le PC DE BUREAU (19 décembre, réunion de 25 min en français) :
 whisper.cpp large-v3-turbo 20,8 s en tout (73× temps réel), compte-rendu

@@ -1,0 +1,19 @@
+[package]
+name = "engine"
+description = "The app's engine: phases, commands, events, record → transcribe → minutes (no window)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+log = "0.4"
+meetingai-core = { path = "../core" }
+recorder = { path = "../recorder" }
+serde_json.workspace = true
+summary = { path = "../summary" }
+transcribe = { path = "../transcribe" }
+
+[dev-dependencies]
+tempfile = "3"

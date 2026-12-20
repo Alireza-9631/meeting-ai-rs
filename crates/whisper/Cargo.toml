@@ -1,0 +1,19 @@
+[package]
+name = "whisper"
+description = "The real transcription engine: whisper.cpp and its Silero VAD (links ggml)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+cuda = ["whisper-rs/cuda"]
+
+[dependencies]
+anyhow.workspace = true
+log = "0.4"
+transcribe = { path = "../transcribe" }
+whisper-rs = "0.16"
+
+[dev-dependencies]
+meetingai-core = { path = "../core" }

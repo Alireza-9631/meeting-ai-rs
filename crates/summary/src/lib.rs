@@ -12,9 +12,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{bail, Result};
 
-pub mod llama;
 mod session;
 
+pub mod remote;
 pub use session::{summarize_session, Saved, EDITED_PREFIX};
 
 /// The instructions used today by the Python app (same wording).

@@ -14,7 +14,7 @@ use llama_cpp_2::model::params::LlamaModelParams;
 use llama_cpp_2::model::{LlamaChatMessage, LlamaModel};
 use llama_cpp_2::sampling::LlamaSampler;
 
-use crate::{Generation, Llm, Stop, Visible};
+use summary::{Generation, Llm, Stop, Visible};
 
 /// Above this, memory grows for nothing: meetings are cut in parts.
 pub const MAX_CONTEXT: usize = 32_768;

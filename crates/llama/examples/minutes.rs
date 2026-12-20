@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use summary::llama::LlamaLlm;
+use llama::LlamaLlm;
 use summary::{summarize_session, Event, Options};
 
 fn main() -> anyhow::Result<()> {

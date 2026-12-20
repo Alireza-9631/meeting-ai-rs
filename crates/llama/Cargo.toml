@@ -1,0 +1,19 @@
+[package]
+name = "llama"
+description = "The real summary model: llama.cpp (links its own ggml; never in the same program as whisper)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+cuda = ["llama-cpp-2/cuda"]
+
+[dependencies]
+anyhow.workspace = true
+llama-cpp-2 = "0.1.161"
+log = "0.4"
+summary = { path = "../summary" }
+
+[dev-dependencies]
+meetingai-core = { path = "../core" }

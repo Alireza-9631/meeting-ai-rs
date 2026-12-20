@@ -1,0 +1,962 @@
+//! The app's engine: all the work, no window (the Python app's
+//! `pipeline/engine.py` + `orchestrator.py` + `recovery.py`).
+//!
+//! The page calls commands and polls for events; the engine never calls the
+//! page, so no work thread ever waits on the display.
+//!
+//! Phases: idle → starting → recording → finishing → (busy) → idle. A command
+//! is accepted only in the right phase: the engine guards against double
+//! starts, not greyed-out buttons.
+//!
+//! Models and devices come from [`Backends`], so everything here is tested
+//! with fake devices and fake models.
+
+use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
+use std::sync::mpsc::Receiver;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+use anyhow::{bail, Result};
+use meetingai_core::text::human_size;
+use meetingai_core::{config, library, paths, Session};
+use recorder::power::KeepAwake;
+use recorder::{same_headset, Clock, Device, RealClock, Recorder, StartError, StopReason, Track};
+use serde_json::{json, Map, Value};
+use summary::Llm;
+use transcribe::{Asr, Control, Vad};
+
+pub type Settings = Map<String, Value>;
+
+/// Whisper and, if there is one, the VAD for one transcription.
+pub type AsrPair = (Box<dyn Asr>, Option<Box<dyn Vad>>);
+
+/// The page's names for the run modes, and their values in `config.json`
+/// (the Python app's `RUN_MODES`).
+pub const MODES: [(&str, &str); 3] =
+    [("manual", "Manuel (étape par étape)"), ("ask", "Chaîne avec confirmation"), ("auto", "Chaîne automatique")];
+
+/// Languages offered on the page (the Python app's list).
+pub const LANGUAGES: [&str; 14] =
+    ["auto", "fr", "en", "es", "de", "it", "pt", "nl", "ar", "fa", "zh", "ja", "ru", "tr"];
+
+/// Events kept for the page between two polls.
+const QUEUE: usize = 2000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Phase {
+    Idle,
+    Starting,
+    Recording,
+    Finishing,
+    Busy,
+}
+
+impl Phase {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Phase::Idle => "idle",
+            Phase::Starting => "starting",
+            Phase::Recording => "recording",
+            Phase::Finishing => "finishing",
+            Phase::Busy => "busy",
+        }
+    }
+}
+
+/// An audio device as the page shows it. `label` is the key saved in
+/// `speaker_label` / `mic_label` (the same text as the Python app's).
+#[derive(Debug, Clone, PartialEq)]
+pub struct DeviceInfo {
+    pub label: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct DeviceList {
+    pub outputs: Vec<DeviceInfo>,
+    pub mics: Vec<DeviceInfo>,
+    /// Labels of the system's default devices.
+    pub default_output: Option<String>,
+    pub default_mic: Option<String>,
+}
+
+/// What the engine needs from the machine: devices and models.
+pub trait Backends: Send + Sync + 'static {
+    fn devices(&self) -> Result<DeviceList>;
+    /// The devices behind two labels (PC sound, microphone).
+    fn open(&self, output: &str, mic: &str) -> (Box<dyn Device>, Box<dyn Device>);
+    fn clock(&self) -> Arc<dyn Clock> {
+        Arc::new(RealClock::default())
+    }
+    /// Loads Whisper (and the VAD) for one transcription. `warn` takes
+    /// messages for the user (GPU fallback).
+    fn load_asr(&self, settings: &Settings, warn: &mut dyn FnMut(String)) -> Result<AsrPair>;
+    /// Loads the summary model for one set of minutes.
+    fn load_llm(&self, settings: &Settings) -> Result<Box<dyn Llm>>;
+    /// The summary model is there (the page shows a warning otherwise).
+    fn llm_ready(&self) -> bool;
+}
+
+/// The user stopped the work.
+#[derive(Debug)]
+pub struct Cancelled;
+
+impl std::fmt::Display for Cancelled {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Annulé.")
+    }
+}
+
+impl std::error::Error for Cancelled {}
+
+struct State {
+    settings: Settings,
+    phase: Phase,
+    closing: bool,
+    status: Value,
+    gate: Option<String>,
+    paused: bool,
+    stages: Map<String, Value>,
+    devices: DeviceList,
+    recorder: Option<Recorder>,
+    marks: usize,
+}
+
+struct Inner {
+    back: Box<dyn Backends>,
+    config_path: Option<PathBuf>,
+    st: Mutex<State>,
+    queue: Mutex<VecDeque<Value>>,
+    /// Cancel and pause of the current work (also read by the transcription).
+    ctl: Control,
+    answer: Mutex<Option<bool>>,
+    answered: Condvar,
+}
+
+/// The engine; clones share it.
+#[derive(Clone)]
+pub struct Engine(Arc<Inner>);
+
+fn text<'a>(s: &'a Settings, key: &str) -> &'a str {
+    s.get(key).and_then(Value::as_str).unwrap_or("")
+}
+
+fn flag(s: &Settings, key: &str) -> bool {
+    s.get(key).and_then(Value::as_bool).unwrap_or(false)
+}
+
+fn mode_key(s: &Settings) -> &'static str {
+    MODES.iter().find(|m| m.1 == text(s, "run_mode")).map_or("ask", |m| m.0)
+}
+
+impl Engine {
+    /// `settings` are the shared `config.json` values; `config_path` is
+    /// where they are saved (None: never saved, for tests).
+    pub fn new(back: Box<dyn Backends>, settings: Settings, config_path: Option<PathBuf>) -> Self {
+        let stages = ["rec", "asr", "llm"].iter().map(|k| (k.to_string(), json!("idle"))).collect();
+        Engine(Arc::new(Inner {
+            back,
+            config_path,
+            st: Mutex::new(State {
+                settings,
+                phase: Phase::Idle,
+                closing: false,
+                status: json!({"text": "Prêt", "kind": "ok", "pulse": false}),
+                gate: None,
+                paused: false,
+                stages,
+                devices: DeviceList::default(),
+                recorder: None,
+                marks: 0,
+            }),
+            queue: Mutex::new(VecDeque::new()),
+            ctl: Control::default(),
+            answer: Mutex::new(None),
+            answered: Condvar::new(),
+        }))
+    }
+
+    fn st(&self) -> MutexGuard<'_, State> {
+        self.0.st.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    // ---------------------------------------------------------- events
+
+    fn emit(&self, name: &str, data: Value) {
+        let mut q = self.0.queue.lock().unwrap_or_else(|e| e.into_inner());
+        if q.len() >= QUEUE {
+            q.pop_front();
+        }
+        q.push_back(json!({"name": name, "data": data}));
+    }
+
+    fn status(&self, text: &str, kind: &str, pulse: bool) {
+        let v = json!({"text": text, "kind": kind, "pulse": pulse});
+        self.st().status = v.clone();
+        self.emit("status", v);
+    }
+
+    fn toast(&self, msg: &str, kind: &str) {
+        log::info!("toast ({kind}): {msg}");
+        self.emit("toast", json!({"msg": msg, "kind": kind}));
+    }
+
+    fn set_stage(&self, stage: &str, state: &str) {
+        self.st().stages.insert(stage.into(), json!(state));
+        self.emit("stage", json!({"stage": stage, "state": state}));
+    }
+
+    fn set_paused(&self, paused: bool) {
+        self.st().paused = paused;
+        self.emit("paused", json!({"paused": paused}));
+    }
+
+    /// Moves to `phase` if the current one is in `allowed` (any if empty).
+    fn enter(&self, phase: Phase, allowed: &[Phase], cancellable: bool) -> bool {
+        {
+            let mut st = self.st();
+            if !allowed.is_empty() && !allowed.contains(&st.phase) {
+                return false;
+            }
+            st.phase = phase;
+        }
+        self.emit("phase", json!({"phase": phase.as_str(), "cancellable": cancellable}));
+        true
+    }
+
+    fn idle(&self) {
+        self.enter(Phase::Idle, &[], true);
+    }
+
+    /// Takes `phase` from idle, or says why not.
+    fn claim(&self, phase: Phase) -> bool {
+        if self.st().closing || !self.enter(phase, &[Phase::Idle], true) {
+            self.toast("Un traitement est déjà en cours", "warn");
+            return false;
+        }
+        true
+    }
+
+    // --------------------------------------------------------- reading
+
+    pub fn phase(&self) -> Phase {
+        self.st().phase
+    }
+
+    pub fn settings(&self) -> Settings {
+        self.st().settings.clone()
+    }
+
+    /// The meetings folder (`record_dir`).
+    pub fn root(&self) -> PathBuf {
+        paths::record_dir(text(&self.st().settings, "record_dir"))
+    }
+
+    /// Everything the page needs to draw itself from scratch.
+    pub fn state(&self) -> Value {
+        self.0.queue.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        let llm = self.0.back.llm_ready();
+        let conflict = self.conflict_quiet();
+        let st = self.st();
+        let labels = |v: &[DeviceInfo]| v.iter().map(|d| d.label.clone()).collect::<Vec<_>>();
+        let recording = st.phase == Phase::Recording;
+        let lost: Vec<&str> = match (&st.recorder, recording) {
+            (Some(r), true) => r.lost().into_iter().map(Track::key).collect(),
+            _ => Vec::new(),
+        };
+        json!({
+            "status": st.status, "gate": st.gate, "paused": st.paused, "llm": llm,
+            "phase": st.phase.as_str(), "stages": st.stages,
+            "speakers": labels(&st.devices.outputs), "mics": labels(&st.devices.mics),
+            "speaker": text(&st.settings, "speaker_label"), "mic": text(&st.settings, "mic_label"),
+            "mode": mode_key(&st.settings), "language": text(&st.settings, "language"),
+            "languages": LANGUAGES, "conflict": conflict,
+            "marks": if recording { st.marks } else { 0 }, "lost": lost,
+        })
+    }
+
+    /// The events since the last poll, the levels and the recording time.
+    pub fn poll(&self) -> Value {
+        let events: Vec<Value> = self.0.queue.lock().unwrap_or_else(|e| e.into_inner()).drain(..).collect();
+        let st = self.st();
+        let (levels, elapsed) = match (&st.recorder, st.phase) {
+            (Some(r), Phase::Recording) => {
+                let [spk, mic] = r.levels();
+                let round = |x: f32| (x as f64 * 10_000.0).round() / 10_000.0;
+                (json!({"spk": round(spk), "mic": round(mic)}), r.elapsed() as u64)
+            }
+            _ => (json!({}), 0),
+        };
+        json!({"events": events, "levels": levels, "elapsed": elapsed, "phase": st.phase.as_str()})
+    }
+
+    /// Waits until the engine is idle (tests, closing). False on timeout.
+    pub fn wait_idle(&self, timeout: Duration) -> bool {
+        let t = Instant::now();
+        while self.phase() != Phase::Idle {
+            if t.elapsed() > timeout {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        true
+    }
+
+    // -------------------------------------------------------- settings
+
+    fn save_config(&self) {
+        let Some(path) = &self.0.config_path else { return };
+        let settings = self.settings();
+        if let Err(e) = config::save(path, &settings) {
+            log::error!("settings not saved: {e}");
+            self.toast("Réglages non enregistrés (disque plein ou protégé ?)", "err");
+        }
+    }
+
+    /// The settings the page can change, values checked.
+    pub fn set_option(&self, key: &str, value: &str) -> bool {
+        let ok = {
+            let st = self.st();
+            let has = |v: &[DeviceInfo]| v.iter().any(|d| d.label == value);
+            match key {
+                "speaker" => has(&st.devices.outputs),
+                "mic" => has(&st.devices.mics),
+                "mode" => MODES.iter().any(|m| m.0 == value),
+                "language" => LANGUAGES.contains(&value),
+                _ => false,
+            }
+        };
+        if !ok {
+            return false;
+        }
+        let (name, v) = match key {
+            "speaker" => ("speaker_label", value),
+            "mic" => ("mic_label", value),
+            "mode" => ("run_mode", MODES.iter().find(|m| m.0 == value).map_or(value, |m| m.1)),
+            _ => ("language", value),
+        };
+        self.st().settings.insert(name.into(), json!(v));
+        self.save_config();
+        if key == "speaker" || key == "mic" {
+            self.check_conflict();
+        }
+        true
+    }
+
+    // --------------------------------------------------------- devices
+
+    /// Lists the devices again; a saved device that is gone is replaced by
+    /// the system's default.
+    pub fn refresh_devices(&self) {
+        let list = match self.0.back.devices() {
+            Ok(l) => l,
+            Err(e) => {
+                log::error!("devices: {e:#}");
+                self.toast("Impossible de lister les périphériques audio", "err");
+                return;
+            }
+        };
+        let payload = {
+            let mut st = self.st();
+            for (key, devs, default) in
+                [("speaker_label", &list.outputs, &list.default_output), ("mic_label", &list.mics, &list.default_mic)]
+            {
+                let cur = text(&st.settings, key).to_string();
+                if devs.iter().any(|d| d.label == cur) {
+                    continue;
+                }
+                let pick = default
+                    .clone()
+                    .filter(|d| devs.iter().any(|x| &x.label == d))
+                    .or_else(|| devs.first().map(|d| d.label.clone()));
+                if let Some(p) = pick {
+                    st.settings.insert(key.into(), json!(p));
+                }
+            }
+            st.devices = list;
+            let labels = |v: &[DeviceInfo]| v.iter().map(|d| d.label.clone()).collect::<Vec<_>>();
+            json!({
+                "speakers": labels(&st.devices.outputs), "mics": labels(&st.devices.mics),
+                "speaker": text(&st.settings, "speaker_label"), "mic": text(&st.settings, "mic_label"),
+            })
+        };
+        log::info!("devices: {payload}");
+        self.emit("devices", payload);
+        self.check_conflict();
+    }
+
+    fn conflict_quiet(&self) -> bool {
+        let st = self.st();
+        let name =
+            |v: &[DeviceInfo], key: &str| v.iter().find(|d| d.label == text(&st.settings, key)).map(|d| d.name.clone());
+        match (name(&st.devices.outputs, "speaker_label"), name(&st.devices.mics, "mic_label")) {
+            (Some(o), Some(m)) => same_headset(&o, &m),
+            _ => false,
+        }
+    }
+
+    /// True if the PC sound and the mic are the same headset (its mic then
+    /// records the meeting's voices from the earphones too).
+    pub fn check_conflict(&self) -> bool {
+        let same = self.conflict_quiet();
+        self.emit("conflict", json!({"same": same}));
+        same
+    }
+
+    // ------------------------------------------------------- recording
+
+    /// Starts a recording; false (with a message) if it cannot.
+    pub fn start(&self) -> bool {
+        if !self.claim(Phase::Starting) {
+            return false;
+        }
+        let ok = self.start_inner();
+        if !ok {
+            self.idle();
+        }
+        ok
+    }
+
+    fn start_inner(&self) -> bool {
+        self.refresh_devices();
+        let (spk, mic, settings) = {
+            let st = self.st();
+            let s = text(&st.settings, "speaker_label").to_string();
+            let m = text(&st.settings, "mic_label").to_string();
+            let valid = st.devices.outputs.iter().any(|d| d.label == s) && st.devices.mics.iter().any(|d| d.label == m);
+            if !valid {
+                drop(st);
+                self.toast("Périphériques invalides", "err");
+                return false;
+            }
+            (s, m, st.settings.clone())
+        };
+        if flag(&settings, "warn_same_device") && self.check_conflict() {
+            log::warn!("refused: the same headset for the PC sound and the mic");
+            self.emit("device_refused", json!({}));
+            self.toast("Choisissez le micro interne", "warn");
+            return false;
+        }
+        self.save_config();
+        self.0.ctl.cancel.store(false, Ordering::SeqCst);
+        self.0.ctl.pause.store(false, Ordering::SeqCst);
+        let (out, inp) = self.0.back.open(&spk, &mic);
+        let cfg = recorder::Config::from_settings(&settings);
+        let root = paths::record_dir(text(&settings, "record_dir"));
+        let (rec, events) = match Recorder::start(&root, cfg, out, inp, self.0.back.clock()) {
+            Ok(r) => r,
+            Err(e) => {
+                log::error!("recording not started: {e}");
+                match e {
+                    StartError::DiskFull(_) => {
+                        self.status("Disque plein", "err", false);
+                        self.toast("Espace disque insuffisant", "err");
+                    }
+                    other => {
+                        self.status("Échec de capture", "err", false);
+                        self.toast(&format!("Enregistrement impossible : {other}"), "err");
+                    }
+                }
+                return false;
+            }
+        };
+        log::info!("recording {}", rec.session_id());
+        {
+            let mut st = self.st();
+            st.recorder = Some(rec);
+            st.marks = 0;
+        }
+        self.enter(Phase::Recording, &[], true);
+        self.set_stage("rec", "running");
+        self.set_stage("asr", "idle");
+        self.set_stage("llm", "idle");
+        self.status("Enregistrement en cours", "err", true);
+        self.emit("recording_started", json!({}));
+        let me = self.clone();
+        std::thread::spawn(move || me.forward(events, settings));
+        true
+    }
+
+    /// The recorder's events, for as long as it runs.
+    fn forward(&self, events: Receiver<recorder::Event>, settings: Settings) {
+        let name = |t: Track| match t {
+            Track::Spk => text(&settings, "name_others").to_string(),
+            Track::Mic => text(&settings, "name_me").to_string(),
+        };
+        for e in events {
+            match e {
+                recorder::Event::TrackLost(t) => self.emit("track_lost", json!({"track": t.key()})),
+                recorder::Event::TrackBack(t) => self.emit("track_back", json!({"track": t.key()})),
+                recorder::Event::Silent(t) => {
+                    self.toast(&format!("Aucun son sur la piste « {} » depuis 10 s", name(t)), "warn")
+                }
+                recorder::Event::DiskLow(free) => {
+                    self.toast(&format!("Espace disque faible : {} libres", human_size(Some(free))), "warn")
+                }
+                recorder::Event::Stopping(why) => {
+                    self.toast(
+                        match why {
+                            StopReason::DiskFull => "Disque presque plein : enregistrement arrêté",
+                            StopReason::AutoStop => "Arrêt automatique de l'enregistrement",
+                        },
+                        "warn",
+                    );
+                    self.end_capture(false);
+                }
+                recorder::Event::SleepNotBlocked => {
+                    self.toast("Windows refuse de garder le PC éveillé : gardez-le actif", "warn")
+                }
+            }
+        }
+    }
+
+    pub fn stop(&self) {
+        self.end_capture(false);
+    }
+
+    /// Ends the capture (user, auto-stop and disk watch can ask at once:
+    /// only the first one counts).
+    fn end_capture(&self, cancelled: bool) {
+        let rec = {
+            let mut st = self.st();
+            if st.phase != Phase::Recording {
+                return;
+            }
+            st.phase = Phase::Finishing;
+            st.recorder.take()
+        };
+        self.emit("phase", json!({"phase": "finishing", "cancellable": !cancelled}));
+        self.set_paused(false);
+        if !cancelled {
+            self.status("Finalisation de l'enregistrement…", "warn", true);
+        }
+        let Some(rec) = rec else {
+            self.idle();
+            return;
+        };
+        let me = self.clone();
+        std::thread::spawn(move || me.after_record(rec, cancelled));
+    }
+
+    fn after_record(&self, rec: Recorder, cancelled: bool) {
+        let settings = self.settings();
+        let manual = mode_key(&settings) == "manual";
+        let out = match rec.stop(if manual { None } else { Some("asr") }, cancelled) {
+            Ok(o) => o,
+            Err(e) => {
+                // `active` stays: the meeting will be offered for resumption
+                log::error!("recording not finished: {e:#}");
+                self.set_stage("rec", "error");
+                self.status("Erreur", "err", false);
+                self.toast(&format!("Finalisation impossible : {e}"), "err");
+                self.idle();
+                return;
+            }
+        };
+        self.set_stage("rec", if out.ok { "done" } else { "error" });
+        let files: Vec<String> =
+            out.tracks.iter().filter_map(|t| t.file.file_name()).map(|n| n.to_string_lossy().into_owned()).collect();
+        self.emit("recorded", json!({"id": out.id, "files": files, "total": out.bytes}));
+        if cancelled {
+            self.status("Annulé", "err", false);
+            self.toast("Annulé — audio conservé", "warn");
+            self.idle();
+            return;
+        }
+        if !out.ok {
+            self.status("Échec de capture", "err", false);
+            self.toast("Aucun audio enregistré", "err");
+            self.idle();
+            return;
+        }
+        self.toast(&format!("Enregistrement terminé ({})", human_size(Some(out.bytes))), "ok");
+        if manual {
+            self.status("Prêt — lancez l'étape 2 quand vous voulez", "ok", false);
+            self.idle();
+            return;
+        }
+        let clear = |me: &Self| {
+            if let Some(mut s) = Session::load(&out.folder) {
+                if !me.st().closing {
+                    s.update([("active", Value::Null)]);
+                }
+            }
+        };
+        match self.ask("① Enregistrement terminé. Passer à ② la transcription ?") {
+            Ok(true) => {
+                let mut s = Session::load(&out.folder);
+                match s.as_mut().map(|s| s.claim()) {
+                    Some(true) => {
+                        self.enter(Phase::Busy, &[], true);
+                        self.work(s.unwrap(), 2, true);
+                    }
+                    _ => {
+                        self.toast("Réunion utilisée par une autre fenêtre", "err");
+                        self.idle();
+                    }
+                }
+            }
+            Ok(false) => {
+                clear(self);
+                self.status("Interrompu après l'étape 1", "warn", false);
+                self.idle();
+            }
+            Err(_) => {
+                clear(self);
+                self.finish_cancel();
+                self.idle();
+            }
+        }
+    }
+
+    /// Notes the current moment of the recording; returns its position.
+    pub fn mark(&self) -> Option<f64> {
+        let mut st = self.st();
+        if st.phase != Phase::Recording {
+            return None;
+        }
+        let at = st.recorder.as_ref()?.mark()?;
+        st.marks += 1;
+        Some(at)
+    }
+
+    pub fn pause(&self) {
+        let (now, recording) = {
+            let st = self.st();
+            match st.phase {
+                Phase::Recording => {
+                    let Some(r) = &st.recorder else { return };
+                    if r.is_paused() {
+                        r.resume();
+                    } else {
+                        r.pause();
+                    }
+                    (r.is_paused(), true)
+                }
+                Phase::Busy => {
+                    let p = !self.0.ctl.pause.load(Ordering::SeqCst);
+                    self.0.ctl.pause.store(p, Ordering::SeqCst);
+                    (p, false)
+                }
+                _ => return,
+            }
+        };
+        self.set_paused(now);
+        if now {
+            if recording {
+                self.set_stage("rec", "paused");
+            }
+            self.status("En pause", "warn", false);
+        } else {
+            if recording {
+                self.set_stage("rec", "running");
+                self.status("Enregistrement en cours", "err", true);
+            } else {
+                self.status("Reprise…", "accent", true);
+            }
+            self.toast("Reprise", "ok");
+        }
+    }
+
+    /// Stops whatever runs: the recording keeps its audio, a transcription
+    /// or minutes in progress stop at once.
+    pub fn cancel(&self) {
+        if !matches!(self.phase(), Phase::Recording | Phase::Finishing | Phase::Busy) {
+            return;
+        }
+        self.0.ctl.cancel.store(true, Ordering::SeqCst);
+        self.0.ctl.pause.store(false, Ordering::SeqCst);
+        self.answer(false);
+        self.status("Annulation…", "err", false);
+        self.end_capture(true);
+    }
+
+    // ------------------------------------------------------------ gate
+
+    /// The question between two steps of a chain (never asked in manual
+    /// mode): yes in auto mode, else the user's answer. Cancel answers it too.
+    fn ask(&self, question: &str) -> Result<bool> {
+        if mode_key(&self.settings()) == "auto" {
+            return Ok(true);
+        }
+        *self.0.answer.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        self.st().gate = Some(question.into());
+        self.emit("gate", json!({"question": question}));
+        self.status("En attente de votre confirmation…", "warn", false);
+        let r = loop {
+            let g = self.0.answer.lock().unwrap_or_else(|e| e.into_inner());
+            let (g, _) = self.0.answered.wait_timeout(g, Duration::from_millis(200)).unwrap_or_else(|e| e.into_inner());
+            if self.0.ctl.cancelled() {
+                break Err(Cancelled.into());
+            }
+            if let Some(a) = *g {
+                break Ok(a);
+            }
+        };
+        self.st().gate = None;
+        self.emit("gate", json!({"question": null}));
+        r
+    }
+
+    /// The user's answer to the question on screen (a stray answer is
+    /// harmless: each question starts with none).
+    pub fn answer(&self, yes: bool) {
+        *self.0.answer.lock().unwrap_or_else(|e| e.into_inner()) = Some(yes);
+        self.0.answered.notify_all();
+    }
+
+    // ------------------------------------------------------------ work
+
+    fn checkpoint(&self) -> Result<()> {
+        while self.0.ctl.pause.load(Ordering::SeqCst) && !self.0.ctl.cancelled() {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        if self.0.ctl.cancelled() {
+            bail!(Cancelled);
+        }
+        Ok(())
+    }
+
+    fn is_cancel(&self, e: &anyhow::Error) -> bool {
+        e.is::<Cancelled>() || e.is::<transcribe::Cancelled>() || e.is::<summary::Cancelled>() || self.0.ctl.cancelled()
+    }
+
+    fn finish_cancel(&self) {
+        log::info!("work cancelled by the user");
+        self.status("Annulé", "err", false);
+        let running: Vec<String> = self
+            .st()
+            .stages
+            .iter()
+            .filter(|(_, v)| *v == "running" || *v == "paused")
+            .map(|(k, _)| k.clone())
+            .collect();
+        for k in running {
+            self.set_stage(&k, "idle");
+        }
+        self.toast("Annulé", "warn");
+    }
+
+    /// Transcription (stage 2) then minutes, or minutes only (stage 3), on a
+    /// session this thread holds. The phase is already busy.
+    fn work(&self, mut s: Session, stage: u8, chained: bool) {
+        let _awake = KeepAwake::new();
+        let settings = self.settings();
+        let t0 = Instant::now();
+        let mut at = if stage <= 2 { "asr" } else { "llm" };
+        let r = self.steps(&mut s, &settings, stage, chained, &mut at);
+        match r {
+            // each step clears `active` itself when it succeeds
+            Ok(()) => log::info!("work done in {:.1} s", t0.elapsed().as_secs_f64()),
+            Err(e) if self.is_cancel(&e) => {
+                // a recovered meeting stays offered until it is done; closing
+                // the window is not cancelling
+                let keep = s.recovered || self.st().closing;
+                s.update([("active", if keep { json!(at) } else { Value::Null })]);
+                self.finish_cancel();
+            }
+            Err(e) => {
+                // `active` stays: the meeting is offered again
+                log::error!("{at}: {e:#}");
+                self.set_stage(at, "error");
+                self.status("Erreur", "err", false);
+                self.toast(&format!("{e:#}").chars().take(160).collect::<String>(), "err");
+            }
+        }
+        self.0.ctl.pause.store(false, Ordering::SeqCst);
+        self.set_paused(false);
+        drop(s); // the lock goes before idle: a new job may claim the meeting
+        self.idle();
+    }
+
+    fn steps(
+        &self,
+        s: &mut Session,
+        settings: &Settings,
+        stage: u8,
+        chained: bool,
+        at: &mut &'static str,
+    ) -> Result<()> {
+        if stage <= 2 {
+            self.checkpoint()?;
+            self.set_stage("asr", "running");
+            self.status("Chargement du modèle de transcription…", "accent", true);
+            let (mut asr, mut vad) = self.0.back.load_asr(settings, &mut |m| self.toast(&m, "warn"))?;
+            self.status("Transcription en cours…", "accent", true);
+            let opts = transcribe::Options::from_config(settings);
+            let exports = transcribe::session::Exports::from_config(settings);
+            let mut shown = -1i64;
+            let saved = transcribe::transcribe_session(
+                s,
+                asr.as_mut(),
+                vad.as_mut().map(|v| &mut **v as &mut dyn Vad),
+                &opts,
+                Some(&exports),
+                &self.0.ctl,
+                &mut |e| {
+                    if let transcribe::Event::Progress(p) = e {
+                        let pc = (p * 100.0) as i64;
+                        if pc != shown {
+                            shown = pc;
+                            self.status(&format!("Transcription en cours… {pc} %"), "accent", true);
+                        }
+                    }
+                },
+            )?;
+            // the GPU memory goes to the summary model next
+            drop((asr, vad));
+            self.set_stage("asr", "done");
+            self.emit("transcript", json!({"id": s.id(), "lines": saved.segments.len()}));
+            if !chained {
+                self.status("Transcription terminée", "ok", false);
+                return Ok(());
+            }
+            if !self.ask("② Transcription terminée. Générer ③ le compte-rendu ?")? {
+                self.status("Interrompu après l'étape 2", "warn", false);
+                return Ok(());
+            }
+        }
+        self.checkpoint()?;
+        *at = "llm";
+        self.set_stage("llm", "running");
+        self.status("Chargement du modèle de compte-rendu…", "accent", true);
+        let mut llm = self.0.back.load_llm(settings)?;
+        self.status("Génération du compte-rendu…", "accent", true);
+        let out = paths::output_dir(text(settings, "output_dir"));
+        let prefix = text(settings, "file_prefix").trim();
+        let prefix = if prefix.is_empty() { "meeting" } else { prefix };
+        let saved = summary::summarize_session(
+            s,
+            llm.as_mut(),
+            text(settings, "prompt"),
+            &summary::Options::default(),
+            Some((&out, prefix, flag(settings, "save_markdown"))),
+            &self.0.ctl.cancel,
+            &mut |e| match e {
+                summary::Event::Part(i, n) => {
+                    self.status(&format!("Compte-rendu : partie {i} sur {n}…"), "accent", true)
+                }
+                summary::Event::Merging => self.status("Compte-rendu : fusion des parties…", "accent", true),
+                summary::Event::Writing => self.status("Rédaction du compte-rendu…", "accent", true),
+                summary::Event::Text(t) => self.emit("minutes_text", json!({"text": t})),
+            },
+        )?;
+        self.set_stage("llm", "done");
+        if saved.minutes.truncated {
+            self.toast("Réunion très longue : le compte-rendu peut être incomplet", "warn");
+        }
+        self.emit("minutes", json!({"id": s.id(), "truncated": saved.minutes.truncated}));
+        self.status("Terminé", "ok", false);
+        self.emit("finished", json!({"id": s.id()}));
+        Ok(())
+    }
+
+    // ------------------------------------------------------- meetings
+
+    fn find(&self, id: &str) -> Option<Session> {
+        library::find(&self.root(), id)
+    }
+
+    /// Takes an interrupted meeting up at its next step.
+    pub fn resume(&self, id: &str) -> bool {
+        if !self.claim(Phase::Busy) {
+            return false;
+        }
+        let Some(mut s) = self.find(id) else {
+            self.toast("Réunion introuvable", "err");
+            self.idle();
+            return false;
+        };
+        if !s.claim() {
+            self.toast("Réunion utilisée par une autre fenêtre", "warn");
+            self.idle();
+            return false;
+        }
+        let Some(stage) = s.next_stage() else {
+            s.release();
+            self.toast("Plus rien à reprendre dans cette réunion", "warn");
+            self.idle();
+            return false;
+        };
+        s.recovered = true;
+        log::info!("resuming {} at stage {stage}", s.id());
+        self.begin(s, stage);
+        true
+    }
+
+    fn begin(&self, s: Session, stage: u8) {
+        self.0.ctl.cancel.store(false, Ordering::SeqCst);
+        self.0.ctl.pause.store(false, Ordering::SeqCst);
+        self.set_stage("rec", "done");
+        self.set_stage("asr", if stage == 3 { "done" } else { "idle" });
+        self.set_stage("llm", "idle");
+        let chained = mode_key(&self.settings()) != "manual";
+        let me = self.clone();
+        std::thread::spawn(move || me.work(s, stage, chained));
+    }
+
+    /// Hides an interrupted meeting from the resume list (files kept).
+    pub fn dismiss(&self, id: &str) -> bool {
+        let Some(mut s) = self.find(id) else { return false };
+        if !s.claim() {
+            self.toast("Réunion utilisée par une autre fenêtre", "warn");
+            return false;
+        }
+        let ok = s.update([("dismissed", json!(true))]);
+        s.release();
+        if !ok {
+            self.toast("Impossible d'enregistrer ce choix", "err");
+        }
+        ok
+    }
+
+    /// Copies an audio file into a new meeting and processes it. The path
+    /// must come from the file dialog, never from the page.
+    pub fn import(&self, path: &Path) -> bool {
+        if !self.claim(Phase::Busy) {
+            return false;
+        }
+        self.0.ctl.cancel.store(false, Ordering::SeqCst);
+        let me = self.clone();
+        let path = path.to_path_buf();
+        std::thread::spawn(move || {
+            me.status("Import du fichier…", "accent", true);
+            let settings = me.settings();
+            let root = paths::record_dir(text(&settings, "record_dir"));
+            match recorder::import(&root, text(&settings, "file_prefix"), &path, &me.0.ctl.cancel) {
+                Ok(mut s) => {
+                    log::info!("imported {} as {}", path.display(), s.id());
+                    s.recovered = true;
+                    me.begin(s, 2);
+                }
+                Err(e) => {
+                    if me.0.ctl.cancelled() {
+                        me.finish_cancel();
+                    } else {
+                        log::error!("import: {e:#}");
+                        me.status("Import impossible", "err", false);
+                        me.toast(&format!("{e}"), "err");
+                    }
+                    me.idle();
+                }
+            }
+        });
+        true
+    }
+
+    /// The window closes. Closing is not cancelling: the recording keeps
+    /// its audio and every unfinished meeting is offered at the next start.
+    pub fn close(&self) {
+        let rec = {
+            let mut st = self.st();
+            st.closing = true;
+            st.recorder.take()
+        };
+        self.0.ctl.cancel.store(true, Ordering::SeqCst);
+        self.0.ctl.pause.store(false, Ordering::SeqCst);
+        self.answer(false);
+        drop(rec); // files finished, the session stays `active: "rec"`
+    }
+}

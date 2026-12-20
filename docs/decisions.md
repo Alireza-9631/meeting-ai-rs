@@ -264,6 +264,41 @@ makes proposals for the client side) and F5 (system in use for 6 months).
 Not done in M3: the "Transcrire" page and progress display (M5).
 Diarization (several people per track) is Q4 in `docs/todo.md`.
 
+## 11. M5 engine, and the summary model in a helper process
+
+`crates/engine`: the Python app's `Engine` (phases idle → starting →
+recording → finishing → busy, commands, events polled by the page, run
+modes manual / ask / auto, the question between steps, cancel, pause,
+marks, resume, dismiss, import, closing). Same rules as Python: one job at
+a time, enforced by the engine; a cancelled recording keeps its audio; a
+failed step leaves the meeting `active` (offered again); a cancelled
+*resumed* or *imported* meeting stays offered; closing the window is not
+cancelling. Devices and models come through a `Backends` trait, so the 21
+tests run with tone devices (real recordings) and fake models. 39 injected
+bugs: 37 caught; the 2 others only change timing (cancel answers the
+question at once instead of within 0.2 s; the lock is dropped explicitly
+before idle, which dropping the meeting also does).
+
+**whisper.cpp and llama.cpp cannot be in one program.** Each bundles its
+own copy of ggml; linked together they collide (hundreds of duplicate
+symbols, and the copies are different versions, so forcing the link would
+crash). Decision:
+- The engine and its tests link neither: the model code moved out of the
+  logic crates into `crates/whisper` (whisper.cpp + Silero VAD) and
+  `crates/llama` (llama.cpp).
+- The app links Whisper. The summary model runs in a helper program,
+  `meetingai-llm` (in `crates/llama`), started by the app and driven over
+  a pipe, one JSON object per line (`summary::remote`). All the minutes
+  logic (parts, merge, prompts, sessions) stays in the app and tested;
+  only the model calls cross the pipe.
+- Gains besides the fix: quitting the helper frees all its GPU memory
+  before the next transcription, and a crash in it cannot stop the app or
+  a recording.
+- Protocol tests: the real client against the real server over pipes, 7
+  tests; 14 injected bugs, all caught (cancel reaching the model at once,
+  a cancel not sticking to the next request, errors and a dead helper
+  reported instead of hanging).
+
 ## Still open (from the roadmap)
 
 - Minimum PC (GPU VRAM, RAM) — from the Windows numbers above (8 GB reference).

@@ -973,6 +973,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "engine"
+version = "0.0.1"
+dependencies = [
+ "anyhow",
+ "log",
+ "meetingai-core",
+ "recorder",
+ "serde_json",
+ "summary",
+ "tempfile",
+ "transcribe",
+]
+
+[[package]]
 name = "enumflags2"
 version = "0.7.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2056,6 +2070,17 @@ name = "litemap"
 version = "0.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae"
+
+[[package]]
+name = "llama"
+version = "0.0.1"
+dependencies = [
+ "anyhow",
+ "llama-cpp-2",
+ "log",
+ "meetingai-core",
+ "summary",
+]
 
 [[package]]
 name = "llama-cpp-2"
@@ -3494,7 +3519,6 @@ name = "summary"
 version = "0.0.1"
 dependencies = [
  "anyhow",
- "llama-cpp-2",
  "log",
  "meetingai-core",
  "serde_json",
@@ -4260,7 +4284,6 @@ dependencies = [
  "sha2 0.10.9",
  "tempfile",
  "ureq",
- "whisper-rs",
 ]
 
 [[package]]
@@ -4702,6 +4725,17 @@ dependencies = [
  "thiserror 2.0.21",
  "windows",
  "windows-core",
+]
+
+[[package]]
+name = "whisper"
+version = "0.0.1"
+dependencies = [
+ "anyhow",
+ "log",
+ "meetingai-core",
+ "transcribe",
+ "whisper-rs",
 ]
 
 [[package]]

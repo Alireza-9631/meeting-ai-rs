@@ -165,10 +165,10 @@ if (-not $SkipBuild -or $Missing) {
         cargo build --release -p asr-bench -p llm-bench --features "asr-bench/cuda,llm-bench/cuda"
     }
     Step "Building the M4 minutes program with CUDA" {
-        cargo build --release -p summary --features cuda --example minutes
+        cargo build --release -p llama --features cuda --example minutes
     }
     Step "Building the M3 transcription program with CUDA" {
-        cargo build --release -p transcribe --features cuda --example transcribe
+        cargo build --release -p whisper --features cuda --example transcribe
     }
     Step "Building the quality test (score)" { cargo build --release -p score }
 }

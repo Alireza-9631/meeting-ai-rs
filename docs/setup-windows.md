@@ -77,7 +77,7 @@ the minutes and the state are rewritten):
 
 ```powershell
 $env:CMAKE_CUDA_ARCHITECTURES = "89"     # your card only: much shorter build
-cargo build -r -p summary --features cuda --example minutes
+cargo build -r -p llama --features cuda --example minutes
 target\release\examples\minutes.exe models\Qwen3.5-9B-Q4_K_M.gguf C:\copie\meeting_... --out C:\copie
 target\release\examples\minutes.exe models\Qwen3.5-9B-Q4_K_M.gguf C:\copie\meeting_... --cancel-after 5
 ```
