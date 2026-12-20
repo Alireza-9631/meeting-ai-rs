@@ -220,6 +220,12 @@ The Rust app is built with the latest CUDA Toolkit (13.x). Consequences:
   most 28 s, each sent to whisper.cpp; without VAD, fixed 28 s windows.
   Pieces closer than `gap_split_sec` (1.5 s) join one line; "Autres"
   (`_speaker`) and "Moi" (`_mic`) are merged by start time.
+- **Lines differ from Python on purpose:** a line also ends at the end of a
+  sentence and never passes 30 s. With the pause rule alone (Python's), the
+  25 min meeting gave 8 lines, the longest 7 minutes / 8,162 characters:
+  fluent speech has few 1.5 s pauses. With both rules, on the same Whisper
+  output: 162 lines, typically one sentence (79 characters, 6 s), longest
+  30 s. The files are the same format; Python reads them as before.
 - The same settings from `config.json`: language, beam size, temperature,
   previous-text conditioning, initial prompt, no-speech, log-prob and
   compression-ratio thresholds, VAD threshold/silence/padding. One setting
@@ -237,11 +243,18 @@ The Rust app is built with the latest CUDA Toolkit (13.x). Consequences:
   and SHA-256 checked, cancel keeps the `.part`, free disk space checked
   first, proxy from the environment, French error messages.
 
-Tests: 18 with a fake engine and VAD, 10 download tests against a local
-server, plus one real download from Hugging Face (`--ignored`); 37
+Tests: 20 with a fake engine and VAD, 10 download tests against a local
+server, plus one real download from Hugging Face (`--ignored`); 44
 injected bugs, all caught. Real run here (CPU, whisper base q8_0, the
 50 s two-track meeting): 3 + 3 lines in 6 s; cancel stopped in 226 ms
 and left the old transcript as it was; the Python app reads the result.
+
+Real run on the desktop (RTX 5070 Ti, large-v3-turbo q8_0, 20 Dec, the
+25 min meeting, through `run-m0.ps1`): model loaded in 0.5 s, whole
+transcription in 19.9 s (76× real time, same as the M0 bench); cancel
+stopped in 993 ms (it waits for the utterance being transcribed, up to
+28 s of audio). The M4 minutes written from this transcript took 9.2 s.
+That run still had the 8 long lines (the sentence rule came after it).
 
 Not done in M3: the "Transcrire" page and progress display (M5).
 Diarization (several people per track) is Q4 in `docs/todo.md`.

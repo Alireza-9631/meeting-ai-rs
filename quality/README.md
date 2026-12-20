@@ -4,7 +4,7 @@ One facts file per test meeting: what its minutes must say (decisions, tasks
 with owner and deadline, dates, figures) and what they must not say
 (misspelled names, wrong roles). `tools/score` checks a text against it.
 
-    cargo run -p score -- quality/<meeting>.facts.json results/llm-qwen3.5-9b.md results/m4-minutes.md
+    cargo run -p score -- quality/<meeting>.facts.json results/llm-qwen35-9b.md results/m4-minutes.md
 
 `run-m0.ps1 -Facts quality\<meeting>.facts.json` does it after the minutes
 and adds a "Quality" table to `results\summary.md`.

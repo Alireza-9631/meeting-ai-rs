@@ -248,7 +248,7 @@ if ($Transcript) {
     Say "Summaries from $Transcript"
     # --no-think: like the app (crates/summary), Qwen3.x answers without a thinking phase
     $Qwen = M "Qwen3.5-9B-Q4_K_M.gguf"
-    Step "Qwen3.5-9B, GPU" { & $Llm --model $Qwen --transcript $Transcript --no-think --out "$Results\llm-qwen3.5-9b" }
+    Step "Qwen3.5-9B, GPU" { & $Llm --model $Qwen --transcript $Transcript --no-think --out "$Results\llm-qwen35-9b" }
     Step "Cancel test (stop after 1 s)" {
         & $Llm --model $Qwen --transcript $Transcript --no-think --cancel-after 1 --out "$Results\llm-cancel"
     }
@@ -325,7 +325,9 @@ if ($Facts -and -not (Test-Path $Facts)) {
         $text = ([IO.File]::ReadAllText($mj, [Text.Encoding]::UTF8) | ConvertFrom-Json).text
         [IO.File]::WriteAllText("$Results\m4-minutes.md", $text, (New-Object Text.UTF8Encoding $false))
     }
-    $texts = @("$Results\llm-qwen3.5-9b.md", "$Results\m4-minutes.md") | Where-Object { Test-Path $_ }
+    # @(...) around the filter: with one file left PowerShell would hand
+    # score.exe a bare string, which @texts splats letter by letter ("C", ":"...)
+    $texts = @(@("$Results\llm-qwen35-9b.md", "$Results\m4-minutes.md") | Where-Object { Test-Path $_ })
     if ($texts) {
         Step "Quality test (facts from $(Split-Path -Leaf $Facts))" {
             & (Join-Path $Bin "score.exe") $Facts @texts --json "$Results\quality.json" 2>&1 | Keep "$Results\quality.log"

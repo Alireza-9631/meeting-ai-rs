@@ -106,6 +106,35 @@ fn a_pause_longer_than_gap_starts_a_new_line() {
 }
 
 #[test]
+fn the_end_of_a_sentence_starts_a_new_line() {
+    let p = |s: f64, e: f64, t: &str| Piece { start: s, end: e, text: t.into() };
+    let out = lines(
+        &[
+            p(0.0, 2.0, "Bonjour à tous."),
+            p(2.0, 3.0, "Vous allez bien ?"),
+            p(3.0, 4.0, "Oui !"),
+            p(4.0, 5.0, "Alors…"),
+            p(5.0, 6.0, "on commence"),
+            p(6.0, 7.0, "tout de suite"),
+        ],
+        1.5,
+        "Autres",
+    );
+    let texts: Vec<&str> = out.iter().map(|s| s.text.as_str()).collect();
+    assert_eq!(texts, ["Bonjour à tous.", "Vous allez bien ?", "Oui !", "Alors…", "on commence tout de suite"]);
+    assert_eq!((out[4].start, out[4].end), (5.0, 7.0));
+}
+
+#[test]
+fn a_line_stops_before_30_s() {
+    let p = |s: f64, e: f64, t: &str| Piece { start: s, end: e, text: t.into() };
+    // no full stop for 40 s: a new line where the next piece would pass 30 s
+    let out = lines(&[p(0.0, 10.0, "a"), p(10.0, 20.0, "b"), p(20.0, 30.0, "c"), p(30.0, 40.0, "d")], 1.5, "Autres");
+    let got: Vec<(f64, f64, &str)> = out.iter().map(|s| (s.start, s.end, s.text.as_str())).collect();
+    assert_eq!(got, [(0.0, 30.0, "a b c"), (30.0, 40.0, "d")]);
+}
+
+#[test]
 fn track_times_are_from_the_start_of_the_audio() {
     let mut asr = Fake::new();
     let mut vad = FakeVad(vec![(1.0, 3.0), (10.0, 12.0)]);
@@ -136,8 +165,11 @@ fn without_vad_the_audio_goes_in_28_s_windows() {
         transcribe_track(&mut asr, None, &silence(60.0), "Autres", &o, &Control::default(), &mut |_| {}, 0.0, 0.0)
             .unwrap();
     assert_eq!(asr.seen, vec![28.0, 28.0, 4.0]);
-    // windows touch each other: one line, as Python would make of non-stop speech
-    assert_eq!(out, vec![seg(0.0, 60.0, "Autres", "u1 u2 u3")]);
+    // windows touch each other, but a line stops before 30 s
+    assert_eq!(
+        out,
+        vec![seg(0.0, 28.0, "Autres", "u1"), seg(28.0, 56.0, "Autres", "u2"), seg(56.0, 60.0, "Autres", "u3")]
+    );
     // the setting wins over a VAD that is there
     let mut asr = Fake::new();
     let mut vad = FakeVad(vec![(1.0, 2.0)]);

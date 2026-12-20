@@ -28,6 +28,9 @@ pub use session::{transcribe_session, Saved};
 /// Whisper reads 30 s windows: a longer utterance is cut (at a pause
 /// between VAD parts when there is one).
 pub const MAX_UTTERANCE: f64 = 28.0;
+
+/// The longest line, in seconds (see `lines`).
+pub const MAX_LINE: f64 = 30.0;
 pub const RATE: f64 = audio::WHISPER_RATE as f64;
 
 /// The Python app's settings, same keys in `config.json`.
@@ -193,7 +196,11 @@ pub fn group(parts: &[(f64, f64)], gap: f64, max: f64) -> Vec<(f64, f64)> {
 }
 
 /// Python's rule on words, applied to pieces: a pause longer than `gap`
-/// starts a new line. Empty pieces are dropped.
+/// starts a new line. Unlike Python, the end of a sentence also does:
+/// fluent speech has few 1.5 s pauses, and on a real 25 min meeting the
+/// pause rule alone gave 8 lines, one of them 7 minutes long. A line also
+/// stops before it would pass `MAX_LINE` seconds (Whisper sometimes writes
+/// no full stop for minutes). Empty pieces are dropped.
 pub fn lines(pieces: &[Piece], gap: f64, speaker: &str) -> Vec<Segment> {
     let mut out: Vec<Segment> = Vec::new();
     for p in pieces {
@@ -202,7 +209,7 @@ pub fn lines(pieces: &[Piece], gap: f64, speaker: &str) -> Vec<Segment> {
             continue;
         }
         match out.last_mut() {
-            Some(l) if p.start - l.end <= gap => {
+            Some(l) if p.start - l.end <= gap && !ends_sentence(&l.text) && p.end - l.start <= MAX_LINE => {
                 l.text.push(' ');
                 l.text.push_str(text);
                 l.end = l.end.max(p.end);
@@ -211,6 +218,10 @@ pub fn lines(pieces: &[Piece], gap: f64, speaker: &str) -> Vec<Segment> {
         }
     }
     out
+}
+
+fn ends_sentence(text: &str) -> bool {
+    text.ends_with(['.', '!', '?', '…'])
 }
 
 /// One track: VAD, then each utterance on its own. `done`/`total` are
