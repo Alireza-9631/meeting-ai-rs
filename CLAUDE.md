@@ -77,7 +77,7 @@ M5 en cours : moteur (`crates/engine`) fait ; appli Tauri branchée
 (`crates/app`) lancée sur le PC le 21 décembre (vrai WASAPI essayé : les deux
 pistes transcrites) ; sans micro, seul le son du PC est enregistré. Page
 Réglages écrite (modèles à installer/supprimer, noms, consigne, langue,
-dossiers ; decisions.md section 13), à essayer sur le PC. Reste :
+dossiers ; decisions.md section 13), essayée sur le PC le 21 décembre. Reste :
 l'assistant de premier lancement. Idées : `docs/todo.md`.
 
 M0 fait sur le PC DE BUREAU (19 décembre, réunion de 25 min en français) :

@@ -387,6 +387,11 @@ runs in `meetingai-llm`, which must sit next to `meetingai.exe`.
   (resume, damaged file, cancel, busy, dialog); 24 injected bugs, all
   caught. Page checked in Chromium with the demo (`cargo run -p engine
   --example page`, fake models served by the demo itself).
+- **Tried in the real app on the PC** (21 December): the Whisper model
+  deleted and downloaded again from Réglages (874 MB in 15 s); the prompt
+  set to the « Actions uniquement » preset, saved in `config.json` with
+  all the Python app's keys kept; a short recording then gave a task table
+  as asked (no task in that speech, so « non précisé »).
 
 ## Still open (from the roadmap)
 
