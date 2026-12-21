@@ -1,4 +1,4 @@
-<#
+﻿<#
   Builds a version of Meeting AI (Rust): the app for every NVIDIA generation
   (RTX 20 / GTX 16 and newer), its signed update and the installer.
 
@@ -59,11 +59,15 @@ if (-not $UpdateOnly -and -not $cudaBin) { Fail "Bibliothèques CUDA 13 introuva
 $env:CARGO_TARGET_DIR = Join-Path $Root "target\dist"
 $ErrorActionPreference = "Continue"
 
-if (-not $Version) { $Version = (cargo run -q -p release -- next --out $Out) }
-if ($LASTEXITCODE -ne 0 -or $Version -notmatch '^\d+\.\d+\.\d+$') { Fail "Numéro de version invalide : $Version" }
-Write-Host "`n>> Meeting AI $Version" -ForegroundColor Cyan
+if ($Version -and $Version -notmatch '^\d+\.\d+\.\d+$') { Fail "Numéro de version invalide : $Version" }
 
 . (Join-Path $PSScriptRoot "build-env.ps1")
+# after the build environment: the release tool needs the C++ tools too
+if (-not $Version) {
+    $Version = (cargo run -q -p release -- next --out $Out)
+    if ($LASTEXITCODE -ne 0 -or $Version -notmatch '^\d+\.\d+\.\d+$') { Fail "Impossible de trouver le numéro suivant ($Version)." }
+}
+Write-Host "`n>> Meeting AI $Version" -ForegroundColor Cyan
 $env:MEETINGAI_VERSION = $Version
 Write-Host "`n>> Building the app (every GPU generation: long)" -ForegroundColor Cyan
 cargo build --release -p meetingai --features cuda
