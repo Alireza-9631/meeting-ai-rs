@@ -96,7 +96,7 @@
       pauseAudio();
     }
     S.page = page;
-    for (const p of ["home", "record", "meeting", "settings"]) show(p, p === page);
+    for (const p of ["home", "record", "meeting", "settings", "welcome"]) show(p, p === page);
     for (const b of document.querySelectorAll(".nav")) {
       if (b.dataset.go === page) b.setAttribute("aria-current", "page");
       else b.removeAttribute("aria-current");
@@ -104,6 +104,7 @@
     document.querySelector("main").scrollTop = 0;
     if (page === "home") loadMeetings();
     if (page === "settings") openSettings();
+    if (page === "welcome") wizStep(W.step);
   }
 
   // ------------------------------------------------------------- accueil
@@ -207,7 +208,12 @@
     setText("mTitle", nameOf(m));
     setText("mSub", details(m));
     // un éditeur ouvert garde ce qui est en cours de saisie
-    if (!E.summary) fill("mSummary", m.summary, "Pas encore de compte-rendu.");
+    if (!E.summary) {
+      // le compte-rendu en titres, listes et tableaux (textContent seulement)
+      if (m.summary) $("mSummary").replaceChildren(Markdown.render(m.summary));
+      else $("mSummary").textContent = "Pas encore de compte-rendu.";
+      $("mSummary").classList.toggle("none", !m.summary);
+    }
     if (!E.text) drawTranscript();
     drawSpeakers();
     drawMoments();
@@ -502,6 +508,7 @@
     for (const id of ["pause", "mark", "stop", "cancel"]) $(id).disabled = phase !== "recording";
     $("pauseWork").disabled = phase !== "busy";
     drawSetBusy();
+    drawWiz();
     if (phase === "recording" && before !== "recording") {
       S.marks = 0; drawMarks();
       for (const k of ["mic", "spk"]) show("l-" + k, false);
@@ -549,17 +556,17 @@
   }
   const history = { mic: [], spk: [] };
   function drawLevels(levels) {
-    for (const k of ["mic", "spk"]) {
-      const v = Math.min(1, Math.sqrt(levels[k] || 0) * 1.3);
-      const h = history[k];
-      h.push(v);
-      if (h.length > BARS) h.shift();
-      const bars = $("m-" + k).children;
-      for (let i = 0; i < bars.length; i++) {
-        const x = h[h.length - bars.length + i] || 0;
-        bars[i].style.height = Math.round(4 + x * 28) + "px";
-        bars[i].className = x > 0.04 ? "on" : "";
-      }
+    for (const k of ["mic", "spk"]) drawMeter("m-" + k, history[k], levels[k] || 0);
+  }
+  function drawMeter(id, h, level) {
+    const v = Math.min(1, Math.sqrt(level) * 1.3);
+    h.push(v);
+    if (h.length > BARS) h.shift();
+    const bars = $(id).children;
+    for (let i = 0; i < bars.length; i++) {
+      const x = h[h.length - bars.length + i] || 0;
+      bars[i].style.height = Math.round(4 + x * 28) + "px";
+      bars[i].className = x > 0.04 ? "on" : "";
     }
   }
   function options(id, values, current, label) {
@@ -705,6 +712,11 @@
     show("mb-" + key, m.downloading || (!m.present && m.have > 0));
     $("mf-" + key).style.width = pct(m.have, m.total) + "%";
     $("md-" + key).textContent = m.have > 0 && !m.present ? "Reprendre" : "Télécharger";
+    // la même chose dans l'assistant
+    setText("wms-" + key, text);
+    $("wms-" + key).className = st.className;
+    show("wmb-" + key, m.downloading || (!m.present && m.have > 0));
+    $("wmf-" + key).style.width = pct(m.have, m.total) + "%";
     drawModelButtons();
   }
   function drawModelButtons() {
@@ -716,6 +728,7 @@
       $("md-" + m.key).disabled = any || S.phase !== "idle";
       $("mr-" + m.key).disabled = any || S.phase !== "idle";
     }
+    drawWizModels();
   }
   async function refreshModels() {
     const list = await call("models");
@@ -748,6 +761,8 @@
     drawModel(d.key);
   }
   async function modelDone(d) {
+    const chained = W.chain && d.ok;
+    W.chain = chained;
     const name = d.key === "asr" ? "de transcription" : "de compte-rendu";
     if (d.ok) toast("Modèle " + name + " installé");
     else if (d.cancelled) toast("Téléchargement annulé : il reprendra où il s'est arrêté.");
@@ -757,6 +772,107 @@
       SET.models[d.key].error = d.error;
       drawModel(d.key);
     }
+    if (chained) downloadNext();
+  }
+
+  // --------------------------------------------------- premier lancement
+  // L'assistant s'ouvre au démarrage tant qu'un modèle manque.
+  const W = { step: 1, chain: false, trying: false, hist: { mic: [], spk: [] } };
+  const STEPS = 4;
+  function wizStep(n) {
+    W.step = n;
+    for (const d of document.querySelectorAll(".wstep")) d.hidden = +d.dataset.step !== n;
+    setText("wCount", "Étape " + n + " sur " + STEPS);
+    setText("wHead", ["Bienvenue dans Meeting AI", "Vos périphériques", "Les modèles d'IA", "Un essai de 8 secondes"][n - 1]);
+    if (n === 3) refreshModels();
+    if (n === 4 && !W.trying) resetTrial();
+    drawWiz();
+  }
+  function drawWiz() {
+    const idle = S.phase === "idle";
+    for (const id of ["wMic", "wSpeaker", "wRefresh", "wGo2"]) $(id).disabled = !idle;
+    show("wTry", !W.trying);
+    show("wTryStop", W.trying);
+    $("wTry").disabled = !idle || Object.values(SET.models).some(m => m.downloading);
+    $("wBack4").disabled = W.trying;
+    drawWizModels();
+  }
+  function drawWizModels() {
+    const list = Object.values(SET.models);
+    if (!list.length) return;
+    const busy = list.some(m => m.downloading);
+    const missing = list.filter(m => !m.present);
+    const asr = SET.models.asr;
+    show("wDl", missing.length > 0 && !busy);
+    show("wDlStop", busy);
+    setText("wDl", missing.some(m => m.have > 0) ? "Reprendre le téléchargement" : missing.length > 1 ? "Tout télécharger" : "Télécharger");
+    $("wDl").disabled = S.phase !== "idle";
+    // l'essai a besoin de la transcription ; le compte-rendu peut attendre
+    show("wGo3", !!asr && asr.present && !busy);
+    $("wGo3").classList.toggle("primary", !missing.length);
+    $("wDl").classList.toggle("primary", true);
+    const total = list.filter(m => !m.present).reduce((a, m) => a + m.total - m.have, 0);
+    setText("wTotal", total ? mb(total) + " à télécharger" : "déjà installés");
+  }
+  function downloadNext() {
+    const next = ["asr", "llm"].find(k => SET.models[k] && !SET.models[k].present);
+    if (!next) { W.chain = false; return; }
+    W.chain = true;
+    download(next);
+  }
+  function resetTrial() {
+    show("wResult", false);
+    setText("wTry", "Essayer");
+    show("wDone", false);
+    W.hist = { mic: [], spk: [] };
+    drawMeter("wm-mic", W.hist.mic, 0);
+    drawMeter("wm-spk", W.hist.spk, 0);
+  }
+  async function startTrial() {
+    resetTrial();
+    W.trying = true;
+    drawWiz();
+    if (!await call("trial")) { W.trying = false; drawWiz(); }
+  }
+  function trialLevel(d) {
+    drawMeter("wm-mic", W.hist.mic, d.me || 0);
+    drawMeter("wm-spk", W.hist.spk, d.others || 0);
+  }
+  // ce que l'essai a entendu, piste par piste
+  const HEARD = 0.02;
+  function trialDone(d) {
+    W.trying = false;
+    if (d.cancelled) { resetTrial(); drawWiz(); return; }
+    if (!d.ok) { toast(d.error || "L'essai a échoué.", "err"); resetTrial(); drawWiz(); return; }
+    const verdict = (k, level, words, quiet, good) => {
+      const ok = level >= HEARD;
+      setText("wv-" + k, ok ? good : quiet);
+      $("wv-" + k).className = "wverdict " + (ok ? "ok" : "warn");
+      setText("wh-" + k, words ? "« " + words + " »" : "Aucune parole reconnue.");
+      show("wh-" + k, ok);
+    };
+    if (d.levels.me === null) {
+      setText("wv-mic", "Pas de micro : seul le son du PC sera enregistré.");
+      $("wv-mic").className = "wverdict warn";
+      show("wh-mic", false);
+    } else {
+      verdict("mic", d.levels.me, d.text.me,
+        "Votre micro n'a presque rien entendu : vérifiez qu'il est branché, choisi et pas coupé.",
+        "Votre micro fonctionne. Il a entendu :");
+    }
+    verdict("spk", d.levels.others, d.text.others,
+      "Aucun son du PC entendu : vérifiez la sortie choisie et que le son n'est pas coupé.",
+      "Le son du PC est bien enregistré. Il a entendu :");
+    show("wResult", true);
+    setText("wTry", "Recommencer");
+    show("wDone", true);
+    drawWiz();
+  }
+  async function openWizardIfNeeded() {
+    const list = await call("models");
+    if (!list) return;
+    drawModels(list);
+    if (list.some(m => !m.present) && S.phase === "idle") { W.step = 1; go("welcome"); }
   }
 
   // ---------------------------------------------------------- événements
@@ -768,7 +884,7 @@
     // les succès sont déjà dits par l'état ; seuls les problèmes interrompent
     toast: d => { if (d.kind === "err" || d.kind === "warn") toast(d.msg, d.kind); },
     gate: d => showGate(d.question),
-    conflict: d => show("conflict", d.same),
+    conflict: d => { show("conflict", d.same); show("wConflict", d.same); },
     devices: d => {
       options("speaker", d.speakers, d.speaker, devices(d.speakers));
       options("mic", d.mics, d.mic, devices(d.mics));
@@ -776,6 +892,11 @@
       const none = !d.mics.length;
       for (const id of ["mic", "micLabel", "t-mic"]) show(id, !none);
       show("noMic", none);
+      // l'assistant montre les mêmes choix
+      options("wSpeaker", d.speakers, d.speaker, devices(d.speakers));
+      options("wMic", d.mics, d.mic, devices(d.mics));
+      for (const id of ["wMic", "wMicLabel", "wt-mic"]) show(id, !none);
+      show("wNoMic", none);
     },
     track_lost: d => show("l-" + d.track, true),
     track_back: d => show("l-" + d.track, false),
@@ -783,7 +904,9 @@
     model_progress: modelProgress,
     model_done: modelDone,
     update: d => drawUpdate(d.version),
-    device_refused: () => go("record"),
+    device_refused: () => { if (S.page === "welcome") show("wConflict", true); else go("record"); },
+    trial_level: trialLevel,
+    trial_done: trialDone,
     confirm_close: d => ask(
       d.phase === "recording" ? "Un enregistrement est en cours" : "Un traitement est en cours",
       "Si vous fermez, le travail s'arrête. Vous pourrez le reprendre à la prochaine ouverture.",
@@ -800,6 +923,7 @@
     options("language", s.languages, s.language, tongue);
     $("mode").value = s.mode;
     show("conflict", s.conflict);
+    show("wConflict", s.conflict);
     for (const k of Object.keys(s.stages)) drawStage(k, s.stages[k]);
     drawStatus(s.status);
     drawPhase(s.phase);
@@ -830,8 +954,8 @@
   }
 
   function wire() {
-    for (const k of ["mic", "spk"])
-      for (let i = 0; i < BARS; i++) $("m-" + k).append(el("i"));
+    for (const id of ["m-mic", "m-spk", "wm-mic", "wm-spk"])
+      for (let i = 0; i < BARS; i++) $(id).append(el("i"));
     for (const b of document.querySelectorAll("[data-go]"))
       b.addEventListener("click", () => go(b.dataset.go));
     const on = (id, f) => $(id).addEventListener("click", f);
@@ -900,6 +1024,25 @@
       $(id).addEventListener("change", async () => {
         if (!await call("set_option", id, $(id).value)) reload();
       });
+    for (const [id, key] of [["wMic", "mic"], ["wSpeaker", "speaker"]])
+      $(id).addEventListener("change", async () => {
+        if (!await call("set_option", key, $(id).value)) reload();
+      });
+    // l'assistant
+    on("wLater", () => go("home"));
+    on("wGo1", () => wizStep(2));
+    on("wBack2", () => wizStep(1));
+    on("wRefresh", () => call("refresh_devices"));
+    on("wGo2", () => wizStep(3));
+    on("wBack3", () => wizStep(2));
+    on("wDl", downloadNext);
+    on("wDlStop", () => { W.chain = false; call("cancel_download"); });
+    on("wGo3", () => wizStep(4));
+    on("wBack4", () => wizStep(3));
+    on("wTry", startTrial);
+    on("wTryStop", () => call("cancel"));
+    on("wDone", () => { toast("Tout est prêt"); go("home"); });
+    on("sWizard", () => { W.step = 2; go("welcome"); });
     $("q").addEventListener("input", drawMeetings);
     // un fichier déposé ne doit pas remplacer la page
     for (const n of ["dragover", "drop"])
@@ -912,6 +1055,7 @@
     go("home");
     while (!await reload()) await new Promise(r => setTimeout(r, 500));
     loop();
+    openWizardIfNeeded();
   }
   if (window.pywebview && window.pywebview.api && window.pywebview.api.poll) boot();
   else window.addEventListener("pywebviewready", boot, { once: true });

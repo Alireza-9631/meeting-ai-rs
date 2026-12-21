@@ -447,7 +447,9 @@ impl Engine {
         ok
     }
 
-    fn start_inner(&self) -> bool {
+    /// The chosen devices, checked (else a toast and None): the PC sound,
+    /// the mic if the PC has one, and the settings.
+    fn chosen_devices(&self) -> Option<(String, Option<String>, Settings)> {
         self.refresh_devices();
         let (spk, mic, settings) = {
             let st = self.st();
@@ -461,7 +463,7 @@ impl Engine {
             if !valid {
                 drop(st);
                 self.toast("Périphériques invalides", "err");
-                return false;
+                return None;
             }
             (s, m, st.settings.clone())
         };
@@ -472,8 +474,13 @@ impl Engine {
             log::warn!("refused: the same headset for the PC sound and the mic");
             self.emit("device_refused", json!({}));
             self.toast("Choisissez le micro interne", "warn");
-            return false;
+            return None;
         }
+        Some((spk, mic, settings))
+    }
+
+    fn start_inner(&self) -> bool {
+        let Some((spk, mic, settings)) = self.chosen_devices() else { return false };
         self.save_config();
         self.0.ctl.cancel.store(false, Ordering::SeqCst);
         self.0.ctl.pause.store(false, Ordering::SeqCst);
@@ -545,6 +552,101 @@ impl Engine {
                 }
             }
         }
+    }
+
+    // ------------------------------------------------------------ trial
+
+    /// A short test of the devices (the first-launch assistant): records
+    /// `length` into a folder made in `tmp` (the system's temporary folder), transcribes each track, then
+    /// deletes it all; nothing goes into the library. Events: `trial_level`
+    /// (the peaks, about 10 a second), then `trial_done`. False if it could
+    /// not start (busy, devices).
+    pub fn trial(&self, length: Duration, tmp: &Path) -> bool {
+        if !self.claim(Phase::Busy) {
+            return false;
+        }
+        let Some((spk, mic, settings)) = self.chosen_devices() else {
+            self.idle();
+            return false;
+        };
+        self.0.ctl.cancel.store(false, Ordering::SeqCst);
+        self.0.ctl.pause.store(false, Ordering::SeqCst);
+        self.status("Essai des périphériques…", "accent", true);
+        let (me, tmp) = (self.clone(), tmp.to_path_buf());
+        std::thread::spawn(move || {
+            let dir = tmp.join(format!("meetingai-essai-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            let done = match me.trial_run(&dir, &spk, mic.as_deref(), &settings, length) {
+                Ok(v) => v,
+                Err(e) if me.is_cancel(&e) => json!({"ok": false, "cancelled": true}),
+                Err(e) => {
+                    log::error!("device trial: {e:#}");
+                    json!({"ok": false, "error": format!("{e:#}")})
+                }
+            };
+            if let Err(e) = std::fs::remove_dir_all(&dir) {
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    log::warn!("trial folder not removed: {e}");
+                }
+            }
+            log::info!("device trial: {done}");
+            me.emit("trial_done", done);
+            me.status("Prêt", "ok", false);
+            me.idle();
+        });
+        true
+    }
+
+    fn trial_run(
+        &self,
+        dir: &Path,
+        spk: &str,
+        mic: Option<&str>,
+        settings: &Settings,
+        length: Duration,
+    ) -> Result<Value> {
+        let (out, inp) = self.0.back.open(spk, mic);
+        let has_mic = inp.is_some();
+        let cfg = recorder::Config::from_settings(settings);
+        let (rec, _events) =
+            Recorder::start(dir, cfg, out, inp, self.0.back.clock()).map_err(|e| anyhow::anyhow!("{e}"))?;
+        let mut peak = [0f32; 2];
+        let t = Instant::now();
+        while t.elapsed() < length && !self.0.ctl.cancelled() {
+            std::thread::sleep(Duration::from_millis(100));
+            let [s, m] = rec.levels();
+            peak = [peak[0].max(s), peak[1].max(m)];
+            self.emit("trial_level", json!({"others": s, "me": has_mic.then_some(m)}));
+        }
+        let outcome = rec.stop(None, false)?;
+        self.checkpoint()?;
+        if !outcome.ok {
+            bail!("Aucun son enregistré.");
+        }
+        let mut s = Session::load(&outcome.folder).ok_or_else(|| anyhow::anyhow!("essai illisible"))?;
+        self.status("Essai : transcription…", "accent", true);
+        let (mut asr, mut vad) = self.0.back.load_asr(settings, &mut |m| self.toast(&m, "warn"))?;
+        let opts = transcribe::Options::from_config(settings);
+        let saved = transcribe::transcribe_session(
+            &mut s,
+            asr.as_mut(),
+            vad.as_mut().map(|v| &mut **v as &mut dyn Vad),
+            &opts,
+            None,
+            &self.0.ctl,
+            &mut |_| {},
+        )?;
+        let words = |name: &str| {
+            let t: Vec<&str> = saved.segments.iter().filter(|g| g.speaker == name).map(|g| g.text.trim()).collect();
+            t.join(" ")
+        };
+        let others = words(text(settings, "name_others"));
+        let me = words(text(settings, "name_me"));
+        Ok(json!({
+            "ok": true,
+            "levels": {"others": peak[0], "me": has_mic.then_some(peak[1])},
+            "text": {"others": others, "me": has_mic.then_some(me)},
+        }))
     }
 
     pub fn stop(&self) {

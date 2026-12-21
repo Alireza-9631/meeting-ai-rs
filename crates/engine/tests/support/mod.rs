@@ -109,8 +109,11 @@ impl Llm for DemoLlm {
         on_text: &mut dyn FnMut(&str),
     ) -> Result<Generation> {
         let mut text = String::new();
-        let words =
-            "## Décisions\n- Le budget de 20 000 € est validé.\n\n## Actions\n- Marc envoie le compte-rendu vendredi.";
+        let words = "## Décisions\n- Le budget de **20 000 €** est validé.\n- Le lancement est fixé au *3 mars*.\n\n\
+                     ## Actions\n| Tâche | Responsable | Échéance |\n| --- | --- | --- |\n\
+                     | Envoyer le compte-rendu | Marc | vendredi |\n| Réserver la salle | Julie | non précisé |\n\n\
+                     ## Points ouverts\n1. Choisir le prestataire\n   - deux devis reçus\n2. Revoir le planning\n\n\
+                     > Prochaine réunion : jeudi 10 h.";
         for w in words.split_inclusive(' ') {
             if cancel.load(Ordering::SeqCst) {
                 return Ok(Generation { text, stop: Stop::Cancelled });

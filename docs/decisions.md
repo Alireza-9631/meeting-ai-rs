@@ -393,9 +393,37 @@ runs in `meetingai-llm`, which must sit next to `meetingai.exe`.
   all the Python app's keys kept; a short recording then gave a task table
   as asked (no task in that speech, so « non précisé »).
 
+## 14. M5 the first-launch assistant and readable minutes
+
+- **The assistant opens at start while a model is missing** (no new key in
+  `config.json`, which the Python app shares): welcome, devices (the same
+  choices as the Enregistrer page, with the no-mic and same-headset
+  notices), the two models (« Tout télécharger » fetches Whisper then Qwen;
+  cancel and resume as in Réglages), then an 8-second test. « Plus tard »
+  closes it until the next start. Réglages can open it again at the devices
+  step (« Refaire l'essai des périphériques »).
+- **The test records nothing in the library** (`Engine::trial`): the two
+  tracks go to a folder in the system's temporary folder, are transcribed
+  with Whisper, and the folder is deleted. The page shows the levels live,
+  then per track whether something was heard (peak ≥ 0.02) and the words
+  Whisper found, so a muted mic or a wrong output is seen before a real
+  meeting. It takes the busy phase (no recording meanwhile, cancel stops
+  it) and is refused while a model downloads (it needs Whisper).
+- **Readable minutes** (`ui/markdown.js`): the Markdown the model writes
+  (headings, lists with nesting and check boxes, tables, bold, italics,
+  code, quotes) becomes page elements built with `createElement` and
+  `textContent` only, so the model's text never becomes HTML (checked with
+  `<img onerror>` and `<script>` typed into the minutes). « Modifier » still
+  edits the raw text; the files on disk do not change.
+- Tests: 4 engine tests for the trial (+1 in the settings tests), 15
+  injected bugs, 14 caught (the survivor, no audio at all, ends in the
+  transcription's own « Aucun enregistrement » error); 7 node tests for the
+  Markdown parser (run by the CI), 23 injected bugs, all caught. Page
+  checked in Chromium with the demo (fresh start, no mic, cancel, minutes).
+
 ## Still open (from the roadmap)
 
 - Minimum PC (GPU VRAM, RAM) — from the Windows numbers above (8 GB reference).
 - Models in the installer or downloaded at first run (Réglages can already
-  download them; the first-run wizard is M5d).
+  download them, and so does the first-launch assistant).
 - Commercial timeline.

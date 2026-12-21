@@ -23,3 +23,5 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Test
         run: cargo test --workspace --exclude meetingai
+      - name: Page tests
+        run: node --test ui/tests/markdown.test.js

@@ -20,7 +20,7 @@ use crate::models::{part, Models};
 use crate::{Engine, Phase, LANGUAGES, MODES};
 
 /// The only names the page may call.
-pub const COMMANDS: [&str; 30] = [
+pub const COMMANDS: [&str; 31] = [
     "state",
     "poll",
     "start",
@@ -51,6 +51,7 @@ pub const COMMANDS: [&str; 30] = [
     "download_model",
     "cancel_download",
     "delete_model",
+    "trial",
 ];
 
 /// The longest name for « Moi » / « Autres », and the longest prompt.
@@ -58,6 +59,8 @@ pub const NAME_MAX: usize = 40;
 pub const PROMPT_MAX: usize = 8000;
 /// Auto-stop: at most 12 hours.
 pub const AUTOSTOP_MAX: i64 = 720;
+/// The device test of the first-launch assistant.
+pub const TRIAL: std::time::Duration = std::time::Duration::from_secs(8);
 
 /// The window's side.
 pub trait Host: Send + Sync {
@@ -82,6 +85,7 @@ pub struct Api {
     confirmed: AtomicBool,
     models: Arc<Models>,
     download: Download,
+    trial: (std::time::Duration, PathBuf),
 }
 
 fn arg(args: &[Value], i: usize) -> Option<&str> {
@@ -111,12 +115,19 @@ impl Api {
             confirmed: AtomicBool::new(false),
             models: Arc::new(Models::app()),
             download: Arc::default(),
+            trial: (TRIAL, std::env::temp_dir()),
         }
     }
 
     /// The model folders (and download mode) to use instead of the app's.
     pub fn with_models(mut self, models: Models) -> Self {
         self.models = Arc::new(models);
+        self
+    }
+
+    /// Another length and temporary folder for the device test (tests).
+    pub fn with_trial(mut self, length: std::time::Duration, tmp: &Path) -> Self {
+        self.trial = (length, tmp.to_path_buf());
         self
     }
 
@@ -205,6 +216,7 @@ impl Api {
             "download_model" => self.download_model(arg(args, 0)),
             "cancel_download" => json!(self.cancel_download()),
             "delete_model" => self.delete_model(arg(args, 0)),
+            "trial" => json!(self.trial()),
             _ => unreachable!("every command is handled"),
         })
     }
@@ -441,6 +453,12 @@ impl Api {
             }
             None => false,
         }
+    }
+
+    /// The device test (not while a model downloads: it needs Whisper).
+    fn trial(&self) -> bool {
+        let d = self.download.lock().unwrap_or_else(|e| e.into_inner());
+        d.is_none() && self.engine.trial(self.trial.0, &self.trial.1)
     }
 
     /// Deletes a model set (and any piece of a download): true, or an error

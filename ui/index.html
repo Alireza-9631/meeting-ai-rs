@@ -124,7 +124,7 @@
     <div class="cols">
       <article>
         <div class="bar"><h2>Compte-rendu</h2><button class="link" id="sEdit">Modifier</button></div>
-        <div class="text" id="mSummary"></div>
+        <div class="text md" id="mSummary"></div>
         <textarea id="sArea" aria-label="Compte-rendu" spellcheck="true" hidden></textarea>
         <div class="actions" id="sActs" hidden><button class="btn primary" id="sSave">Enregistrer</button><button class="btn" id="sCancel">Annuler</button></div>
       </article>
@@ -136,6 +136,52 @@
         <div class="text none" id="mText" hidden></div>
         <div class="actions" id="tActs" hidden><button class="btn primary" id="tSave">Enregistrer</button><button class="btn" id="tCancel">Annuler</button></div>
       </article>
+    </div>
+  </section>
+  <section id="welcome" class="page" aria-labelledby="wHead" hidden>
+    <header class="head"><div class="grow"><p class="sub" id="wCount"></p><h1 id="wHead">Bienvenue dans Meeting AI</h1></div><button class="btn" id="wLater">Plus tard</button></header>
+
+    <div class="wstep" data-step="1">
+      <p>Meeting AI enregistre vos réunions, les transcrit et rédige le compte-rendu. Tout se fait sur ce PC : rien n'est envoyé sur Internet, sauf le téléchargement des modèles d'IA, une seule fois.</p>
+      <ol class="wlist">
+        <li>Choisir votre micro et le son du PC.</li>
+        <li>Télécharger les deux modèles d'IA (<span id="wTotal">environ 6,5 Go</span>).</li>
+        <li>Faire un essai de 8 secondes.</li>
+      </ol>
+      <div class="actions"><button class="btn primary" id="wGo1">Commencer</button></div>
+    </div>
+
+    <div class="wstep" data-step="2" hidden>
+      <div class="form">
+        <label for="wMic" id="wMicLabel">Votre micro (« Moi »)</label><select id="wMic"></select>
+        <label for="wSpeaker">Le son des autres (« Autres »)</label><select id="wSpeaker"></select>
+      </div>
+      <p class="notice" id="wNoMic" hidden><svg><use href="#i-alert"/></svg><span>Aucun micro trouvé : seul le son du PC sera enregistré. Branchez un micro puis « Actualiser » pour vous enregistrer aussi.</span></p>
+      <p class="notice" id="wConflict" hidden><svg><use href="#i-alert"/></svg><span>La sortie et le micro sont le même casque : Windows coupera le son du casque pendant l'enregistrement. Choisissez plutôt le micro interne du PC.</span></p>
+      <p class="sub small">Le son des autres est ce que vous entendez : choisissez la sortie où passent vos réunions (haut-parleurs ou casque).</p>
+      <div class="actions"><button class="btn" id="wBack2">Retour</button><button class="btn" id="wRefresh">Actualiser</button><button class="btn primary" id="wGo2">Suivant</button></div>
+    </div>
+
+    <div class="wstep" data-step="3" hidden>
+      <div class="wmodels">
+        <div class="wmodel"><div class="grow"><strong>Transcription</strong><p class="mstate" id="wms-asr" role="status"></p></div><div class="bar-track" id="wmb-asr" hidden><div class="bar-fill" id="wmf-asr"></div></div></div>
+        <div class="wmodel"><div class="grow"><strong>Compte-rendu</strong><p class="mstate" id="wms-llm" role="status"></p></div><div class="bar-track" id="wmb-llm" hidden><div class="bar-fill" id="wmf-llm"></div></div></div>
+      </div>
+      <p class="sub small">Les modèles viennent de Hugging Face. Vous pouvez fermer l'appli : le téléchargement reprendra où il s'est arrêté.</p>
+      <div class="actions"><button class="btn" id="wBack3">Retour</button><button class="btn primary" id="wDl">Tout télécharger</button><button class="btn" id="wDlStop" hidden>Annuler</button><button class="btn primary" id="wGo3" hidden>Suivant</button></div>
+    </div>
+
+    <div class="wstep" data-step="4" hidden>
+      <p>Cliquez sur « Essayer », puis parlez normalement et faites jouer un son sur le PC (une vidéo, par exemple). Rien n'est gardé.</p>
+      <div class="meters">
+        <div class="track" id="wt-mic"><span class="name">Moi</span><div class="meter" id="wm-mic"></div></div>
+        <div class="track"><span class="name">Autres</span><div class="meter" id="wm-spk"></div></div>
+      </div>
+      <div id="wResult" hidden>
+        <p class="wverdict" id="wv-mic"></p><blockquote class="wheard" id="wh-mic"></blockquote>
+        <p class="wverdict" id="wv-spk"></p><blockquote class="wheard" id="wh-spk"></blockquote>
+      </div>
+      <div class="actions"><button class="btn" id="wBack4">Retour</button><button class="btn primary" id="wTry">Essayer</button><button class="btn" id="wTryStop" hidden>Arrêter</button><button class="btn primary" id="wDone" hidden>Terminer</button></div>
     </div>
   </section>
   <section id="settings" class="page" aria-labelledby="setHead" hidden>
@@ -196,6 +242,9 @@
       <span>Comptes-rendus</span><div class="inline"><code id="sOutDir"></code><button class="btn" id="sOutPick"><svg><use href="#i-folder"/></svg>Changer…</button></div>
     </div>
     <p class="sub small">Les réunions déjà enregistrées restent dans l'ancien dossier.</p>
+
+    <h2 class="sect">Premier lancement</h2>
+    <div class="actions"><button class="btn" id="sWizard">Refaire l'essai des périphériques</button></div>
   </section>
 </main>
 
@@ -203,6 +252,7 @@
 <dialog id="ask"><h2 id="askTitle"></h2><p id="askText"></p><div class="actions end"><button class="btn" id="askNo"></button><button class="btn primary" id="askYes"></button></div></dialog>
 <dialog id="nameDlg" aria-labelledby="nameTitle"><h2 id="nameTitle"></h2><label class="sub" for="nameInput" id="nameLabel"></label><input type="text" id="nameInput" autocomplete="off" spellcheck="false"><p class="sub" id="nameHint"></p><div class="actions end"><button class="btn" id="nameNo">Annuler</button><button class="btn primary" id="nameYes">Renommer</button></div></dialog>
 <script src="bridge.js"></script>
+<script src="markdown.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

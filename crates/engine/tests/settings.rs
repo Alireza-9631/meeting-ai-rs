@@ -407,6 +407,8 @@ fn a_cancelled_download_resumes_where_it_stopped() {
     // one at a time
     assert_eq!(r.call("download_model", json!(["asr"])), json!("busy"));
     assert_eq!(r.call("delete_model", json!(["llm"])), json!("busy"));
+    assert_eq!(r.call("trial", json!([])), json!(false), "no device test meanwhile");
+    assert_eq!(r.api.engine().phase(), Phase::Idle);
     assert_eq!(r.call("cancel_download", json!([])), json!(true));
     r.srv.hold.store(false, Ordering::SeqCst);
     let ev = r.wait_event("model_done");
