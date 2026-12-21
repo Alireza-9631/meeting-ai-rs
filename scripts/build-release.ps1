@@ -69,6 +69,9 @@ if (-not $Version) {
 }
 Write-Host "`n>> Meeting AI $Version" -ForegroundColor Cyan
 $env:MEETINGAI_VERSION = $Version
+$Bin = Join-Path $env:CARGO_TARGET_DIR "release"
+# linked again each time, so the version number inside is always this one
+Remove-Item (Join-Path $Bin "meetingai.exe") -Force -ErrorAction SilentlyContinue
 Write-Host "`n>> Building the app (every GPU generation: long)" -ForegroundColor Cyan
 cargo build --release -p meetingai --features cuda
 if ($LASTEXITCODE -ne 0) { Fail "Build failed (app)." }
@@ -76,7 +79,11 @@ cargo build --release -p llama --features cuda --bin meetingai-llm
 if ($LASTEXITCODE -ne 0) { Fail "Build failed (meetingai-llm)." }
 cargo build --release -p meetingai-launcher
 if ($LASTEXITCODE -ne 0) { Fail "Build failed (launcher)." }
-$Bin = Join-Path $env:CARGO_TARGET_DIR "release"
+# the app is over 50 MB (Whisper, CUDA); the launcher well under 1 MB
+foreach ($exe in "meetingai.exe", "meetingai-llm.exe") {
+    $f = Get-Item (Join-Path $Bin $exe) -ErrorAction SilentlyContinue
+    if (-not $f -or $f.Length -lt 10MB) { Fail "$exe absent ou trop petit : ce n'est pas le bon programme." }
+}
 
 Write-Host "`n>> Licences" -ForegroundColor Cyan
 $Notices = Join-Path $env:CARGO_TARGET_DIR "THIRD-PARTY-NOTICES.txt"
@@ -91,7 +98,7 @@ if ($LASTEXITCODE -ne 0) { Fail "Nothing was published." }
 
 if (-not $UpdateOnly) {
     Write-Host "`n>> Installer" -ForegroundColor Cyan
-    & $Iscc /Q "/DAppVersion=$Version" "/DStage=$Stage" "/DLauncher=$(Join-Path $Bin 'MeetingAI.exe')" `
+    & $Iscc /Q "/DAppVersion=$Version" "/DStage=$Stage" "/DLauncher=$(Join-Path $Bin 'meetingai-launcher.exe')" `
         "/DCuda=$($cudaBin.DirectoryName)" "/DSource=$Source" "/DOutDir=$Out" `
         "/DIcon=$(Join-Path $Root 'crates\app\icons\icon.ico')" (Join-Path $Root "installer\MeetingAI.iss")
     if ($LASTEXITCODE -ne 0) { Fail "Installer failed (the update is published)." }

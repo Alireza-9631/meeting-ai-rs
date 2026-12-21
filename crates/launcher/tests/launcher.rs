@@ -20,7 +20,7 @@ fn install() -> (tempfile::TempDir, std::path::PathBuf) {
     let t = tempfile::tempdir().unwrap();
     let root = t.path().join("Meeting AI");
     fs::create_dir_all(&root).unwrap();
-    fs::copy(env!("CARGO_BIN_EXE_MeetingAI"), root.join(update::LAUNCHER_EXE)).unwrap();
+    fs::copy(env!("CARGO_BIN_EXE_meetingai-launcher"), root.join(update::LAUNCHER_EXE)).unwrap();
     // a working version: confirms (as the app does once its page is up),
     // and notes where it runs and the PATH it got
     let works = r#"echo "$(pwd)|$PATH" > ../../ran.txt; basename "$(pwd)" > ../../started.txt"#;

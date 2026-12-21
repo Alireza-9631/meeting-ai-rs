@@ -509,6 +509,11 @@ runs in `meetingai-llm`, which must sit next to `meetingai.exe`.
   C++ projects inside (`whisper.cpp/LICENSE`, `llama.cpp/LICENSE`), NVIDIA's
   and the models' notices (`licences/notices`). `THIRD-PARTY-NOTICES.txt`
   is in each version and in the installation folder.
+- **Found in the first build** (0.1.0, 21 December): the launcher was built
+  as `MeetingAI.exe` next to the app's `meetingai.exe`; Windows names
+  ignore case, so it overwrote the app (291 KB « app »). It is now built as
+  `meetingai-launcher.exe` (the installer names it `MeetingAI.exe`), and
+  the build script refuses an app or helper under 10 MB.
 - **Code signing** needs a certificate (paid): not done; the installer
   script takes a `SignTool` when there is one.
 - Tests: 15 updater, 8 launcher choice, 3 with the real launcher program
