@@ -8,12 +8,15 @@ members = [
     "crates/recorder",
     "crates/summary",
     "crates/transcribe",
+    "crates/update",
+    "crates/launcher",
     "crates/whisper",
     "spikes/asr-bench",
     "spikes/llm-bench",
     "spikes/capture",
     "crates/app",
     "tools/score",
+    "tools/release",
 ]
 # Built by `cargo build` everywhere. The app (Tauri) needs a webview and
 # whisper.cpp; it is built on its own: `cargo build -p meetingai`.
@@ -25,11 +28,14 @@ default-members = [
     "crates/recorder",
     "crates/summary",
     "crates/transcribe",
+    "crates/update",
+    "crates/launcher",
     "crates/whisper",
     "spikes/asr-bench",
     "spikes/llm-bench",
     "spikes/capture",
     "tools/score",
+    "tools/release",
 ]
 
 [workspace.package]

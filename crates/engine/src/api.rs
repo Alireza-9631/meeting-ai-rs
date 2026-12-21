@@ -73,6 +73,15 @@ pub trait Host: Send + Sync {
     fn pick_folder(&self, start: &Path) -> Option<PathBuf>;
 }
 
+/// Updates of the installed app (`crates/update`, wired in the app).
+pub trait Updates: Send + Sync {
+    /// The version prepared for the next start, if any.
+    fn ready(&self) -> Option<String>;
+    /// Starts the launcher, which waits for this app to close and then
+    /// tries the new version. False if it could not be started.
+    fn restart(&self) -> bool;
+}
+
 /// The model download in progress: which set, and its cancel switch.
 type Download = Arc<Mutex<Option<(String, Arc<AtomicBool>)>>>;
 
@@ -86,6 +95,7 @@ pub struct Api {
     models: Arc<Models>,
     download: Download,
     trial: (std::time::Duration, PathBuf),
+    updates: Option<Box<dyn Updates>>,
 }
 
 fn arg(args: &[Value], i: usize) -> Option<&str> {
@@ -116,7 +126,14 @@ impl Api {
             models: Arc::new(Models::app()),
             download: Arc::default(),
             trial: (TRIAL, std::env::temp_dir()),
+            updates: None,
         }
+    }
+
+    /// The installed app's updates (none in development).
+    pub fn with_updates(mut self, updates: Box<dyn Updates>) -> Self {
+        self.updates = Some(updates);
+        self
     }
 
     /// The model folders (and download mode) to use instead of the app's.
@@ -146,7 +163,7 @@ impl Api {
             "state" => {
                 let mut v = en.state();
                 v["version"] = json!(self.version);
-                v["update"] = Value::Null;
+                v["update"] = json!(self.updates.as_ref().and_then(|u| u.ready()));
                 v
             }
             "poll" => en.poll(),
@@ -195,8 +212,7 @@ impl Api {
                 Value::Null
             }
             "check_llm" => json!(en.llm_ready()),
-            // no updates yet (M6)
-            "restart" => json!(false),
+            "restart" => json!(self.restart()),
             "audio" => self.audio(args),
             "save_transcript" => self.edit(args, |s, a| {
                 let texts = strings(a.first()).ok_or(EditError::Invalid)?;
@@ -234,6 +250,20 @@ impl Api {
         }
         self.engine.emit("confirm_close", json!({"phase": phase.as_str()}));
         false
+    }
+
+    /// Closes on the prepared version; never during a recording, a work or
+    /// a download.
+    fn restart(&self) -> bool {
+        let Some(u) = &self.updates else { return false };
+        let downloading = self.download.lock().unwrap_or_else(|e| e.into_inner()).is_some();
+        if u.ready().is_none() || self.engine.phase() != Phase::Idle || downloading || !u.restart() {
+            return false;
+        }
+        self.confirmed.store(true, Ordering::SeqCst);
+        self.engine.close();
+        self.host.close();
+        true
     }
 
     /// One dialog at a time; the engine refuses an import while it works.

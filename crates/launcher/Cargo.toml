@@ -1,0 +1,20 @@
+[package]
+name = "meetingai-launcher"
+description = "MeetingAI.exe: starts the right version of the installed app, tries a new one, goes back if it fails"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "MeetingAI"
+path = "src/main.rs"
+
+[dependencies]
+update = { path = "../update", default-features = false }
+
+[dev-dependencies]
+tempfile = "3"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }

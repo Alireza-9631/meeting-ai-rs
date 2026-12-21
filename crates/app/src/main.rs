@@ -3,6 +3,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use meetingai::backends;
+use meetingai::updates::AppUpdates;
+use meetingai::VERSION;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -46,27 +48,61 @@ impl Host for Window {
     }
 }
 
+/// The installed app's updates, if any.
+struct Installed(Option<AppUpdates>);
+
 /// The page's only entry point. `async`: off the window's thread, so a
 /// file dialog or a slow command never freezes the window.
 #[tauri::command(async)]
-fn call(api: State<'_, Arc<Api>>, name: String, args: Vec<Value>) -> Result<Value, String> {
+fn call(api: State<'_, Arc<Api>>, up: State<'_, Installed>, name: String, args: Vec<Value>) -> Result<Value, String> {
+    // the page answers: this version works (the launcher waits for it)
+    if let Some(u) = &up.0 {
+        u.confirm();
+    }
     api.call(&name, &args)
 }
 
+/// Held while the app runs: the launcher tries no new version meanwhile.
+#[cfg(windows)]
+fn hold_app_mutex() {
+    use std::os::windows::ffi::OsStrExt;
+    let name: Vec<u16> = std::ffi::OsStr::new(update::APP_MUTEX).encode_wide().chain(Some(0)).collect();
+    // SAFETY: a NUL-terminated name that outlives the call; the handle is
+    // never closed, so the mutex lives as long as the process.
+    unsafe { windows_sys::Win32::System::Threading::CreateMutexW(std::ptr::null(), 0, name.as_ptr()) };
+}
+
+#[cfg(not(windows))]
+fn hold_app_mutex() {}
+
 fn main() {
     let log = logs::setup(&paths::log_dir());
-    log::info!("Meeting AI {} ({:?})", env!("CARGO_PKG_VERSION"), log.as_ref().ok());
-    let app_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(PathBuf::from)).unwrap_or_default();
+    log::info!("Meeting AI {VERSION} ({:?})", log.as_ref().ok());
+    let exe = std::env::current_exe().unwrap_or_default();
+    let app_dir = exe.parent().map(PathBuf::from).unwrap_or_default();
     let config_file = paths::config_file();
     let (settings, _) = config::load(&config_file);
 
     tauri::Builder::default()
+        // a second start shows the open window instead
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.unminimize();
+                let _ = w.set_focus();
+            }
+        }))
         .plugin(tauri_plugin_dialog::init())
         .setup(move |app| {
+            hold_app_mutex();
+            let updates = AppUpdates::installed(&exe, VERSION);
             let engine = Engine::new(Box::new(backends::Real::new(app_dir)), settings, Some(config_file));
-            let api =
-                Arc::new(Api::new(engine.clone(), Box::new(Window(app.handle().clone())), env!("CARGO_PKG_VERSION")));
-            app.manage(api);
+            let mut api = Api::new(engine.clone(), Box::new(Window(app.handle().clone())), VERSION);
+            if let Some(u) = &updates {
+                api = api.with_updates(Box::new(u.clone()));
+                u.start(&engine);
+            }
+            app.manage(Arc::new(api));
+            app.manage(Installed(updates));
             std::thread::spawn(move || engine.refresh_devices());
             Ok(())
         })

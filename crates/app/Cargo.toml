@@ -22,8 +22,13 @@ serde_json.workspace = true
 summary = { path = "../summary" }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
+tauri-plugin-single-instance = "2"
 transcribe = { path = "../transcribe" }
+update = { path = "../update" }
 whisper = { path = "../whisper" }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Threading"] }
 
 [dev-dependencies]
 tempfile = "3"

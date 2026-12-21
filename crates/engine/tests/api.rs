@@ -9,7 +9,7 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use engine::api::{Api, Host, COMMANDS};
+use engine::api::{Api, Host, Updates, COMMANDS};
 use engine::devices::{mic_label, output_label, short_id};
 use engine::{Engine, Phase};
 use meetingai_core::config;
@@ -54,6 +54,10 @@ struct Rig {
 }
 
 fn rig(mode: &str) -> Rig {
+    rig_with(mode, |a| a)
+}
+
+fn rig_with(mode: &str, more: impl FnOnce(Api) -> Api) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let mut s = config::defaults();
     s.insert("record_dir".into(), json!(dir.path().join("rec").to_string_lossy()));
@@ -64,7 +68,7 @@ fn rig(mode: &str) -> Rig {
     let e = Engine::new(Box::new(demo), s, Some(dir.path().join("config.json")));
     e.refresh_devices();
     let win = Arc::new(Window::default());
-    let api = Arc::new(Api::new(e, Box::new(Shared(win.clone())), "9.9.9"));
+    let api = Arc::new(more(Api::new(e, Box::new(Shared(win.clone())), "9.9.9")));
     Rig { api, win, llm, dir }
 }
 
@@ -144,8 +148,65 @@ fn the_state_has_the_version_and_the_model() {
     r.llm.store(false, Ordering::SeqCst);
     assert_eq!(r.call("check_llm", json!([])), json!(false));
     assert_eq!(r.call("state", json!([]))["llm"], json!(false));
-    // no updates yet
+    // not installed: no updates
     assert_eq!(r.call("restart", json!([])), json!(false));
+    assert!(!r.win.closed.load(Ordering::SeqCst));
+}
+
+#[derive(Default)]
+struct FakeUpdates {
+    ready: Mutex<Option<String>>,
+    launcher_fails: AtomicBool,
+    restarts: AtomicUsize,
+}
+
+struct SharedUpdates(Arc<FakeUpdates>);
+
+impl Updates for SharedUpdates {
+    fn ready(&self) -> Option<String> {
+        self.0.ready.lock().unwrap().clone()
+    }
+    fn restart(&self) -> bool {
+        self.0.restarts.fetch_add(1, Ordering::SeqCst);
+        !self.0.launcher_fails.load(Ordering::SeqCst)
+    }
+}
+
+#[test]
+fn a_prepared_version_is_shown_and_restarts_only_when_idle() {
+    let up = Arc::new(FakeUpdates::default());
+    let r = rig_with("auto", |a| a.with_updates(Box::new(SharedUpdates(up.clone()))));
+    assert_eq!(r.call("state", json!([]))["update"], Value::Null);
+    assert_eq!(r.call("restart", json!([])), json!(false), "nothing prepared");
+    assert_eq!(up.restarts.load(Ordering::SeqCst), 0);
+
+    *up.ready.lock().unwrap() = Some("1.1.0".into());
+    assert_eq!(r.call("state", json!([]))["update"], json!("1.1.0"));
+
+    // never during a recording or a transcription
+    assert_eq!(r.call("start", json!([])), json!(true));
+    r.wait_phase(Phase::Recording);
+    assert_eq!(r.call("restart", json!([])), json!(false));
+    r.call("stop", json!([]));
+    assert_ne!(r.e().phase(), Phase::Idle);
+    assert_eq!(r.call("restart", json!([])), json!(false));
+    r.wait_idle();
+    assert_eq!(up.restarts.load(Ordering::SeqCst), 0);
+    assert!(!r.win.closed.load(Ordering::SeqCst));
+
+    // the launcher cannot be started: the app stays open
+    up.launcher_fails.store(true, Ordering::SeqCst);
+    assert_eq!(r.call("restart", json!([])), json!(false));
+    assert!(!r.win.closed.load(Ordering::SeqCst));
+    assert_eq!(r.call("start", json!([])), json!(true), "still working");
+    r.call("cancel", json!([]));
+    r.wait_idle();
+
+    up.launcher_fails.store(false, Ordering::SeqCst);
+    assert_eq!(r.call("restart", json!([])), json!(true));
+    assert!(r.win.closed.load(Ordering::SeqCst));
+    assert!(r.api.may_close(), "no question on the way out");
+    assert_eq!(r.call("start", json!([])), json!(false), "the engine is closed");
 }
 
 #[test]

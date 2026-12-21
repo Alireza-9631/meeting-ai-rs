@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use engine::api::{Api, Host};
+use engine::api::{Api, Host, Updates};
 use engine::models::{ModelFile, ModelSet, Models};
 use engine::{Engine, Phase};
 use meetingai_core::config;
@@ -29,6 +29,7 @@ struct Window {
     /// Where the dialog was opened.
     opened_at: Mutex<Option<PathBuf>>,
     picks: AtomicUsize,
+    closed: AtomicBool,
 }
 
 struct Shared(Arc<Window>);
@@ -37,7 +38,9 @@ impl Host for Shared {
     fn pick_audio(&self) -> Option<PathBuf> {
         None
     }
-    fn close(&self) {}
+    fn close(&self) {
+        self.0.closed.store(true, Ordering::SeqCst);
+    }
     fn pick_folder(&self, start: &Path) -> Option<PathBuf> {
         self.0.picks.fetch_add(1, Ordering::SeqCst);
         *self.0.opened_at.lock().unwrap() = Some(start.to_path_buf());
@@ -137,6 +140,17 @@ struct Rig {
 }
 
 /// `bad_llm`: the summary model's checksum is wrong (a damaged download).
+struct Ready;
+
+impl Updates for Ready {
+    fn ready(&self) -> Option<String> {
+        Some("1.1.0".into())
+    }
+    fn restart(&self) -> bool {
+        true
+    }
+}
+
 fn rig_with(bad_llm: bool) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let (w, v, q) = (data(300_000, 1), data(20_000, 2), data(500_000, 3));
@@ -167,7 +181,8 @@ fn rig_with(bad_llm: bool) -> Rig {
     e.refresh_devices();
     let win = Arc::new(Window::default());
     let models = Models { sets: sets.clone(), direct: true };
-    let api = Arc::new(Api::new(e, Box::new(Shared(win.clone())), "9.9.9").with_models(models));
+    let api =
+        Arc::new(Api::new(e, Box::new(Shared(win.clone())), "9.9.9").with_models(models).with_updates(Box::new(Ready)));
     Rig { api, win, srv, sets, dir }
 }
 
@@ -492,4 +507,18 @@ fn closing_stops_a_download_and_keeps_the_piece() {
     r.srv.hold.store(false, Ordering::SeqCst);
     assert_eq!(done_of(&r.wait_event("model_done"))["cancelled"], json!(true));
     assert!(r.sets[1].dir.join("q.gguf.part").exists());
+}
+
+#[test]
+fn no_restart_for_an_update_during_a_download() {
+    let r = rig();
+    r.srv.hold.store(true, Ordering::SeqCst);
+    r.call("download_model", json!(["llm"]));
+    r.wait_downloading("llm");
+    assert_eq!(r.call("restart", json!([])), json!(false));
+    assert!(!r.win.closed.load(Ordering::SeqCst));
+    r.srv.hold.store(false, Ordering::SeqCst);
+    r.wait_event("model_done");
+    assert_eq!(r.call("restart", json!([])), json!(true));
+    assert!(r.win.closed.load(Ordering::SeqCst));
 }

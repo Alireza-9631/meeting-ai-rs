@@ -1,0 +1,14 @@
+AI models (downloaded by Meeting AI at first start, not in the installer)
+
+Whisper large-v3-turbo, 8-bit (ggml-large-v3-turbo-q8_0.bin)
+  Model by OpenAI, MIT License. Converted to the ggml format by the
+  whisper.cpp project: https://huggingface.co/ggerganov/whisper.cpp
+
+Silero VAD v5.1.2 (ggml-silero-v5.1.2.bin)
+  Silero Team, MIT License: https://github.com/snakers4/silero-vad
+  Converted by the ggml project: https://huggingface.co/ggml-org/whisper-vad
+
+Qwen3.5-9B, Q4_K_M (Qwen3.5-9B-Q4_K_M.gguf)
+  Qwen Team, Alibaba Cloud, Apache License 2.0 (text below, in the Rust
+  components). Quantised to GGUF by Unsloth:
+  https://huggingface.co/unsloth/Qwen3.5-9B-GGUF

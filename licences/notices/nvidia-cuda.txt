@@ -1,0 +1,8 @@
+NVIDIA CUDA Runtime and cuBLAS
+Files: cudart64_13.dll, cublas64_13.dll, cublasLt64_13.dll (folder components\cuda)
+Copyright (c) NVIDIA Corporation. All rights reserved.
+
+These files are redistributed unmodified, as permitted by the NVIDIA CUDA
+Toolkit End User License Agreement (Attachment A, "Redistributable
+Software"): https://docs.nvidia.com/cuda/eula/
+They are used only by Meeting AI and are not offered for use on their own.

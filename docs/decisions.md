@@ -460,6 +460,63 @@ runs in `meetingai-llm`, which must sit next to `meetingai.exe`.
     « Moi », no sentence of the video comes out twice. The echo step takes
     0.1 s for 25 s of audio.
 
+## 16. M6 installer and updates
+
+- **Same organisation as the Python app** (its `installer/MeetingAI.iss`,
+  `launcher.cs`, `core/update.py`), proven there: each version in
+  `versions\x.y.z`, a tiny launcher `MeetingAI.exe` at the top (never
+  updated), `current.txt` / `pending.txt` / `trying.txt` / `started.txt` /
+  `bad.txt`. A new version is prepared next to the one in use while
+  nothing runs, offered on the home page (« Redémarrer maintenant », refused
+  during a recording, a work or a model download), tried at the next start
+  and kept only once its page has answered; otherwise the launcher goes
+  back to the previous version and never tries it again. Tauri's own
+  updater was not used: it replaces the app in place and cannot go back.
+- **Signed versions.** `latest.json` carries the version, the archive's
+  SHA-256 and size, and an Ed25519 signature of them. The private key stays
+  on the publisher's PC (`%USERPROFILE%\.meetingai\update-key`, made once
+  by `release keygen`); the app has only the public key
+  (`crates/update/src/key.rs`, all zeros until then: no update accepted).
+  The archive is checked on our own copy, unpacked into a hidden folder
+  (no path may leave it), and appears only whole. Because of the
+  signature, a source may be a folder or an http(s) address (the Python
+  app allows folders only, as it has no signature). Where versions are
+  published is still open; by default the releases folder on the PC.
+- **Crates:** `crates/update` (the updater; its `launch` part is the
+  launcher's choice and needs nothing else), `crates/launcher`
+  (`MeetingAI.exe`, no window, no CUDA: it puts `components\cuda` first in
+  the app's PATH, checks that an NVIDIA driver is there, shows a French
+  message if the installation is broken), `tools/release` (key, signed
+  archive, next number, licence notices).
+- **Installer:** Inno Setup 6 (the Python app's, ported), per user, no
+  admin, French. Refuses a PC without an NVIDIA driver 580+ (read on
+  nvcuda.dll) or without WebView2. Installed apart from the Python app
+  until M7 (`%LOCALAPPDATA%\Programs\MeetingAI-rs`, « Meeting AI (Rust) »,
+  its own mutexes) so both can be on one PC; settings and meetings are
+  already shared.
+- **NVIDIA libraries** (cudart, cuBLAS, cuBLASLt: 510 MB, cuBLASLt 462 MB)
+  are in the installer only, in `components\cuda`, not in updates. The
+  release is built for every supported generation
+  (`75-real;80-virtual;86-real;89-real;120a-real`), in `target\dist` so
+  the test builds for this PC's card are not rebuilt each time.
+- **Migration from the Python app:** nothing to copy. Settings
+  (`config.json`) and meetings are the same files; its Whisper model is a
+  faster-whisper (CTranslate2) model, which whisper.cpp cannot read, so the
+  first-launch assistant downloads ours.
+- **Licences:** `release licences` lists every crate built into the three
+  programs for Windows (308) with its licence text (its own files, else
+  those of a crate from the same repository, else the standard text), the
+  C++ projects inside (`whisper.cpp/LICENSE`, `llama.cpp/LICENSE`), NVIDIA's
+  and the models' notices (`licences/notices`). `THIRD-PARTY-NOTICES.txt`
+  is in each version and in the installation folder.
+- **Code signing** needs a certificate (paid): not done; the installer
+  script takes a `SignTool` when there is one.
+- Tests: 15 updater, 8 launcher choice, 3 with the real launcher program
+  (scripts standing in for versions), 5 release (what the tool publishes,
+  installed apps accept), 2 page (restart refused while busy). 59 injected
+  bugs, 56 caught; the 3 survivors are covered otherwise (size by the hash,
+  `..` by the trailing-dot rule, the over-size download stop by the hash).
+
 ## Still open (from the roadmap)
 
 - Minimum PC (GPU VRAM, RAM) — from the Windows numbers above (8 GB reference).
