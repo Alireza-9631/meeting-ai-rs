@@ -41,6 +41,9 @@ impl Host for Shared {
     fn close(&self) {
         self.0.closed.store(true, Ordering::SeqCst);
     }
+    fn pick_folder(&self, _start: &std::path::Path) -> Option<PathBuf> {
+        None
+    }
 }
 
 struct Rig {
@@ -118,10 +121,10 @@ fn write_wav(path: &Path, secs: f32) {
 #[test]
 fn only_the_commands_can_be_called() {
     let r = rig("auto");
-    for bad in ["", "emit", "close", "settings", "_e", "state ", "STATE", "import", "__proto__"] {
+    for bad in ["", "emit", "close", "config", "_e", "state ", "STATE", "import", "__proto__"] {
         assert!(r.api.call(bad, &[]).is_err(), "{bad:?} was accepted");
     }
-    assert_eq!(COMMANDS.len(), 23);
+    assert_eq!(COMMANDS.len(), 30);
     // the commands that change nothing answer without error
     for ok in ["state", "poll", "meetings", "check_llm", "restart", "refresh_devices"] {
         assert!(r.api.call(ok, &[]).is_ok(), "{ok}");

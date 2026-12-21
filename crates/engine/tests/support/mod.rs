@@ -21,6 +21,8 @@ pub struct Demo {
     pub llm_ready: Arc<AtomicBool>,
     /// False: the PC has no microphone at all.
     pub has_mic: Arc<AtomicBool>,
+    /// If set, the summary model is ready when this file is there.
+    pub llm_file: Option<std::path::PathBuf>,
 }
 
 impl Default for Demo {
@@ -30,6 +32,7 @@ impl Default for Demo {
             word_ms: 0,
             llm_ready: Arc::new(AtomicBool::new(true)),
             has_mic: Arc::new(AtomicBool::new(true)),
+            llm_file: None,
         }
     }
 }
@@ -66,7 +69,10 @@ impl Backends for Demo {
         Ok(Box::new(DemoLlm(self.word_ms)))
     }
     fn llm_ready(&self) -> bool {
-        self.llm_ready.load(Ordering::SeqCst)
+        match &self.llm_file {
+            Some(f) => f.is_file(),
+            None => self.llm_ready.load(Ordering::SeqCst),
+        }
     }
 }
 

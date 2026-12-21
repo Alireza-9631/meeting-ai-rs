@@ -363,8 +363,34 @@ runs in `meetingai-llm`, which must sit next to `meetingai.exe`.
   is still refused. Tests: 2 recorder, 2 engine, page checked in Chromium
   (`MEETINGAI_DEMO_NO_MIC=1`); 6 injected bugs, all caught.
 
+## 13. M5 the Settings page
+
+- **Page « Réglages »** (21 December): the models, the names of the two
+  tracks, auto-stop, the same-headset warning, the language, what happens
+  after the meeting, the summary prompt (the 6 presets of the Python app or
+  free text) and the two folders. Saved in the same `config.json` with the
+  Python app's values (`run_mode` keeps its French text), so each app reads
+  what the other wrote. The devices stay on the Enregistrer page.
+- **The engine checks everything again** (`save_settings`): only known keys,
+  right types and limits (names 1 to 40 characters on one line and not the
+  same, prompt 1 to 8 000 characters, auto-stop 0 to 720 min); one bad value
+  and nothing is saved. Refused while a recording or a job runs.
+- **Folders come from the Windows folder dialog only** (`pick_folder`): the
+  page cannot send a path. Meetings already recorded stay where they are.
+- **Models: install, cancel, remove; no choice** (one model per task). The
+  download uses `transcribe::models::download` (resume from `.part`,
+  SHA-256 check, cancel), one at a time, never while the engine works;
+  progress every 200 ms at most. A cancelled download keeps its piece; the
+  next one asks for the rest only. Closing the window cancels it. The
+  « modèle de compte-rendu non installé » notice now leads to Réglages.
+- Tests: 12 in `crates/engine/tests/settings.rs` with a local HTTP server
+  (resume, damaged file, cancel, busy, dialog); 24 injected bugs, all
+  caught. Page checked in Chromium with the demo (`cargo run -p engine
+  --example page`, fake models served by the demo itself).
+
 ## Still open (from the roadmap)
 
 - Minimum PC (GPU VRAM, RAM) — from the Windows numbers above (8 GB reference).
-- Models in the installer or downloaded at first run.
+- Models in the installer or downloaded at first run (Réglages can already
+  download them; the first-run wizard is M5d).
 - Commercial timeline.

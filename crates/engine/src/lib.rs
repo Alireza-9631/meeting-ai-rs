@@ -356,6 +356,23 @@ impl Engine {
         true
     }
 
+    /// Changes settings already checked by the caller, and saves them.
+    /// Refused (false) unless idle: a recording or a step in progress keeps
+    /// the settings it started with.
+    pub fn update_settings(&self, changes: Vec<(&str, Value)>) -> bool {
+        {
+            let mut st = self.st();
+            if st.phase != Phase::Idle {
+                return false;
+            }
+            for (k, v) in changes {
+                st.settings.insert(k.into(), v);
+            }
+        }
+        self.save_config();
+        true
+    }
+
     // --------------------------------------------------------- devices
 
     /// Lists the devices again; a saved device that is gone is replaced by

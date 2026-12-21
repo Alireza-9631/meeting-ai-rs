@@ -81,6 +81,11 @@
 
   // ---------------------------------------------------------- navigation
   function go(page, sure) {
+    if (S.page === "settings" && page !== "settings" && !sure && setDirty()) {
+      return ask("Abandonner les modifications ?",
+        "Les réglages modifiés ne sont pas enregistrés.", "Abandonner", "Continuer",
+        ok => { if (ok) go(page, true); });
+    }
     if (S.page === "meeting" && page !== "meeting") {
       if (!sure && dirty()) {
         return ask("Abandonner les modifications ?",
@@ -91,13 +96,14 @@
       pauseAudio();
     }
     S.page = page;
-    for (const p of ["home", "record", "meeting"]) show(p, p === page);
+    for (const p of ["home", "record", "meeting", "settings"]) show(p, p === page);
     for (const b of document.querySelectorAll(".nav")) {
       if (b.dataset.go === page) b.setAttribute("aria-current", "page");
       else b.removeAttribute("aria-current");
     }
     document.querySelector("main").scrollTop = 0;
     if (page === "home") loadMeetings();
+    if (page === "settings") openSettings();
   }
 
   // ------------------------------------------------------------- accueil
@@ -495,6 +501,7 @@
     $("start").disabled = $("import").disabled = $("restart").disabled = phase !== "idle";
     for (const id of ["pause", "mark", "stop", "cancel"]) $(id).disabled = phase !== "recording";
     $("pauseWork").disabled = phase !== "busy";
+    drawSetBusy();
     if (phase === "recording" && before !== "recording") {
       S.marks = 0; drawMarks();
       for (const k of ["mic", "spk"]) show("l-" + k, false);
@@ -573,6 +580,185 @@
     return n[0].toUpperCase() + n.slice(1);
   };
 
+  // ------------------------------------------------------------ réglages
+  const SET = { saved: null, presets: [], models: {}, limits: {} };
+  const mb = n => (n / 1e6 >= 1000 ? (n / 1e9).toFixed(1) + " Go" : Math.round(n / 1e6) + " Mo").replace(".", ",");
+  const pct = (a, b) => Math.floor(a * 100 / Math.max(1, b));
+
+  async function openSettings() {
+    const [st, set, models] = await Promise.all([call("state"), call("settings"), call("models")]);
+    if (!st || !set) return;
+    SET.presets = set.presets;
+    SET.limits = set.limits;
+    options("sLanguage", st.languages, st.language, tongue);
+    $("sPreset").replaceChildren(...set.presets.map((p, i) => {
+      const o = el("option", "", p.name); o.value = String(i); return o;
+    }), Object.assign(el("option", "", "Personnalisée"), { value: "custom" }));
+    $("sNameMe").maxLength = $("sNameOthers").maxLength = set.limits.name;
+    $("sPrompt").maxLength = set.limits.prompt;
+    $("sAutostop").max = set.limits.autostop;
+    SET.saved = { name_me: set.name_me, name_others: set.name_others, prompt: set.prompt,
+                  autostop_min: set.autostop_min, warn_same_device: set.warn_same_device,
+                  language: st.language, mode: st.mode };
+    fillSettings(SET.saved);
+    setText("sRecDir", set.record_dir);
+    setText("sOutDir", set.output_dir);
+    if (models) drawModels(models);
+    drawSetBusy();
+  }
+  function fillSettings(v) {
+    $("sNameMe").value = v.name_me;
+    $("sNameOthers").value = v.name_others;
+    $("sPrompt").value = v.prompt;
+    $("sAutostop").value = String(v.autostop_min);
+    $("sWarn").checked = v.warn_same_device;
+    $("sLanguage").value = v.language;
+    $("sMode").value = v.mode;
+    syncPreset();
+    setError(null);
+  }
+  function readSettings() {
+    const n = $("sAutostop").value.trim();
+    return { name_me: $("sNameMe").value.trim(), name_others: $("sNameOthers").value.trim(),
+             prompt: $("sPrompt").value.trim(),
+             autostop_min: /^\d+$/.test(n) ? Number(n) : NaN,
+             warn_same_device: $("sWarn").checked,
+             language: $("sLanguage").value, mode: $("sMode").value };
+  }
+  function setDirty() {
+    if (!SET.saved) return false;
+    const now = readSettings();
+    return Object.keys(SET.saved).some(k => now[k] !== SET.saved[k]);
+  }
+  function syncPreset() {
+    const i = SET.presets.findIndex(p => p.text === $("sPrompt").value.trim());
+    $("sPreset").value = i >= 0 ? String(i) : "custom";
+  }
+  const FIELDS = { name_me: ["sNameMe", "Le nom de votre piste doit faire 1 à {n} caractères."],
+                   name_others: ["sNameOthers", "Le nom du son du PC doit faire 1 à {n} caractères, différent du vôtre."],
+                   prompt: ["sPrompt", "La consigne ne peut pas être vide."],
+                   autostop_min: ["sAutostop", "L'arrêt automatique est un nombre de minutes entre 0 et {a}."],
+                   language: ["sLanguage", "Langue inconnue."], mode: ["sMode", "Choix inconnu."],
+                   warn_same_device: ["sWarn", "Valeur invalide."] };
+  function setError(key) {
+    for (const k of Object.keys(FIELDS)) $(FIELDS[k][0]).classList.toggle("bad", k === key);
+    if (!key) { show("setErr", false); return; }
+    const msg = key === "busy" ? "Un enregistrement ou un traitement est en cours : réessayez ensuite."
+      : FIELDS[key] ? FIELDS[key][1].replace("{n}", SET.limits.name).replace("{a}", SET.limits.autostop)
+      : "Ces réglages n'ont pas pu être enregistrés.";
+    $("setErr").textContent = msg;
+    show("setErr", true);
+    if (FIELDS[key]) $(FIELDS[key][0]).focus();
+  }
+  async function saveSettings() {
+    const v = readSettings();
+    const changed = {};
+    for (const k of Object.keys(SET.saved)) if (v[k] !== SET.saved[k]) changed[k] = v[k];
+    if (!Object.keys(changed).length) { setError(null); toast("Rien à enregistrer"); return; }
+    // vérifications de la page ; le moteur revérifie tout
+    const L = SET.limits;
+    if (!v.name_me || v.name_me.length > L.name) return setError("name_me");
+    if (!v.name_others || v.name_others.length > L.name
+        || v.name_others.toLowerCase() === v.name_me.toLowerCase()) return setError("name_others");
+    if (!v.prompt) return setError("prompt");
+    if (!(v.autostop_min >= 0 && v.autostop_min <= L.autostop)) return setError("autostop_min");
+    $("setSave").disabled = true;
+    const r = await call("save_settings", changed);
+    $("setSave").disabled = S.phase !== "idle";
+    if (!r) return;
+    if (!r.ok) return setError(r.error);
+    SET.saved = v;
+    fillSettings(v);
+    toast("Réglages enregistrés");
+    // la page Enregistrer montre aussi la langue et le choix d'après réunion
+    options("language", [...$("sLanguage").options].map(o => o.value), v.language, tongue);
+    $("mode").value = v.mode;
+  }
+  function drawSetBusy() {
+    const busy = S.phase !== "idle";
+    show("setBusy", busy);
+    for (const n of $("setForm").querySelectorAll("input, select, textarea, button")) n.disabled = busy;
+    for (const id of ["sRecPick", "sOutPick"]) $(id).disabled = busy;
+    drawModelButtons();
+  }
+  async function pickFolder(which, out) {
+    const p = await call("pick_folder", which);
+    if (p) { setText(out, p); toast("Dossier changé"); }
+  }
+
+  // modèles
+  function drawModels(list) {
+    for (const m of list) { SET.models[m.key] = m; drawModel(m.key); }
+  }
+  function drawModel(key) {
+    const m = SET.models[key];
+    if (!m) return;
+    const st = $("ms-" + key);
+    st.className = "mstate";
+    let text;
+    if (m.downloading) text = "Téléchargement : " + pct(m.have, m.total) + " % (" + mb(m.have) + " sur " + mb(m.total) + ")";
+    else if (m.present) { text = "Installé (" + mb(m.total) + ")"; st.classList.add("ok"); }
+    else if (m.error) { text = m.error; st.classList.add("err"); }
+    else if (m.have > 0) text = "Interrompu à " + pct(m.have, m.total) + " % : il reprendra où il s'est arrêté (" + mb(m.total) + ").";
+    else text = "Non installé : " + mb(m.total) + " à télécharger.";
+    setText("ms-" + key, text);
+    show("mb-" + key, m.downloading || (!m.present && m.have > 0));
+    $("mf-" + key).style.width = pct(m.have, m.total) + "%";
+    $("md-" + key).textContent = m.have > 0 && !m.present ? "Reprendre" : "Télécharger";
+    drawModelButtons();
+  }
+  function drawModelButtons() {
+    const any = Object.values(SET.models).some(m => m.downloading);
+    for (const m of Object.values(SET.models)) {
+      show("md-" + m.key, !m.present && !m.downloading);
+      show("mx-" + m.key, m.downloading);
+      show("mr-" + m.key, m.present || (!m.downloading && m.have > 0));
+      $("md-" + m.key).disabled = any || S.phase !== "idle";
+      $("mr-" + m.key).disabled = any || S.phase !== "idle";
+    }
+  }
+  async function refreshModels() {
+    const list = await call("models");
+    if (list) drawModels(list);
+  }
+  async function download(key) {
+    const m = SET.models[key];
+    if (m) m.error = null;
+    const r = await call("download_model", key);
+    if (r === true) { m.downloading = true; drawModel(key); }
+    else if (r === "busy") toast("Un autre téléchargement ou un traitement est en cours.", "warn");
+    else refreshModels();
+  }
+  function removeModel(key) {
+    const name = key === "asr" ? "de transcription" : "de compte-rendu";
+    ask("Supprimer le modèle " + name + " ?",
+      "Il faudra le télécharger de nouveau pour " + (key === "asr" ? "transcrire." : "rédiger les comptes-rendus."),
+      "Supprimer", "Garder", async ok => {
+        if (!ok) return;
+        const r = await call("delete_model", key);
+        if (r === "busy") toast("Le modèle est utilisé en ce moment : réessayez ensuite.", "warn");
+        else if (r === "io") toast("Le modèle n'a pas pu être supprimé entièrement.", "err");
+        refreshModels();
+      });
+  }
+  function modelProgress(d) {
+    const m = SET.models[d.key];
+    if (!m) return;
+    m.downloading = true; m.have = d.done; m.total = d.total;
+    drawModel(d.key);
+  }
+  async function modelDone(d) {
+    const name = d.key === "asr" ? "de transcription" : "de compte-rendu";
+    if (d.ok) toast("Modèle " + name + " installé");
+    else if (d.cancelled) toast("Téléchargement annulé : il reprendra où il s'est arrêté.");
+    else toast(d.error || "Le téléchargement a échoué.", "err");
+    await refreshModels();
+    if (!d.ok && !d.cancelled && SET.models[d.key]) {
+      SET.models[d.key].error = d.error;
+      drawModel(d.key);
+    }
+  }
+
   // ---------------------------------------------------------- événements
   const ON = {
     status: drawStatus,
@@ -594,6 +780,8 @@
     track_lost: d => show("l-" + d.track, true),
     track_back: d => show("l-" + d.track, false),
     llm: d => show("noLlm", d.ok === false),
+    model_progress: modelProgress,
+    model_done: modelDone,
     update: d => drawUpdate(d.version),
     device_refused: () => go("record"),
     confirm_close: d => ask(
@@ -690,9 +878,21 @@
     $("nameDlg").addEventListener("cancel", e => { e.preventDefault(); named(false); });
     on("mNext", () => { S.last = S.meeting.id; resume(S.meeting.id); });
     on("restart", () => call("restart"));
-    on("checkLlm", async () => {
-      if (await call("check_llm") === false) toast("Le modèle de compte-rendu est toujours absent.", "warn");
+    on("checkLlm", () => go("settings"));
+    for (const k of ["asr", "llm"]) {
+      on("md-" + k, () => download(k));
+      on("mx-" + k, () => call("cancel_download"));
+      on("mr-" + k, () => removeModel(k));
+    }
+    $("setForm").addEventListener("submit", e => { e.preventDefault(); saveSettings(); });
+    on("setUndo", () => { if (SET.saved) fillSettings(SET.saved); });
+    $("sPreset").addEventListener("change", () => {
+      const i = $("sPreset").value;
+      if (i !== "custom") $("sPrompt").value = SET.presets[+i].text;
     });
+    $("sPrompt").addEventListener("input", syncPreset);
+    on("sRecPick", () => pickFolder("record_dir", "sRecDir"));
+    on("sOutPick", () => pickFolder("output_dir", "sOutDir"));
     on("askYes", () => answered(true));
     on("askNo", () => answered(false));
     $("ask").addEventListener("cancel", e => { e.preventDefault(); answered(false); });

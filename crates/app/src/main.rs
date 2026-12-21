@@ -4,7 +4,7 @@
 
 use meetingai::backends;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use engine::api::{Api, Host};
@@ -25,6 +25,14 @@ impl Host for Window {
             .add_filter("Tous les fichiers", &["*"])
             .blocking_pick_file()
             .and_then(|f| f.into_path().ok())
+    }
+
+    fn pick_folder(&self, start: &Path) -> Option<PathBuf> {
+        let mut d = self.0.dialog().file().set_title("Choisir un dossier");
+        if start.is_dir() {
+            d = d.set_directory(start);
+        }
+        d.blocking_pick_folder().and_then(|f| f.into_path().ok())
     }
 
     fn close(&self) {

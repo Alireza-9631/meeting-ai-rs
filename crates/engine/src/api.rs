@@ -5,18 +5,22 @@
 //! The window-side actions (the file dialog, closing the window) come from a
 //! [`Host`], so this is tested without a window.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use base64::Engine as _;
+use meetingai_core::config::{Get, PROMPT_PRESETS};
 use meetingai_core::editing::{self as e, EditError, MeetingView};
-use meetingai_core::{library, Session};
+use meetingai_core::{library, paths, Session};
 use serde_json::{json, Value};
 
-use crate::{Engine, Phase};
+use crate::models::{part, Models};
+use crate::{Engine, Phase, LANGUAGES, MODES};
 
 /// The only names the page may call.
-pub const COMMANDS: [&str; 23] = [
+pub const COMMANDS: [&str; 30] = [
     "state",
     "poll",
     "start",
@@ -40,7 +44,20 @@ pub const COMMANDS: [&str; 23] = [
     "save_summary",
     "rename_speaker",
     "rename",
+    "settings",
+    "save_settings",
+    "pick_folder",
+    "models",
+    "download_model",
+    "cancel_download",
+    "delete_model",
 ];
+
+/// The longest name for « Moi » / « Autres », and the longest prompt.
+pub const NAME_MAX: usize = 40;
+pub const PROMPT_MAX: usize = 8000;
+/// Auto-stop: at most 12 hours.
+pub const AUTOSTOP_MAX: i64 = 720;
 
 /// The window's side.
 pub trait Host: Send + Sync {
@@ -49,7 +66,12 @@ pub trait Host: Send + Sync {
     fn pick_audio(&self) -> Option<PathBuf>;
     /// Closes the window (the engine is already closed).
     fn close(&self);
+    /// The folder dialog, opened at `start`: a folder, or None if cancelled.
+    fn pick_folder(&self, start: &Path) -> Option<PathBuf>;
 }
+
+/// The model download in progress: which set, and its cancel switch.
+type Download = Arc<Mutex<Option<(String, Arc<AtomicBool>)>>>;
 
 pub struct Api {
     engine: Engine,
@@ -58,6 +80,8 @@ pub struct Api {
     picking: AtomicBool,
     /// The user agreed to close while work was running.
     confirmed: AtomicBool,
+    models: Arc<Models>,
+    download: Download,
 }
 
 fn arg(args: &[Value], i: usize) -> Option<&str> {
@@ -85,7 +109,15 @@ impl Api {
             version: version.into(),
             picking: AtomicBool::new(false),
             confirmed: AtomicBool::new(false),
+            models: Arc::new(Models::app()),
+            download: Arc::default(),
         }
+    }
+
+    /// The model folders (and download mode) to use instead of the app's.
+    pub fn with_models(mut self, models: Models) -> Self {
+        self.models = Arc::new(models);
+        self
     }
 
     pub fn engine(&self) -> &Engine {
@@ -143,6 +175,10 @@ impl Api {
             "import_audio" => json!(self.import_audio()),
             "close_window" => {
                 self.confirmed.store(true, Ordering::SeqCst);
+                // a download stops; its piece is kept for next time
+                if let Some((_, cancel)) = &*self.download.lock().unwrap_or_else(|e| e.into_inner()) {
+                    cancel.store(true, Ordering::SeqCst);
+                }
                 en.close();
                 self.host.close();
                 Value::Null
@@ -162,6 +198,13 @@ impl Api {
                 e::rename_speaker(s, old, new, arg(a, 2).unwrap_or(""))
             }),
             "rename" => self.edit(args, |s, a| e::set_title(s, arg(a, 0).ok_or(EditError::Invalid)?)),
+            "settings" => self.settings(),
+            "save_settings" => self.save_settings(args.first()),
+            "pick_folder" => self.pick_folder(arg(args, 0)),
+            "models" => self.models_state(),
+            "download_model" => self.download_model(arg(args, 0)),
+            "cancel_download" => json!(self.cancel_download()),
+            "delete_model" => self.delete_model(arg(args, 0)),
             _ => unreachable!("every command is handled"),
         })
     }
@@ -212,4 +255,228 @@ impl Api {
         let Some(id) = arg(args, 0) else { return json!("missing") };
         answer(e::edit(&self.engine.root(), id, |s| change(s, &args[1..])))
     }
+
+    // ------------------------------------------------------------ settings
+
+    /// What the Settings page shows (devices, language and mode are in
+    /// `state`). Folders are absolute, as the app uses them.
+    fn settings(&self) -> Value {
+        let st = self.engine.settings();
+        json!({
+            "name_me": st.str("name_me"), "name_others": st.str("name_others"),
+            "prompt": st.str("prompt"),
+            "presets": PROMPT_PRESETS.iter().map(|(n, t)| json!({"name": n, "text": t})).collect::<Vec<_>>(),
+            "record_dir": paths::record_dir(st.str("record_dir")).to_string_lossy(),
+            "output_dir": paths::output_dir(st.str("output_dir")).to_string_lossy(),
+            "autostop_min": st.i64("autostop_min"),
+            "warn_same_device": st.bool("warn_same_device"),
+            "limits": {"name": NAME_MAX, "prompt": PROMPT_MAX, "autostop": AUTOSTOP_MAX},
+        })
+    }
+
+    /// Saves the page's settings, all or nothing: `{"ok": true}`, or
+    /// `{"ok": false, "error": <the first wrong key, or "busy">}`.
+    fn save_settings(&self, v: Option<&Value>) -> Value {
+        let refuse = |k: &str| json!({"ok": false, "error": k});
+        let Some(map) = v.and_then(Value::as_object) else { return refuse("invalid") };
+        let mut changes: Vec<(&str, Value)> = Vec::new();
+        for (k, v) in map {
+            let checked = match k.as_str() {
+                "language" => v.as_str().filter(|l| LANGUAGES.contains(l)).map(|l| ("language", json!(l))),
+                "mode" => v.as_str().and_then(|m| MODES.iter().find(|x| x.0 == m)).map(|m| ("run_mode", json!(m.1))),
+                "name_me" | "name_others" => {
+                    name(v).map(|n| (if k == "name_me" { "name_me" } else { "name_others" }, json!(n)))
+                }
+                "prompt" => v
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|p| !p.is_empty() && p.chars().count() <= PROMPT_MAX)
+                    .map(|p| ("prompt", json!(p))),
+                "autostop_min" => {
+                    v.as_i64().filter(|m| (0..=AUTOSTOP_MAX).contains(m)).map(|m| ("autostop_min", json!(m)))
+                }
+                "warn_same_device" => v.as_bool().map(|b| ("warn_same_device", json!(b))),
+                _ => None,
+            };
+            match checked {
+                Some(c) => changes.push(c),
+                None => return refuse(k),
+            }
+        }
+        // the two tracks keep two names
+        let cur = self.engine.settings();
+        let after = |key: &str| {
+            changes
+                .iter()
+                .find(|c| c.0 == key)
+                .and_then(|c| c.1.as_str().map(String::from))
+                .unwrap_or_else(|| cur.str(key).to_string())
+        };
+        if after("name_me").to_lowercase() == after("name_others").to_lowercase() {
+            return refuse("name_others");
+        }
+        if !self.engine.update_settings(changes) {
+            return refuse("busy");
+        }
+        json!({"ok": true})
+    }
+
+    /// A folder for the recordings (`record_dir`) or the minutes
+    /// (`output_dir`), from the dialog only. Returns the new path, or null.
+    fn pick_folder(&self, which: Option<&str>) -> Value {
+        let Some(key) = which.filter(|w| *w == "record_dir" || *w == "output_dir") else { return Value::Null };
+        if self.engine.phase() != Phase::Idle || self.picking.swap(true, Ordering::SeqCst) {
+            return Value::Null;
+        }
+        let st = self.engine.settings();
+        let start = if key == "record_dir" { paths::record_dir(st.str(key)) } else { paths::output_dir(st.str(key)) };
+        let picked = self.host.pick_folder(&start);
+        self.picking.store(false, Ordering::SeqCst);
+        match picked.filter(|p| p.is_absolute() && p.is_dir()) {
+            Some(p) => {
+                let text = p.to_string_lossy().into_owned();
+                if self.engine.update_settings(vec![(key, json!(text))]) {
+                    log::info!("{key} = {text}");
+                    json!(text)
+                } else {
+                    Value::Null
+                }
+            }
+            None => Value::Null,
+        }
+    }
+
+    // -------------------------------------------------------------- models
+
+    fn models_state(&self) -> Value {
+        let busy = self.download.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|d| d.0.clone());
+        json!(self
+            .models
+            .sets
+            .iter()
+            .map(|s| {
+                let (total, have) = s.sizes();
+                json!({
+                    "key": s.key, "present": s.present(), "total": total, "have": have,
+                    "downloading": busy.as_deref() == Some(s.key),
+                })
+            })
+            .collect::<Vec<_>>())
+    }
+
+    /// Starts downloading a model set in the background: true, or an error
+    /// code (`unknown`, `present`, `busy`). Progress comes as
+    /// `model_progress` events, the end as `model_done`.
+    fn download_model(&self, key: Option<&str>) -> Value {
+        let Some(set) = key.and_then(|k| self.models.get(k)).cloned() else { return json!("unknown") };
+        if set.present() {
+            return json!("present");
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        {
+            let mut d = self.download.lock().unwrap_or_else(|e| e.into_inner());
+            if d.is_some() || self.engine.phase() != Phase::Idle {
+                return json!("busy");
+            }
+            *d = Some((set.key.to_string(), cancel.clone()));
+        }
+        let (engine, slot, direct) = (self.engine.clone(), self.download.clone(), self.models.direct);
+        log::info!("model download: {}", set.key);
+        std::thread::spawn(move || {
+            let (total, _) = set.sizes();
+            let mut before = 0u64;
+            let (mut shown, mut last) = (u64::MAX, Instant::now());
+            let mut result = Ok(());
+            for f in &set.files {
+                if crate::models::present(f, &set.dir) {
+                    before += f.size;
+                    continue;
+                }
+                let agent =
+                    if direct { transcribe::models::agent(Some(None)) } else { transcribe::models::agent(None) };
+                let mut progress = |done: u64, _: u64| {
+                    let all = before + done;
+                    let pct = all * 1000 / total.max(1);
+                    if pct != shown && (last.elapsed().as_millis() >= 200 || all == total) {
+                        shown = pct;
+                        last = Instant::now();
+                        engine.emit("model_progress", json!({"key": set.key, "done": all, "total": total}));
+                    }
+                };
+                result = transcribe::models::download(
+                    &agent,
+                    f.url,
+                    f.size,
+                    f.sha256,
+                    &set.dir.join(f.name),
+                    &cancel,
+                    &mut progress,
+                );
+                if result.is_err() {
+                    break;
+                }
+                before += f.size;
+            }
+            *slot.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            let done = match &result {
+                Ok(()) => json!({"key": set.key, "ok": true}),
+                Err(e) if e.is::<transcribe::Cancelled>() => json!({"key": set.key, "ok": false, "cancelled": true}),
+                Err(e) => {
+                    log::error!("model download {}: {e:#}", set.key);
+                    json!({"key": set.key, "ok": false, "error": format!("{e:#}")})
+                }
+            };
+            log::info!("model download done: {done}");
+            engine.emit("model_done", done);
+            engine.emit("llm", json!({"ok": engine.llm_ready()}));
+        });
+        json!(true)
+    }
+
+    fn cancel_download(&self) -> bool {
+        match &*self.download.lock().unwrap_or_else(|e| e.into_inner()) {
+            Some((_, cancel)) => {
+                cancel.store(true, Ordering::SeqCst);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Deletes a model set (and any piece of a download): true, or an error
+    /// code (`unknown`, `busy` while it is used or downloaded, `io`).
+    fn delete_model(&self, key: Option<&str>) -> Value {
+        let Some(set) = key.and_then(|k| self.models.get(k)) else { return json!("unknown") };
+        let d = self.download.lock().unwrap_or_else(|e| e.into_inner());
+        if d.is_some() || self.engine.phase() != Phase::Idle {
+            return json!("busy");
+        }
+        let mut ok = true;
+        for f in &set.files {
+            for p in [set.dir.join(f.name), part(&set.dir, f)] {
+                match std::fs::remove_file(&p) {
+                    Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                        log::error!("delete {}: {e}", p.display());
+                        ok = false;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        drop(d);
+        log::info!("model deleted: {} ({})", set.key, if ok { "ok" } else { "partly" });
+        self.engine.emit("llm", json!({"ok": self.engine.llm_ready()}));
+        if ok {
+            json!(true)
+        } else {
+            json!("io")
+        }
+    }
+}
+
+/// A track name: one line, 1 to NAME_MAX characters once trimmed.
+fn name(v: &Value) -> Option<&str> {
+    v.as_str()
+        .map(str::trim)
+        .filter(|n| !n.is_empty() && n.chars().count() <= NAME_MAX && !n.chars().any(char::is_control))
 }

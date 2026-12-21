@@ -85,7 +85,7 @@ impl Backends for Real {
     fn load_asr(&self, _settings: &Settings, warn: &mut dyn FnMut(String)) -> Result<AsrPair> {
         let dir = models::whisper_dir();
         if !present(&WHISPER, &dir) {
-            bail!("Le modèle de transcription n'est pas installé.");
+            bail!("Le modèle de transcription n'est pas installé : installez-le dans Réglages, Modèles d'IA.");
         }
         let asr = whisper::WhisperAsr::load(&dir.join(WHISPER.name), true, warn)?;
         let vad = match present(&VAD, &dir) {
@@ -97,7 +97,7 @@ impl Backends for Real {
 
     fn load_llm(&self, _settings: &Settings) -> Result<Box<dyn Llm>> {
         if !self.llm_ready() {
-            bail!("Le modèle de compte-rendu n'est pas installé.");
+            bail!("Le modèle de compte-rendu n'est pas installé : installez-le dans Réglages, Modèles d'IA.");
         }
         let llm = RemoteLlm::spawn(&models::helper(&self.app_dir), &models::llm_dir().join(QWEN.name), 0.2, 0.9)?;
         Ok(Box::new(llm))

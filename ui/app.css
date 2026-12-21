@@ -134,3 +134,28 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--panel);c
 dialog::backdrop{background:#0007}
 @media (max-width:900px){body{grid-template-columns:176px minmax(0,1fr)}.form{grid-template-columns:1fr;gap:6px}.form select{margin-bottom:10px}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important}}
+
+/* réglages */
+.sect{font-size:18px;margin:34px 0 14px;padding-top:18px;border-top:1px solid var(--line)}
+.page > .sect:first-of-type,#settings .notice + .sect{border-top:0;padding-top:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px}
+.card h3{margin:0 0 2px;font-size:16px}
+.card .actions{margin:12px 0 0}
+.mstate{margin-top:10px;font-variant-numeric:tabular-nums}
+.mstate.ok{color:var(--accent-text)}
+.mstate.err{color:var(--err)}
+.bar-track{height:8px;border-radius:99px;background:var(--hover);margin-top:8px;overflow:hidden}
+.bar-fill{height:100%;width:0;background:var(--accent);transition:width .2s}
+.small{font-size:13px;margin-top:10px}
+.form input[type=text],.form input[type=number],.form textarea{width:100%;min-height:40px;padding:7px 12px;border:1px solid var(--line);border-radius:8px;background:var(--panel);font:inherit;color:inherit}
+.form textarea{resize:vertical;line-height:1.45}
+.form input[type=number]{width:110px}
+.form label{align-self:center}
+.inline{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0}
+.check{display:flex;align-items:center;gap:8px;cursor:pointer}
+.check input{width:18px;height:18px;accent-color:var(--accent)}
+.folders code{flex:1;min-width:0;padding:8px 10px;border-radius:8px;background:var(--hover);font:13px/1.4 Consolas,"Cascadia Mono",monospace;overflow-wrap:anywhere}
+.err-text{color:var(--err);margin-top:14px}
+.form .bad{border-color:var(--err)}
+#setForm .actions{margin-bottom:0}

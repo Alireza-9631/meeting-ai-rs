@@ -19,6 +19,8 @@
   <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></symbol>
   <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
   <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6h6l2 2h10v11H3z"/></symbol>
 </svg>
 
 <aside class="side">
@@ -26,6 +28,7 @@
   <nav aria-label="Navigation">
     <button class="nav" data-go="home"><svg><use href="#i-home"/></svg>Accueil</button>
     <button class="nav" data-go="record"><svg><use href="#i-mic"/></svg>Enregistrer<span class="live" id="navLive" hidden aria-label="enregistrement en cours"></span></button>
+    <button class="nav" data-go="settings"><svg><use href="#i-gear"/></svg>Réglages</button>
   </nav>
   <div class="foot">
     <div class="state" role="status"><span class="dot" id="dot"></span><span id="status">Démarrage…</span></div>
@@ -70,7 +73,7 @@
       </div>
       <p class="notice" id="noMic" hidden><svg><use href="#i-alert"/></svg><span>Aucun micro trouvé : seul le son du PC sera enregistré. Branchez un micro puis « Actualiser les périphériques » pour vous enregistrer aussi.</span></p>
       <p class="notice" id="conflict" role="alert" hidden><svg><use href="#i-alert"/></svg><span>La sortie et le micro sont le même casque : Windows coupera le son des autres. Choisissez le micro du PC.</span></p>
-      <p class="notice" id="noLlm" hidden><svg><use href="#i-alert"/></svg><span class="grow">Le modèle de compte-rendu n'est pas installé : l'enregistrement et la transcription fonctionnent, mais pas le compte-rendu.</span><button class="btn" id="checkLlm">Vérifier</button></p>
+      <p class="notice" id="noLlm" hidden><svg><use href="#i-alert"/></svg><span class="grow">Le modèle de compte-rendu n'est pas installé : l'enregistrement et la transcription fonctionnent, mais pas le compte-rendu.</span><button class="btn" id="checkLlm">Installer</button></p>
       <p class="sub consent">Prévenez les participants avant d'enregistrer.</p>
       <div class="actions"><button class="btn primary big" id="start"><svg><use href="#i-mic"/></svg>Commencer</button><button class="btn" id="refresh">Actualiser les périphériques</button></div>
     </div>
@@ -134,6 +137,65 @@
         <div class="actions" id="tActs" hidden><button class="btn primary" id="tSave">Enregistrer</button><button class="btn" id="tCancel">Annuler</button></div>
       </article>
     </div>
+  </section>
+  <section id="settings" class="page" aria-labelledby="setHead" hidden>
+    <header class="head"><div class="grow"><h1 id="setHead">Réglages</h1><p class="sub">Tout reste sur ce PC.</p></div></header>
+    <p class="notice" id="setBusy" hidden><svg><use href="#i-alert"/></svg><span>Un enregistrement ou un traitement est en cours : les réglages se modifient ensuite.</span></p>
+
+    <h2 class="sect">Modèles d'IA</h2>
+    <div class="cards">
+      <div class="card" id="mc-asr">
+        <h3>Transcription</h3><p class="sub">Whisper large-v3-turbo, avec la détection de la voix.</p>
+        <p class="mstate" id="ms-asr" role="status"></p>
+        <div class="bar-track" id="mb-asr" hidden><div class="bar-fill" id="mf-asr"></div></div>
+        <div class="actions"><button class="btn primary" id="md-asr">Télécharger</button><button class="btn" id="mx-asr" hidden>Annuler</button><button class="btn" id="mr-asr" hidden>Supprimer</button></div>
+      </div>
+      <div class="card" id="mc-llm">
+        <h3>Compte-rendu</h3><p class="sub">Qwen3.5-9B, lancé seulement pour rédiger.</p>
+        <p class="mstate" id="ms-llm" role="status"></p>
+        <div class="bar-track" id="mb-llm" hidden><div class="bar-fill" id="mf-llm"></div></div>
+        <div class="actions"><button class="btn primary" id="md-llm">Télécharger</button><button class="btn" id="mx-llm" hidden>Annuler</button><button class="btn" id="mr-llm" hidden>Supprimer</button></div>
+      </div>
+    </div>
+    <p class="sub small">Les modèles viennent de Hugging Face ; seul le fichier est demandé. Un téléchargement coupé reprend où il s'est arrêté.</p>
+
+    <form id="setForm" novalidate>
+      <h2 class="sect">Enregistrement</h2>
+      <div class="form">
+        <label for="sNameMe">Nom de votre piste</label><input type="text" id="sNameMe" autocomplete="off">
+        <label for="sNameOthers">Nom du son du PC</label><input type="text" id="sNameOthers" autocomplete="off">
+        <label for="sAutostop">Arrêt automatique</label><div class="inline"><input type="number" id="sAutostop" min="0" step="1" inputmode="numeric"><span class="sub">minutes (0 = jamais)</span></div>
+        <span></span><label class="check"><input type="checkbox" id="sWarn">Prévenir si la sortie et le micro sont le même casque</label>
+      </div>
+      <p class="sub small">Les périphériques se choisissent sur la page Enregistrer.</p>
+
+      <h2 class="sect">Transcription</h2>
+      <div class="form">
+        <label for="sLanguage">Langue parlée</label><select id="sLanguage"></select>
+        <label for="sMode">Après la réunion</label>
+        <select id="sMode">
+          <option value="manual">Garder l'enregistrement, ne rien lancer</option>
+          <option value="ask">Demander avant chaque étape</option>
+          <option value="auto">Transcrire et résumer automatiquement</option>
+        </select>
+      </div>
+
+      <h2 class="sect">Compte-rendu</h2>
+      <div class="form">
+        <label for="sPreset">Modèle de consigne</label><select id="sPreset"></select>
+        <label for="sPrompt">Consigne</label><textarea id="sPrompt" rows="7" spellcheck="true"></textarea>
+      </div>
+
+      <p class="err-text" id="setErr" role="alert" hidden></p>
+      <div class="actions"><button class="btn primary" id="setSave" type="submit">Enregistrer les réglages</button><button class="btn" id="setUndo" type="button">Annuler les modifications</button></div>
+    </form>
+
+    <h2 class="sect">Dossiers</h2>
+    <div class="form folders">
+      <span>Enregistrements</span><div class="inline"><code id="sRecDir"></code><button class="btn" id="sRecPick"><svg><use href="#i-folder"/></svg>Changer…</button></div>
+      <span>Comptes-rendus</span><div class="inline"><code id="sOutDir"></code><button class="btn" id="sOutPick"><svg><use href="#i-folder"/></svg>Changer…</button></div>
+    </div>
+    <p class="sub small">Les réunions déjà enregistrées restent dans l'ancien dossier.</p>
   </section>
 </main>
 

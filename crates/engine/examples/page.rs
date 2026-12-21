@@ -5,7 +5,10 @@
 //!
 //! then open http://127.0.0.1:8765/. `bridge.js` is replaced by one that
 //! posts each call to `/call`. Meetings go to a temporary folder.
-//! With `MEETINGAI_DEMO_NO_MIC=1` the PC has no microphone.
+//! With `MEETINGAI_DEMO_NO_MIC=1` the PC has no microphone. The models are
+//! small fake files that this server sends slowly (`/model/<name>`), the
+//! folder dialog answers a folder in the temporary folder, and with
+//! `MEETINGAI_DEMO_MODELS=1` the models are installed at the start.
 
 #[path = "../tests/support/mod.rs"]
 mod support;
@@ -16,8 +19,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use engine::api::{Api, Host};
+use engine::models::{ModelFile, ModelSet, Models};
 use engine::Engine;
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 
 const BRIDGE: &str = r#""use strict";
 (() => {
@@ -34,7 +39,7 @@ const BRIDGE: &str = r#""use strict";
 })();
 "#;
 
-struct Demo(Option<PathBuf>);
+struct Demo(Option<PathBuf>, PathBuf);
 
 impl Host for Demo {
     fn pick_audio(&self) -> Option<PathBuf> {
@@ -42,6 +47,52 @@ impl Host for Demo {
     }
     fn close(&self) {
         eprintln!("[page] the window would close now");
+    }
+    fn pick_folder(&self, _start: &Path) -> Option<PathBuf> {
+        std::fs::create_dir_all(&self.1).ok()?;
+        Some(self.1.clone())
+    }
+}
+
+/// The bytes of a fake model of `size` bytes.
+fn fake(size: u64) -> Vec<u8> {
+    (0..size).map(|i| (i * 31 % 251) as u8).collect()
+}
+
+/// A fake model file served by this server.
+fn fake_model(port: &str, name: &str, size: u64) -> ModelFile {
+    let sha: String = Sha256::digest(fake(size)).iter().map(|b| format!("{b:02x}")).collect();
+    let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
+    ModelFile {
+        name: leak(name.into()),
+        url: leak(format!("http://127.0.0.1:{port}/model/{name}")),
+        size,
+        sha256: leak(sha),
+    }
+}
+
+/// Sends a fake model from `from` on, 64 KB every 20 ms, so the progress
+/// bar can be seen.
+fn send_model(s: &mut TcpStream, size: u64, from: u64) {
+    let body = fake(size);
+    let from = from.min(size) as usize;
+    let (code, range) = if from > 0 {
+        ("206 Partial Content", format!("Content-Range: bytes {from}-{}/{size}\r\n", size - 1))
+    } else {
+        ("200 OK", String::new())
+    };
+    let head = format!(
+        "HTTP/1.1 {code}\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\n{range}Connection: close\r\n\r\n",
+        size as usize - from
+    );
+    if s.write_all(head.as_bytes()).is_err() {
+        return;
+    }
+    for c in body[from..].chunks(64 * 1024) {
+        if s.write_all(c).is_err() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
     }
 }
 
@@ -60,13 +111,18 @@ fn serve(mut s: TcpStream, api: &Api, ui: &Path) {
         return;
     }
     let mut len = 0;
+    let mut from = 0u64;
     loop {
         let mut h = String::new();
         if r.read_line(&mut h).is_err() || h.trim().is_empty() {
             break;
         }
-        if let Some(v) = h.to_ascii_lowercase().strip_prefix("content-length:") {
+        let low = h.to_ascii_lowercase();
+        if let Some(v) = low.strip_prefix("content-length:") {
             len = v.trim().parse().unwrap_or(0);
+        }
+        if let Some(v) = low.strip_prefix("range: bytes=") {
+            from = v.trim().trim_end_matches('-').parse().unwrap_or(0);
         }
     }
     let mut parts = first.split_whitespace();
@@ -81,6 +137,13 @@ fn serve(mut s: TcpStream, api: &Api, ui: &Path) {
             Err(e) => reply(&mut s, "400 Bad Request", "application/json", json!(e).to_string().as_bytes()),
         }
         return;
+    }
+    if let Some(m) = path.strip_prefix("/model/") {
+        let size = MODEL_SIZES.iter().find(|x| x.0 == m).map(|x| x.1);
+        return match size {
+            Some(size) => send_model(&mut s, size, from),
+            None => reply(&mut s, "404 Not Found", "text/plain", b"not found"),
+        };
     }
     let name = match path {
         "/" => "index.html",
@@ -101,6 +164,10 @@ fn serve(mut s: TcpStream, api: &Api, ui: &Path) {
     }
 }
 
+/// The fake models: Whisper, the voice detection, the summary model.
+const MODEL_SIZES: [(&str, u64); 3] =
+    [("whisper-demo.bin", 6 << 20), ("vad-demo.bin", 200 << 10), ("qwen-demo.gguf", 12 << 20)];
+
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let port = a.first().map_or("8765", String::as_str);
@@ -110,14 +177,32 @@ fn main() {
     let mut s = meetingai_core::config::defaults();
     s.insert("record_dir".into(), json!(dir.path().join("rec").to_string_lossy()));
     s.insert("output_dir".into(), json!(dir.path().join("out").to_string_lossy()));
-    let demo = support::Demo { word_ms: 60, ..Default::default() };
+    let llm_file = dir.path().join("models/llm").join(MODEL_SIZES[2].0);
+    let demo = support::Demo { word_ms: 60, llm_file: Some(llm_file), ..Default::default() };
     // MEETINGAI_DEMO_NO_MIC=1: a PC without a microphone
     if std::env::var_os("MEETINGAI_DEMO_NO_MIC").is_some() {
         demo.has_mic.store(false, std::sync::atomic::Ordering::SeqCst);
     }
     let engine = Engine::new(Box::new(demo), s, Some(dir.path().join("config.json")));
     engine.refresh_devices();
-    let api = Arc::new(Api::new(engine, Box::new(Demo(import)), "0.0.0-demo"));
+    let file = |i: usize| fake_model(port, MODEL_SIZES[i].0, MODEL_SIZES[i].1);
+    let models = Models {
+        sets: vec![
+            ModelSet { key: "asr", dir: dir.path().join("models/whisper"), files: vec![file(0), file(1)] },
+            ModelSet { key: "llm", dir: dir.path().join("models/llm"), files: vec![file(2)] },
+        ],
+        direct: true,
+    };
+    if std::env::var_os("MEETINGAI_DEMO_MODELS").is_some() {
+        for set in &models.sets {
+            std::fs::create_dir_all(&set.dir).unwrap();
+            for f in &set.files {
+                std::fs::write(set.dir.join(f.name), fake(f.size)).unwrap();
+            }
+        }
+    }
+    let host = Demo(import, dir.path().join("Dossier choisi"));
+    let api = Arc::new(Api::new(engine, Box::new(host), "0.0.0-demo").with_models(models));
     let l = TcpListener::bind(format!("127.0.0.1:{port}")).unwrap();
     eprintln!("[page] http://127.0.0.1:{port}/  (meetings in {})", dir.path().display());
     for s in l.incoming().flatten() {
