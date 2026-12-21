@@ -88,10 +88,11 @@ Assistant de premier lancement (périphériques, modèles, essai de 8 s) et
 compte-rendu lisible (titres, listes, tableaux) écrits, section 14, essayés
 sur le PC le 21 décembre. Annulation d'écho (haut-parleurs : le micro entend les
 autres) avant Whisper, section 15, essayée sur le PC le 21 décembre (haut-
-parleurs et casque). M6 en cours (section 16) : mises à jour signées avec retour en
-arrière, lanceur, installateur, licences écrits et testés ici ; à faire sur
-le PC : clé de signature, Inno Setup, première version, installation, mise
-à jour et retour en arrière. Idées : `docs/todo.md`.
+parleurs et casque). M6 fait (section 16) : mises à jour signées avec retour en
+arrière, lanceur, installateur, licences ; installation 0.1.0, mise à jour
+0.1.1 et retour en arrière (0.1.2 cassée écartée) essayés sur le PC le
+21 décembre. Prochaine version publiée : 0.1.3 au moins. Signature du code
+non faite (certificat payant). Idées : `docs/todo.md`.
 
 M0 fait sur le PC DE BUREAU (19 décembre, réunion de 25 min en français) :
 whisper.cpp large-v3-turbo 20,8 s en tout (73× temps réel), compte-rendu
@@ -117,6 +118,6 @@ Q1 (test de qualité) fait : `quality/reunion-lerian-nti-25min.facts.json`
 vérifié sur la transcription ; scores 82 % et 86 % (les deux donnent le
 recrutement au président au lieu de Nicolas). À lancer avec
 `run-m0.ps1 -Facts quality\reunion-lerian-nti-25min.facts.json`.
-Prochaine étape : finir M6 sur le PC.
+Prochaine étape : M7 (remplacer l'application Python).
 Plus tard, refaire M0 sur le portable (8 Go) pour vérifier que les modèles
 y tiennent.

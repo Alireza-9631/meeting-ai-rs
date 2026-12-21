@@ -514,6 +514,22 @@ runs in `meetingai-llm`, which must sit next to `meetingai.exe`.
   ignore case, so it overwrote the app (291 KB « app »). It is now built as
   `meetingai-launcher.exe` (the installer names it `MeetingAI.exe`), and
   the build script refuses an app or helper under 10 MB.
+- **Tried on the PC** (21 December, versions in the releases folder):
+  - Install of 0.1.0 with `MeetingAI-rs-Setup-0.1.0.exe` (564 MB; the
+    update archive is 193 MB): `current.txt` and `started.txt` 0.1.0,
+    `source.txt` the releases folder, the three CUDA DLLs in
+    `components\cuda`, models and settings already there (no assistant).
+  - Update to 0.1.1 (`build-release.ps1 -Version 0.1.1 -UpdateOnly`): found
+    at the next start, ready 6 s later, « Redémarrer maintenant » opened
+    0.1.1, which was confirmed; 0.1.0 kept as the fallback.
+  - Rollback: a 0.1.2 signed like a real one but whose app exits at once
+    (`whoami.exe` renamed). After the restart the launcher wrote 0.1.2 in
+    `bad.txt`, reopened 0.1.1 by itself and removed `versions\0.1.2`; at
+    the following starts 0.1.2 was not offered again. The broken archive
+    was then taken out of the releases folder and `latest.json` put back
+    to 0.1.1; the next real version is 0.1.3 (this PC refuses 0.1.2).
+  - The app looks for a version at start and every 6 h: a version
+    published while it is open is offered at the latest 6 h later.
 - **Code signing** needs a certificate (paid): not done; the installer
   script takes a `SignTool` when there is one.
 - Tests: 15 updater, 8 launcher choice, 3 with the real launcher program
