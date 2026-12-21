@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::{bail, Result};
@@ -22,6 +22,10 @@ use transcribe::{Asr, Piece};
 struct Knobs {
     asr_fails: AtomicBool,
     no_devices: AtomicBool,
+    /// Outputs but no microphone at all.
+    no_mics: AtomicBool,
+    /// The mic label each recording was opened with.
+    opened_mic: Mutex<Vec<Option<String>>>,
     /// The summary model writes slowly until cancelled.
     llm_slow: AtomicBool,
     asr_loads: AtomicUsize,
@@ -44,17 +48,20 @@ impl Backends for Fakes {
         }
         Ok(DeviceList {
             outputs: vec![dev("Haut-parleurs   ·a1", "Haut-parleurs"), dev("Casque   ·b2", "Casque")],
-            mics: vec![dev("Micro interne   ·c3 (mono)", "Micro interne"), dev("Casque   ·d4 (mono)", "Casque")],
+            mics: if self.knobs.no_mics.load(Ordering::SeqCst) {
+                vec![]
+            } else {
+                vec![dev("Micro interne   ·c3 (mono)", "Micro interne"), dev("Casque   ·d4 (mono)", "Casque")]
+            },
             // not the first one: the default must be picked by name
             default_output: Some("Casque   ·b2".into()),
-            default_mic: Some("Micro interne   ·c3 (mono)".into()),
+            default_mic: (!self.knobs.no_mics.load(Ordering::SeqCst)).then(|| "Micro interne   ·c3 (mono)".into()),
         })
     }
-    fn open(&self, _output: &str, _mic: &str) -> (Box<dyn Device>, Box<dyn Device>) {
-        (
-            Box::new(Tone { hz: 330.0, amp: 0.3, clock: self.clock.clone() }),
-            Box::new(Tone { hz: 440.0, amp: 0.3, clock: self.clock.clone() }),
-        )
+    fn open(&self, _output: &str, mic: Option<&str>) -> (Box<dyn Device>, Option<Box<dyn Device>>) {
+        self.knobs.opened_mic.lock().unwrap().push(mic.map(String::from));
+        let mic = mic.map(|_| Box::new(Tone { hz: 440.0, amp: 0.3, clock: self.clock.clone() }) as Box<dyn Device>);
+        (Box::new(Tone { hz: 330.0, amp: 0.3, clock: self.clock.clone() }), mic)
     }
     fn clock(&self) -> Arc<dyn Clock> {
         self.clock.clone()
@@ -380,6 +387,48 @@ fn no_device_no_recording() {
     assert!(r.has("toast", json!({"msg": "Périphériques invalides", "kind": "err"})));
     assert_eq!(r.e.phase(), Phase::Idle);
     assert!(library::meetings(&r.root()).is_empty());
+}
+
+#[test]
+fn without_a_mic_the_pc_sound_alone_is_recorded_and_transcribed() {
+    let mut r = rig("auto");
+    r.knobs.no_mics.store(true, Ordering::SeqCst);
+    r.e.refresh_devices();
+    let st = r.e.state();
+    assert_eq!(st["mics"], json!([]));
+    assert_eq!(st["mic"], json!("Micro interne   ·c3 (mono)"), "the saved mic is kept for when it comes back");
+    r.record(1.0);
+    r.wait_event("finished", json!({}));
+    r.wait_idle();
+    assert_eq!(*r.knobs.opened_mic.lock().unwrap(), [None]);
+    let s = r.meeting();
+    assert_eq!(s.state(), "summarized");
+    let (text, segs) = s.transcript().unwrap();
+    assert!(text.contains("Autres: Phrase") && !text.contains("Moi:"), "{text}");
+    assert_eq!(segs.as_array().unwrap().len(), 1);
+    let audio = files(&s.folder);
+    assert!(audio.iter().any(|f| f.ends_with("_speaker.opus")), "{audio:?}");
+    assert!(!audio.iter().any(|f| f.contains("_mic.")), "{audio:?}");
+    assert!(!r.names().contains(&"track_lost".to_string()));
+    // the mic comes back: both tracks again, with the saved mic
+    r.knobs.no_mics.store(false, Ordering::SeqCst);
+    r.record(0.3);
+    r.wait_idle();
+    assert_eq!(r.knobs.opened_mic.lock().unwrap()[1].as_deref(), Some("Micro interne   ·c3 (mono)"));
+}
+
+#[test]
+fn without_a_mic_the_headset_check_does_not_block() {
+    let mut r = rig_with("manual", |s| {
+        s.insert("speaker_label".into(), json!("Casque   ·b2"));
+        s.insert("mic_label".into(), json!("Casque   ·d4 (mono)"));
+    });
+    assert_eq!(r.e.state()["conflict"], json!(true));
+    r.knobs.no_mics.store(true, Ordering::SeqCst);
+    r.record(0.3);
+    r.wait_idle();
+    assert!(!r.names().contains(&"device_refused".to_string()));
+    assert_eq!(library::meetings(&r.root()).len(), 1);
 }
 
 #[test]

@@ -245,13 +245,13 @@ pub struct Recorder {
 }
 
 impl Recorder {
-    /// Creates the session and starts both tracks. Events arrive on the
-    /// returned receiver.
+    /// Creates the session and starts both tracks (only "Autres" without a
+    /// mic: no `*_mic.*` file then). Events arrive on the returned receiver.
     pub fn start(
         root: &Path,
         cfg: Config,
         spk: Box<dyn Device>,
-        mic: Box<dyn Device>,
+        mic: Option<Box<dyn Device>>,
         clock: Arc<dyn Clock>,
     ) -> std::result::Result<(Self, Receiver<Event>), StartError> {
         let (tx, rx) = mpsc::channel();
@@ -284,7 +284,12 @@ impl Recorder {
 
         // each track opens its device in its own thread and says how it went
         let (opened_tx, opened_rx) = mpsc::channel();
-        for (track, dev, gain) in [(Track::Spk, spk, cfg.gain_spk), (Track::Mic, mic, cfg.gain_mic)] {
+        let mut tracks = vec![(Track::Spk, spk, cfg.gain_spk)];
+        if let Some(mic) = mic {
+            tracks.push((Track::Mic, mic, cfg.gain_mic));
+        }
+        let count = tracks.len();
+        for (track, dev, gain) in tracks {
             let folder = r.session.lock().unwrap().folder.clone();
             let path = folder.join(format!("{}_{}_{}.opus", cfg.prefix, ts, track.file_tag()));
             let writer = match OpusWriter::create(&path, cfg.bitrate) {
@@ -310,9 +315,9 @@ impl Recorder {
                 .map_err(|e| StartError::Io(e.into()))?;
             r.workers.push(h);
         }
-        let mut errors = [String::new(), String::new()];
+        let mut errors = [String::new(), "aucun micro".to_string()];
         let mut ok = 0;
-        for _ in 0..2 {
+        for _ in 0..count {
             match opened_rx.recv_timeout(Duration::from_secs(10)) {
                 Ok((_, Ok(()))) => ok += 1,
                 Ok((t, Err(e))) => errors[t.index()] = e,

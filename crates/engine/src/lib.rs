@@ -89,8 +89,8 @@ pub struct DeviceList {
 /// What the engine needs from the machine: devices and models.
 pub trait Backends: Send + Sync + 'static {
     fn devices(&self) -> Result<DeviceList>;
-    /// The devices behind two labels (PC sound, microphone).
-    fn open(&self, output: &str, mic: &str) -> (Box<dyn Device>, Box<dyn Device>);
+    /// The devices behind the labels (PC sound, microphone if there is one).
+    fn open(&self, output: &str, mic: Option<&str>) -> (Box<dyn Device>, Option<Box<dyn Device>>);
     fn clock(&self) -> Arc<dyn Clock> {
         Arc::new(RealClock::default())
     }
@@ -436,7 +436,11 @@ impl Engine {
             let st = self.st();
             let s = text(&st.settings, "speaker_label").to_string();
             let m = text(&st.settings, "mic_label").to_string();
-            let valid = st.devices.outputs.iter().any(|d| d.label == s) && st.devices.mics.iter().any(|d| d.label == m);
+            // no mic at all on the PC: only the PC sound is recorded
+            let mics = &st.devices.mics;
+            let m = (!mics.is_empty()).then_some(m);
+            let valid = st.devices.outputs.iter().any(|d| d.label == s)
+                && m.as_ref().is_none_or(|m| mics.iter().any(|d| &d.label == m));
             if !valid {
                 drop(st);
                 self.toast("Périphériques invalides", "err");
@@ -444,6 +448,9 @@ impl Engine {
             }
             (s, m, st.settings.clone())
         };
+        if mic.is_none() {
+            log::info!("no microphone: recording the PC sound only");
+        }
         if flag(&settings, "warn_same_device") && self.check_conflict() {
             log::warn!("refused: the same headset for the PC sound and the mic");
             self.emit("device_refused", json!({}));
@@ -453,7 +460,7 @@ impl Engine {
         self.save_config();
         self.0.ctl.cancel.store(false, Ordering::SeqCst);
         self.0.ctl.pause.store(false, Ordering::SeqCst);
-        let (out, inp) = self.0.back.open(&spk, &mic);
+        let (out, inp) = self.0.back.open(&spk, mic.as_deref());
         let cfg = recorder::Config::from_settings(&settings);
         let root = paths::record_dir(text(&settings, "record_dir"));
         let (rec, events) = match Recorder::start(&root, cfg, out, inp, self.0.back.clock()) {

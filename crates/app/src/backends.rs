@@ -61,21 +61,24 @@ impl Backends for Real {
         bail!("les périphériques audio ne sont lus que sous Windows")
     }
 
-    fn open(&self, output: &str, mic: &str) -> (Box<dyn Device>, Box<dyn Device>) {
+    fn open(&self, output: &str, mic: Option<&str>) -> (Box<dyn Device>, Option<Box<dyn Device>>) {
         let map = self.endpoints.lock().unwrap_or_else(|e| e.into_inner());
         let find = |label: &str| map.get(label).cloned().unwrap_or_default();
-        let ((oid, oname), (mid, mname)) = (find(output), find(mic));
+        let (oid, oname) = find(output);
+        let mic = mic.map(find);
         #[cfg(windows)]
         {
             use recorder::wasapi::Wasapi;
             let id = |s: String| Some(s).filter(|s| !s.is_empty());
-            (Box::new(Wasapi::output(id(oid), &oname)), Box::new(Wasapi::mic(id(mid), &mname)))
+            let mic = mic.map(|(mid, mname)| Box::new(Wasapi::mic(id(mid), &mname)) as Box<dyn Device>);
+            (Box::new(Wasapi::output(id(oid), &oname)), mic)
         }
         #[cfg(not(windows))]
         {
-            let _ = (oid, mid);
+            let _ = oid;
             use recorder::device::Fake;
-            (Box::new(Fake::new(&oname)), Box::new(Fake::new(&mname)))
+            let mic = mic.map(|(_, mname)| Box::new(Fake::new(&mname)) as Box<dyn Device>);
+            (Box::new(Fake::new(&oname)), mic)
         }
     }
 

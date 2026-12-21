@@ -586,6 +586,10 @@
     devices: d => {
       options("speaker", d.speakers, d.speaker, devices(d.speakers));
       options("mic", d.mics, d.mic, devices(d.mics));
+      // pas de micro : seul le son du PC est enregistré
+      const none = !d.mics.length;
+      for (const id of ["mic", "micLabel", "t-mic"]) show(id, !none);
+      show("noMic", none);
     },
     track_lost: d => show("l-" + d.track, true),
     track_back: d => show("l-" + d.track, false),

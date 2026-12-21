@@ -58,7 +58,7 @@
     <div id="setup">
       <header class="head"><div class="grow"><h1 id="recHead">Nouvel enregistrement</h1><p class="sub">Vérifiez les périphériques, puis commencez.</p></div></header>
       <div class="form">
-        <label for="mic">Votre micro</label><select id="mic"></select>
+        <label for="mic" id="micLabel">Votre micro</label><select id="mic"></select>
         <label for="speaker">Le son des autres</label><select id="speaker"></select>
         <label for="language">Langue parlée</label><select id="language"></select>
         <label for="mode">Après la réunion</label>
@@ -68,6 +68,7 @@
           <option value="auto">Transcrire et résumer automatiquement</option>
         </select>
       </div>
+      <p class="notice" id="noMic" hidden><svg><use href="#i-alert"/></svg><span>Aucun micro trouvé : seul le son du PC sera enregistré. Branchez un micro puis « Actualiser les périphériques » pour vous enregistrer aussi.</span></p>
       <p class="notice" id="conflict" role="alert" hidden><svg><use href="#i-alert"/></svg><span>La sortie et le micro sont le même casque : Windows coupera le son des autres. Choisissez le micro du PC.</span></p>
       <p class="notice" id="noLlm" hidden><svg><use href="#i-alert"/></svg><span class="grow">Le modèle de compte-rendu n'est pas installé : l'enregistrement et la transcription fonctionnent, mais pas le compte-rendu.</span><button class="btn" id="checkLlm">Vérifier</button></p>
       <p class="sub consent">Prévenez les participants avant d'enregistrer.</p>
@@ -76,7 +77,7 @@
 
     <div id="live" hidden>
       <div class="clock"><p class="sub" id="liveLabel">Enregistrement en cours</p><div id="time" role="timer" aria-live="off">00:00:00</div></div>
-      <div class="track"><span class="name">Moi</span><div class="meter" id="m-mic"></div><span class="lost" id="l-mic" hidden>Piste perdue</span></div>
+      <div class="track" id="t-mic"><span class="name">Moi</span><div class="meter" id="m-mic"></div><span class="lost" id="l-mic" hidden>Piste perdue</span></div>
       <div class="track"><span class="name">Autres</span><div class="meter" id="m-spk"></div><span class="lost" id="l-spk" hidden>Piste perdue</span></div>
       <div class="actions center">
         <button class="btn" id="pause">Pause</button>

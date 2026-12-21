@@ -346,6 +346,23 @@ runs in `meetingai-llm`, which must sit next to `meetingai.exe`.
   minutes. **The M0 and M4 figures for Qwen3.5 (9.6 s, 11.2 s, 20/22 facts)
   were probably made with thinking on**: re-run the quality test on the PC.
 
+- **First run on the desktop PC** (21 December): `scripts/run-app.ps1` built
+  the app and `meetingai-llm` with CUDA and started the app. The device
+  labels matched the Python app's. A WASAPI test with `capture` played a
+  sentence through the speakers (Windows' French voice) while recording:
+  Whisper (CUDA, 0.4 s) found the same sentence word for word on both
+  tracks, a tenth of a second apart. The webcam mic heard the speakers,
+  which is the echo of todo Q8.
+- **A PC with no microphone records the PC sound only** (the user's
+  choice): the desktop PC has no mic until one is plugged in. The recorder
+  then has one track (`*_speaker.*` only, like an import, which both apps
+  already read), no "track lost" for the mic, and the page says « Aucun
+  micro trouvé : seul le son du PC sera enregistré » in place of the mic
+  list. The saved mic is kept in `config.json`, so it is used again once it
+  is plugged back in. A chosen mic that is missing while others are there
+  is still refused. Tests: 2 recorder, 2 engine, page checked in Chromium
+  (`MEETINGAI_DEMO_NO_MIC=1`); 6 injected bugs, all caught.
+
 ## Still open (from the roadmap)
 
 - Minimum PC (GPU VRAM, RAM) — from the Windows numbers above (8 GB reference).

@@ -68,14 +68,15 @@ Windows seul (WASAPI), que la commande Linux ne voit pas : le vérifier avec
   test, voir decisions.md section 8), chargés l'un après l'autre. Pas de
   comparaison d'autres modèles ; `run-m0.ps1` ne mesure plus que ces deux-là.
 
-## État (20 décembre 2026)
-Fait : M1 core, M2 enregistreur (vrai WASAPI pas encore essayé), M4
+## État (21 décembre 2026)
+Fait : M1 core, M2 enregistreur, M4
 compte-rendu, M3 transcription (whisper.cpp, decisions.md section 10 ;
 essayée sur le PC le 20 décembre : 20,3 s pour 25 min, 165 lignes ;
 compte-rendu tiré de cette transcription : 20/22 faits, 0 faux).
 M5 en cours : moteur (`crates/engine`) fait ; appli Tauri branchée
-(`crates/app`, essayée ici sous Linux, pas encore sur le PC) ; puis la page
-Réglages, l'assistant de premier lancement. Idées : `docs/todo.md`.
+(`crates/app`) lancée sur le PC le 21 décembre (vrai WASAPI essayé : les deux
+pistes transcrites) ; sans micro, seul le son du PC est enregistré. Reste :
+la page Réglages, l'assistant de premier lancement. Idées : `docs/todo.md`.
 
 M0 fait sur le PC DE BUREAU (19 décembre, réunion de 25 min en français) :
 whisper.cpp large-v3-turbo 20,8 s en tout (73× temps réel), compte-rendu

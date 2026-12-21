@@ -19,11 +19,18 @@ pub struct Demo {
     /// Pause between two words of the minutes (0 in tests).
     pub word_ms: u64,
     pub llm_ready: Arc<AtomicBool>,
+    /// False: the PC has no microphone at all.
+    pub has_mic: Arc<AtomicBool>,
 }
 
 impl Default for Demo {
     fn default() -> Self {
-        Self { clock: Arc::new(RealClock::default()), word_ms: 0, llm_ready: Arc::new(AtomicBool::new(true)) }
+        Self {
+            clock: Arc::new(RealClock::default()),
+            word_ms: 0,
+            llm_ready: Arc::new(AtomicBool::new(true)),
+            has_mic: Arc::new(AtomicBool::new(true)),
+        }
     }
 }
 
@@ -33,21 +40,21 @@ fn dev(label: &str, name: &str) -> DeviceInfo {
 
 impl Backends for Demo {
     fn devices(&self) -> Result<DeviceList> {
+        let mic = self.has_mic.load(Ordering::SeqCst);
         Ok(DeviceList {
             outputs: vec![dev("Haut-parleurs   ·a1b2c3", "Haut-parleurs"), dev("Casque   ·d4e5f6", "Casque")],
-            mics: vec![
-                dev("Micro interne   ·0a0b0c (mono)", "Micro interne"),
-                dev("Casque   ·1a1b1c (mono)", "Casque"),
-            ],
+            mics: if mic {
+                vec![dev("Micro interne   ·0a0b0c (mono)", "Micro interne"), dev("Casque   ·1a1b1c (mono)", "Casque")]
+            } else {
+                vec![]
+            },
             default_output: Some("Haut-parleurs   ·a1b2c3".into()),
-            default_mic: Some("Micro interne   ·0a0b0c (mono)".into()),
+            default_mic: mic.then(|| "Micro interne   ·0a0b0c (mono)".into()),
         })
     }
-    fn open(&self, _output: &str, _mic: &str) -> (Box<dyn Device>, Box<dyn Device>) {
-        (
-            Box::new(Tone { hz: 330.0, amp: 0.3, clock: self.clock.clone() }),
-            Box::new(Tone { hz: 440.0, amp: 0.2, clock: self.clock.clone() }),
-        )
+    fn open(&self, _output: &str, mic: Option<&str>) -> (Box<dyn Device>, Option<Box<dyn Device>>) {
+        let mic = mic.map(|_| Box::new(Tone { hz: 440.0, amp: 0.2, clock: self.clock.clone() }) as Box<dyn Device>);
+        (Box::new(Tone { hz: 330.0, amp: 0.3, clock: self.clock.clone() }), mic)
     }
     fn clock(&self) -> Arc<dyn Clock> {
         self.clock.clone()

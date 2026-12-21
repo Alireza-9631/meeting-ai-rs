@@ -30,7 +30,8 @@ order: Q1, then Q2 + Q3, then Q4.
   d'avoir regardé") and repeated lines on silence or music.
 - [ ] **Q8. Echo between the tracks**: without a headset the mic also hears
   the others; drop overlapping identical text, or echo cancellation in the
-  recorder.
+  recorder. Seen on the desktop PC (21 December): the webcam mic gave the
+  same sentence as the PC sound, about 0.1 s later.
 
 ## Speed
 

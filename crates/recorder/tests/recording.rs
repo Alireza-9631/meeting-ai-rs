@@ -38,9 +38,20 @@ impl Rig {
     }
 
     fn try_start(cfg: Config, spk: Fake, mic: Fake) -> Result<Self, (StartError, tempfile::TempDir)> {
+        Self::try_start_with(cfg, spk, mic, true)
+    }
+
+    /// `use_mic` false: the PC has no microphone, only "Autres" is recorded.
+    fn try_start_with(
+        cfg: Config,
+        spk: Fake,
+        mic: Fake,
+        use_mic: bool,
+    ) -> Result<Self, (StartError, tempfile::TempDir)> {
         let dir = tempfile::tempdir().unwrap();
         let clock = Arc::new(ManualClock::default());
-        match Recorder::start(dir.path(), cfg, Box::new(spk.clone()), Box::new(mic.clone()), clock.clone()) {
+        let m = use_mic.then(|| Box::new(mic.clone()) as Box<dyn recorder::Device>);
+        match Recorder::start(dir.path(), cfg, Box::new(spk.clone()), m, clock.clone()) {
             Ok((rec, events)) => Ok(Self { clock, spk, mic, rec: Some(rec), events, seen: Vec::new(), dir }),
             Err(e) => Err((e, dir)),
         }
@@ -191,6 +202,48 @@ fn one_missing_device_at_start_still_records_the_other() {
 }
 
 #[test]
+fn without_a_mic_only_the_pc_sound_is_recorded() {
+    let t = Instant::now();
+    let mut r =
+        Rig::try_start_with(Config::default(), Fake::new("HP"), Fake::new("Micro"), false).map_err(|e| e.0).unwrap();
+    assert!(t.elapsed() < Duration::from_secs(3), "waited for a mic that is not there");
+    r.play(1.0, None, Some(0.3));
+    assert_eq!(r.rec().mark(), Some(1.0));
+    r.rec().pause();
+    r.play(2.0, None, Some(0.9));
+    r.rec().resume();
+    r.play(1.0, None, Some(0.3));
+    assert!(r.rec().lost().is_empty(), "no mic is not a lost track");
+    assert_eq!(r.rec().levels()[1], 0.0);
+    let out = r.stop(Some("asr"), false);
+    assert!(out.ok);
+    assert_eq!(out.tracks.len(), 1, "{:?}", out.tracks);
+    assert!(near(seconds(&out.tracks[0].file), 2.0), "{:?}", out.tracks[0]);
+    let files: Vec<String> = std::fs::read_dir(&out.folder)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|n| n.ends_with(".opus"))
+        .collect();
+    assert_eq!(files.len(), 1, "{files:?}");
+    assert!(files[0].ends_with("_speaker.opus"), "{files:?}");
+    let m = r.manifest(&out.folder);
+    assert_eq!((m["state"].as_str(), m["active"].as_str()), (Some("recorded"), Some("asr")));
+    assert_eq!(m["marks"], json!([1.0]));
+    assert!(!r.events().iter().any(|e| matches!(e, Event::TrackLost(_) | Event::Silent(Track::Mic))));
+}
+
+#[test]
+fn without_a_mic_a_missing_pc_sound_is_no_device() {
+    let spk = Fake::new("HP");
+    spk.unplug();
+    let Err((e, _dir)) = Rig::try_start_with(Config::default(), spk, Fake::new("Micro"), false) else {
+        panic!("started")
+    };
+    assert!(matches!(e, StartError::NoDevice(..)), "{e:?}");
+    assert!(e.to_string().contains("aucun micro"), "{e}");
+}
+
+#[test]
 fn no_device_at_all_leaves_an_empty_unlocked_session() {
     let (spk, mic) = (Fake::new("HP"), Fake::new("Micro"));
     spk.unplug();
@@ -323,9 +376,10 @@ fn killed_mid_recording_loses_at_most_a_couple_of_seconds() {
     if let Ok(root) = std::env::var("RECORDER_CRASH_CHILD") {
         let clock: Arc<dyn recorder::Clock> = Arc::new(recorder::RealClock::default());
         let tone = |hz| Box::new(Tone { hz, amp: 0.3, clock: clock.clone() });
-        let (rec, _ev) = Recorder::start(Path::new(&root), Config::default(), tone(440.0), tone(220.0), clock.clone())
-            .map_err(|e| e.to_string())
-            .unwrap();
+        let (rec, _ev) =
+            Recorder::start(Path::new(&root), Config::default(), tone(440.0), Some(tone(220.0)), clock.clone())
+                .map_err(|e| e.to_string())
+                .unwrap();
         println!("RECORDING {}", rec.session_id());
         std::thread::sleep(Duration::from_secs(60));
         return;

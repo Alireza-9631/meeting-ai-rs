@@ -5,6 +5,7 @@
 //!
 //! then open http://127.0.0.1:8765/. `bridge.js` is replaced by one that
 //! posts each call to `/call`. Meetings go to a temporary folder.
+//! With `MEETINGAI_DEMO_NO_MIC=1` the PC has no microphone.
 
 #[path = "../tests/support/mod.rs"]
 mod support;
@@ -110,6 +111,10 @@ fn main() {
     s.insert("record_dir".into(), json!(dir.path().join("rec").to_string_lossy()));
     s.insert("output_dir".into(), json!(dir.path().join("out").to_string_lossy()));
     let demo = support::Demo { word_ms: 60, ..Default::default() };
+    // MEETINGAI_DEMO_NO_MIC=1: a PC without a microphone
+    if std::env::var_os("MEETINGAI_DEMO_NO_MIC").is_some() {
+        demo.has_mic.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
     let engine = Engine::new(Box::new(demo), s, Some(dir.path().join("config.json")));
     engine.refresh_devices();
     let api = Arc::new(Api::new(engine, Box::new(Demo(import)), "0.0.0-demo"));

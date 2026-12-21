@@ -151,7 +151,7 @@ fn record(
         );
     }
     println!("🔊 Autres : {}\n🎤 Moi    : {}", spk.name(), mic.name());
-    let (rec, events) = Recorder::start(&root, Config::from_settings(&settings), spk, mic, clock)?;
+    let (rec, events) = Recorder::start(&root, Config::from_settings(&settings), spk, Some(mic), clock)?;
     println!("Enregistrement dans {}", rec.folder().display());
     println!("Entrée = arrêter · p + Entrée = pause/reprise · m + Entrée = marquer un moment");
 
