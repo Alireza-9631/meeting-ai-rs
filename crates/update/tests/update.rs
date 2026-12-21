@@ -84,11 +84,10 @@ fn a_signed_manifest_is_accepted_and_any_change_refused() {
 }
 
 #[test]
-fn without_a_real_public_key_nothing_is_accepted() {
-    // the repository's key is all zeros until the publisher makes one
-    if update::key::PUBLIC_KEY == [0; 32] {
-        assert!(public_key().is_none());
-    }
+fn the_app_has_the_publishers_key() {
+    // made once on the publisher's PC (release keygen); all zeros = none
+    let k = public_key().expect("crates/update/src/key.rs has no key");
+    assert_eq!(update::hex(&k.to_bytes()), "4c57ac7f2de7ac3af68aa7c78a4a685272f6247758b5f167742332c90370fd9a");
 }
 
 #[test]

@@ -43,8 +43,9 @@ pub fn write_public(public_rs: &Path, pk: &VerifyingKey) -> Result<()> {
     let text = format!(
         "//! The public key published versions are signed with. The private key\n\
          //! stays on the publisher's PC (`release keygen`), never in this repository.\n\
-         //! All zeros: no key yet, so no update is accepted.\n\
+         //! All zeros would mean no key: no update accepted.\n\
          \n\
+         #[rustfmt::skip]\n\
          pub const PUBLIC_KEY: [u8; 32] = [\n{}\n];\n",
         rows.join("\n")
     );
