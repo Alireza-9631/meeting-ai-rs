@@ -538,6 +538,28 @@ runs in `meetingai-llm`, which must sit next to `meetingai.exe`.
   bugs, 56 caught; the 3 survivors are covered otherwise (size by the hash,
   `..` by the trailing-dot rule, the over-size download stop by the hash).
 
+## 17. M7 parity and beta
+
+- **No side-by-side run with the Python app** (the user's choice, 21
+  December): the Rust app is judged on its own, against the M0 figures
+  (section 1), the quality checklist (Q1: 82–86 %) and real use.
+- **Start-up** of the installed 0.1.1 on the desktop PC (launcher
+  `MeetingAI.exe` → app → page answering its first call), three starts:
+  0.43 s, 0.37 s, 0.39 s; the app process logs after 0.10–0.16 s. Target
+  < 1 s met.
+- **Idle memory** after 20 s, window open, models not loaded: the app 195 MB
+  working set (265 MB private), WebView2 six processes about 320 MB; in all
+  516 MB working set, 445 MB private. No CUDA context while idle (not in
+  `nvidia-smi`), but cuBLAS / cuBLASLt are loaded at start because the app
+  links them; loading them only at the first transcription would lower the
+  app's part.
+- **Transcription time:** the M0 figure stands (25 min in 20.8 s, 73× real
+  time, RTX 5070 Ti); the summary 9.6 s.
+- **Beta:** two weeks of real meetings with the installed app (from 22
+  December). Problems go in `docs/todo.md`; fixes ship as signed updates
+  (0.1.3 and up). At the end the user decides whether the Rust app replaces
+  the Python one; then the Python app is frozen.
+
 ## Still open (from the roadmap)
 
 - Minimum PC (GPU VRAM, RAM) — from the Windows numbers above (8 GB reference).

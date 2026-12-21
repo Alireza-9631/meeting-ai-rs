@@ -118,6 +118,8 @@ Q1 (test de qualité) fait : `quality/reunion-lerian-nti-25min.facts.json`
 vérifié sur la transcription ; scores 82 % et 86 % (les deux donnent le
 recrutement au président au lieu de Nicolas). À lancer avec
 `run-m0.ps1 -Facts quality\reunion-lerian-nti-25min.facts.json`.
-Prochaine étape : M7 (remplacer l'application Python).
+Prochaine étape : M7 en cours (section 17) : démarrage 0,4 s, mémoire au repos
+516 Mo ; pas de comparaison avec Python (choix de l'utilisateur) ; deux semaines
+d'usage réel avec l'appli installée, puis l'utilisateur décide du remplacement.
 Plus tard, refaire M0 sur le portable (8 Go) pour vérifier que les modèles
 y tiennent.
