@@ -82,8 +82,8 @@ dossiers ; decisions.md section 13), essayée sur le PC le 21 décembre.
 Assistant de premier lancement (périphériques, modèles, essai de 8 s) et
 compte-rendu lisible (titres, listes, tableaux) écrits, section 14, à
 essayer sur le PC. Annulation d'écho (haut-parleurs : le micro entend les
-autres) avant Whisper écrite, section 15, à essayer sur le PC. Idées :
-`docs/todo.md`.
+autres) avant Whisper, section 15, essayée sur le PC le 21 décembre (haut-
+parleurs et casque). Idées : `docs/todo.md`.
 
 M0 fait sur le PC DE BUREAU (19 décembre, réunion de 25 min en français) :
 whisper.cpp large-v3-turbo 20,8 s en tout (73× temps réel), compte-rendu

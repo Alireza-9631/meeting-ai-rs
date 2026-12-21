@@ -451,8 +451,14 @@ runs in `meetingai-llm`, which must sit next to `meetingai.exe`.
   returning early still stops before Whisper).
 - The device test no longer ends in an error when nothing is said: « no
   words » is an answer (`transcribe::NoSpeech`).
-- To check on the PC: a meeting on speakers (no line twice) and one with a
-  headset (nothing of yours lost).
+- **Tried on the PC** (21 December, CUDA build):
+  - copies of the two meetings recorded on speakers that afternoon: « Moi »
+    went from 3 echoed lines to 0 (9 s meeting) and from 12 to 2
+    (27 s meeting; the two left are « Salut ! », heard on the mic only);
+  - new recordings in the app, on speakers (the mic 3 dB lower after the
+    echo step) and with a headset (0.3 dB): the user's own words stay under
+    « Moi », no sentence of the video comes out twice. The echo step takes
+    0.1 s for 25 s of audio.
 
 ## Still open (from the roadmap)
 
