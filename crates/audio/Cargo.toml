@@ -10,4 +10,6 @@ anyhow.workspace = true
 ogg = "0.9"
 opus = "0.4"
 rubato = "0.16"
+# echo cancellation (WebRTC AEC3, pure Rust; BSD-3-Clause)
+sonora = { version = "0.3", default-features = false }
 symphonia = { version = "0.5", default-features = false, features = ["wav", "pcm", "flac", "mp3", "ogg", "vorbis", "isomp4", "aac"] }

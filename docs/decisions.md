@@ -421,6 +421,39 @@ runs in `meetingai-llm`, which must sit next to `meetingai.exe`.
   Markdown parser (run by the CI), 23 injected bugs, all caught. Page
   checked in Chromium with the demo (fresh start, no mic, cancel, minutes).
 
+## 15. Echo cancellation (todo Q8)
+
+- **The problem** (seen on the desktop PC, 21 December): on speakers, the mic
+  also hears the others, about 0.1 s later, so Whisper writes their words
+  twice, once under « Autres » and once under « Moi ». With a headset there
+  is no echo. The user chose real echo cancellation over deleting look-alike
+  lines in the transcript.
+- **WebRTC's AEC3, in pure Rust** (`sonora` 0.3, BSD-3-Clause, a port of
+  the WebRTC audio processing module): no C++ to build, unlike
+  `webrtc-audio-processing`. It runs after the recording, before Whisper,
+  on the two tracks decoded at 16 kHz, in 10 ms frames, with the PC track as
+  the reference (`audio::remove_echo`). Only the copy given to Whisper is
+  cleaned: the files stay as recorded, so playback still has the echo and
+  both apps read the same files.
+- **Headset: AEC3 first lowers the mic** until it learns there is no echo
+  (about 8 s with the default « Legacy » transparent mode, up to 20 dB
+  lower in a test). The « HMM » mode learns it in about 2 s, and since the
+  whole recording is there, AEC3 first learns on the first 10 s, then the
+  track is processed from the start: the voice is unchanged from 0 s.
+- Measured on made-up tracks (noise bursts as speech, 100 ms echo): echo
+  alone -30 dB or more; your voice alone unchanged (±1.5 dB); your voice
+  over the others kept (> -6 dB). 20 s take 80 ms (release build), so a
+  25-minute meeting about 6 s. The page shows « Suppression de l'écho dans
+  le micro… » meanwhile; cancel stops it.
+- Tests: 7 in `crates/audio/tests/echo.rs`, 3 in the transcription tests
+  (Whisper gets the mic without the echo, one track is left alone, cancel);
+  14 injected bugs, 13 caught (the survivor: a cancel during the echo step
+  returning early still stops before Whisper).
+- The device test no longer ends in an error when nothing is said: « no
+  words » is an answer (`transcribe::NoSpeech`).
+- To check on the PC: a meeting on speakers (no line twice) and one with a
+  headset (nothing of yours lost).
+
 ## Still open (from the roadmap)
 
 - Minimum PC (GPU VRAM, RAM) — from the Windows numbers above (8 GB reference).

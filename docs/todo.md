@@ -29,9 +29,11 @@ order: Q1, then Q2 + Q3, then Q4.
 - [ ] **Q7. Filter Whisper's invented phrases** ("Sous-titrage …", "Merci
   d'avoir regardé") and repeated lines on silence or music.
 - [ ] **Q8. Echo between the tracks**: without a headset the mic also hears
-  the others; drop overlapping identical text, or echo cancellation in the
-  recorder. Seen on the desktop PC (21 December): the webcam mic gave the
-  same sentence as the PC sound, about 0.1 s later.
+  the others. Seen on the desktop PC (21 December): the webcam mic gave the
+  same sentence as the PC sound, about 0.1 s later. Echo cancellation
+  (AEC3) before Whisper written (decisions.md section 15); to check on the
+  PC with speakers and with a headset. Later: clean the mic file too, so
+  playback has no echo.
 
 ## Speed
 

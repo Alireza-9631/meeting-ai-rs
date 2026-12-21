@@ -21,6 +21,8 @@ use transcribe::{
 struct Fake {
     calls: usize,
     seen: Vec<f64>,
+    /// RMS level of the audio of each call.
+    levels: Vec<f32>,
     ctl: Option<Arc<Control>>,
     cancel_after: Option<usize>,
     pause_after: Option<usize>,
@@ -30,7 +32,16 @@ struct Fake {
 
 impl Fake {
     fn new() -> Self {
-        Self { calls: 0, seen: vec![], ctl: None, cancel_after: None, pause_after: None, silent: false, fail: false }
+        Self {
+            calls: 0,
+            seen: vec![],
+            levels: vec![],
+            ctl: None,
+            cancel_after: None,
+            pause_after: None,
+            silent: false,
+            fail: false,
+        }
     }
 }
 
@@ -42,6 +53,7 @@ impl Asr for Fake {
         self.calls += 1;
         let secs = pcm.len() as f64 / RATE;
         self.seen.push(secs);
+        self.levels.push(rms(pcm));
         if let (Some(c), Some(n)) = (&self.ctl, self.cancel_after) {
             if self.calls == n {
                 c.cancel.store(true, Ordering::SeqCst);
@@ -69,6 +81,10 @@ impl Vad for FakeVad {
     fn speech(&mut self, _: &[f32], _: &Options) -> Result<Vec<(f64, f64)>> {
         Ok(self.0.clone())
     }
+}
+
+fn rms(x: &[f32]) -> f32 {
+    (x.iter().map(|v| v * v).sum::<f32>() / x.len().max(1) as f32).sqrt()
 }
 
 fn opts() -> Options {
@@ -292,6 +308,43 @@ fn wav(path: &Path, seconds: f64) {
     std::fs::write(path, b).unwrap();
 }
 
+/// 16 kHz mono 16-bit WAV of these samples.
+fn wav_of(path: &Path, x: &[f32]) {
+    let n = x.len() as u32;
+    let mut b = Vec::new();
+    b.extend_from_slice(b"RIFF");
+    b.extend_from_slice(&(36 + n * 2).to_le_bytes());
+    b.extend_from_slice(b"WAVEfmt ");
+    for v in [16u32.to_le_bytes(), [1, 0, 1, 0], 16_000u32.to_le_bytes(), 32_000u32.to_le_bytes(), [2, 0, 16, 0]] {
+        b.extend_from_slice(&v);
+    }
+    b.extend_from_slice(b"data");
+    b.extend_from_slice(&(n * 2).to_le_bytes());
+    for v in x {
+        b.extend_from_slice(&((v.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes());
+    }
+    std::fs::write(path, b).unwrap();
+}
+
+/// The others (noise bursts, as speech) on the PC track; the mic hears
+/// them 100 ms later, quieter: a meeting on speakers.
+fn echoing(seconds: usize) -> (Vec<f32>, Vec<f32>) {
+    let mut s = 3u64;
+    let pc: Vec<f32> = (0..seconds * 16_000)
+        .map(|i| {
+            s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            let v = ((s >> 33) as f32 / (1u64 << 31) as f32) - 0.5;
+            if (i / 8000) % 3 != 2 {
+                v * 0.8
+            } else {
+                0.0
+            }
+        })
+        .collect();
+    let mic = (0..pc.len()).map(|i| if i >= 1600 { 0.3 * pc[i - 1600] } else { 0.0 }).collect();
+    (pc, mic)
+}
+
 fn meeting(root: &Path, spk: Option<f64>, mic: Option<f64>) -> Session {
     let mut s = Session::create(root, "meeting", "2026-12-20_10-00-00").unwrap();
     if let Some(sec) = spk {
@@ -424,10 +477,74 @@ fn no_speech_is_an_error_and_the_meeting_stays_to_do() {
     let e = transcribe_session(&mut s, &mut asr, Some(&mut vad), &opts(), None, &Control::default(), &mut |_| {})
         .unwrap_err();
     assert_eq!(e.to_string(), "Aucune parole détectée dans les fichiers.");
+    assert!(e.is::<transcribe::NoSpeech>());
     let back = Session::load(&s.folder).unwrap();
     assert_eq!(back.active(), Some(&json!("asr")));
     assert_eq!(back.state(), "recorded");
     assert!(back.transcript().is_none());
+}
+
+#[test]
+fn on_speakers_whisper_hears_the_mic_without_the_echo() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut s = meeting(tmp.path(), None, None);
+    let (pc, mic) = echoing(20);
+    wav_of(&s.folder.join("meeting_2026-12-20_10-00-00_speaker.wav"), &pc);
+    wav_of(&s.folder.join("meeting_2026-12-20_10-00-00_mic.wav"), &mic);
+    let before = std::fs::read(s.folder.join("meeting_2026-12-20_10-00-00_mic.wav")).unwrap();
+    let mut asr = Fake::new();
+    let mut events = Vec::new();
+    transcribe_session(&mut s, &mut asr, None, &opts(), None, &Control::default(), &mut |e| events.push(e)).unwrap();
+    // the PC track first, as it is; then the mic, its echo gone
+    assert_eq!(asr.levels.len(), 2);
+    let db = |a: f32, b: f32| 20.0 * (a.max(1e-9) / b).log10();
+    assert!(db(asr.levels[0], rms(&pc)).abs() < 0.5, "{:?}", asr.levels);
+    assert!(db(asr.levels[1], rms(&mic)) < -20.0, "{:?} vs {}", asr.levels, rms(&mic));
+    // the page hears it, before the transcription starts
+    let at = |f: &dyn Fn(&Event) -> bool| events.iter().position(f).unwrap();
+    let removing = at(&|e| *e == Event::RemovingEcho);
+    let removed = at(&|e| matches!(e, Event::EchoRemoved { .. }));
+    assert!(removing < removed && removed < at(&|e| matches!(e, Event::Track { .. })), "{events:?}");
+    let Event::EchoRemoved { before_db, after_db } = events[removed] else { unreachable!() };
+    assert!(after_db < before_db - 20.0, "{before_db} {after_db}");
+    // the recording itself is kept as it was
+    assert_eq!(std::fs::read(s.folder.join("meeting_2026-12-20_10-00-00_mic.wav")).unwrap(), before);
+}
+
+#[test]
+fn one_track_is_transcribed_as_it_is() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (_, mic) = echoing(6);
+    for track in ["speaker", "mic"] {
+        let mut s = meeting(&tmp.path().join(track), None, None);
+        wav_of(&s.folder.join(format!("meeting_2026-12-20_10-00-00_{track}.wav")), &mic);
+        let mut asr = Fake::new();
+        let mut events = Vec::new();
+        transcribe_session(&mut s, &mut asr, None, &opts(), None, &Control::default(), &mut |e| events.push(e))
+            .unwrap();
+        assert!((asr.levels[0] - rms(&mic)).abs() < 1e-3, "{track}: {:?}", asr.levels);
+        assert!(!events.contains(&Event::RemovingEcho), "{track}");
+    }
+}
+
+#[test]
+fn cancel_while_the_echo_is_removed() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut s = meeting(tmp.path(), None, None);
+    let (pc, mic) = echoing(6);
+    wav_of(&s.folder.join("meeting_2026-12-20_10-00-00_speaker.wav"), &pc);
+    wav_of(&s.folder.join("meeting_2026-12-20_10-00-00_mic.wav"), &mic);
+    let ctl = Control::default();
+    let mut asr = Fake::new();
+    let e = transcribe_session(&mut s, &mut asr, None, &opts(), None, &ctl, &mut |e| {
+        if e == Event::RemovingEcho {
+            ctl.cancel.store(true, Ordering::SeqCst);
+        }
+    })
+    .unwrap_err();
+    assert!(e.is::<Cancelled>(), "{e}");
+    assert_eq!(asr.calls, 0, "nothing transcribed");
+    assert_eq!(Session::load(&s.folder).unwrap().active(), None);
 }
 
 #[test]

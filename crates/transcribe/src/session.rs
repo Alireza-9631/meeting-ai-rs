@@ -10,7 +10,7 @@ use meetingai_core::text::{render_segments, srt_time, Segment};
 use meetingai_core::Session;
 use serde_json::{json, Value};
 
-use crate::{merge, transcribe_track, Asr, Cancelled, Control, Event, Options, Vad, RATE};
+use crate::{merge, transcribe_track, Asr, Cancelled, Control, Event, NoSpeech, Options, Vad, RATE};
 
 /// A hand-edited transcript is copied to `transcript.edited.json` (then
 /// `_2`, …) before a new transcription replaces it.
@@ -90,7 +90,7 @@ pub fn transcribe_session(
     let merged = merge(spk.clone(), mic.clone());
     let text = render_segments(&merged, opts.timestamps);
     if text.trim().is_empty() {
-        bail!("Aucune parole détectée dans les fichiers.");
+        bail!(NoSpeech);
     }
     let kept_edit = keep_edited(&s.folder)?;
     if !s.save_transcript(&text, &serde_json::to_value(&merged)?) {
@@ -123,6 +123,7 @@ fn run(
         let p = audio::decode_16k_mono(path).with_context(|| format!("Lecture de {}", name(path)))?;
         pcm.push((key, p));
     }
+    remove_echo(&mut pcm, ctl, on_event)?;
     let total: f64 = pcm.iter().map(|(_, p)| p.len() as f64 / RATE).sum();
     let (mut spk, mut mic, mut done) = (Vec::new(), Vec::new(), 0.0);
     for (key, p) in &pcm {
@@ -146,6 +147,29 @@ fn run(
         }
     }
     Ok((spk, mic))
+}
+
+/// Meetings on speakers: the mic also hears the others, who would come out
+/// twice. With both tracks, the PC sound's echo is taken out of the mic
+/// track (in memory: the files are kept as recorded).
+fn remove_echo(pcm: &mut [(&str, Vec<f32>)], ctl: &Control, on_event: &mut dyn FnMut(Event)) -> Result<()> {
+    let (Some(pc), Some(mic)) = (pcm.iter().position(|t| t.0 == "spk"), pcm.iter().position(|t| t.0 == "mic")) else {
+        return Ok(());
+    };
+    on_event(Event::RemovingEcho);
+    let t = std::time::Instant::now();
+    let Some((clean, r)) = audio::remove_echo(&pcm[mic].1, &pcm[pc].1, &|| ctl.cancelled()) else {
+        bail!(Cancelled);
+    };
+    log::info!(
+        "echo removed from the mic track in {:.1} s: {:.1} dB -> {:.1} dB",
+        t.elapsed().as_secs_f64(),
+        r.before_db,
+        r.after_db
+    );
+    pcm[mic].1 = clean;
+    on_event(Event::EchoRemoved { before_db: r.before_db, after_db: r.after_db });
+    Ok(())
 }
 
 fn name(p: &Path) -> String {

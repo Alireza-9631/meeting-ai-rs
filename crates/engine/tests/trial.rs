@@ -30,6 +30,7 @@ struct Rig {
     api: Api,
     dir: tempfile::TempDir,
     demo_mic: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    deaf: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 fn rig(length_ms: u64) -> Rig {
@@ -39,13 +40,13 @@ fn rig(length_ms: u64) -> Rig {
     s.insert("output_dir".into(), json!(dir.path().join("out").to_string_lossy()));
     s.insert("name_me".into(), json!("Alireza"));
     let demo = Demo::default();
-    let demo_mic = demo.has_mic.clone();
+    let (demo_mic, deaf) = (demo.has_mic.clone(), demo.deaf.clone());
     let e = Engine::new(Box::new(demo), s, Some(dir.path().join("config.json")));
     e.refresh_devices();
     std::fs::create_dir(dir.path().join("tmp")).unwrap();
     let api =
         Api::new(e, Box::new(NoWindow), "9.9.9").with_trial(Duration::from_millis(length_ms), &dir.path().join("tmp"));
-    Rig { api, dir, demo_mic }
+    Rig { api, dir, demo_mic, deaf }
 }
 
 impl Rig {
@@ -124,6 +125,18 @@ fn without_a_mic_the_trial_has_the_pc_sound_only() {
     let d = done_of(&ev);
     assert_eq!((&d["ok"], &d["levels"]["me"], &d["text"]["me"]), (&json!(true), &Value::Null, &Value::Null), "{d}");
     assert!(!d["text"]["others"].as_str().unwrap().is_empty());
+    wait_idle(&r);
+    r.assert_nothing_left();
+}
+
+#[test]
+fn no_words_heard_is_an_answer_not_an_error() {
+    let r = rig(300);
+    r.deaf.store(true, Ordering::SeqCst);
+    assert_eq!(r.call("trial", json!([])), json!(true));
+    let d = done_of(&r.wait_event("trial_done"));
+    assert_eq!((&d["ok"], &d["text"]), (&json!(true), &json!({"others": "", "me": ""})), "{d}");
+    assert!(d["levels"]["others"].as_f64().unwrap() > 0.25, "the levels are still there: {d}");
     wait_idle(&r);
     r.assert_nothing_left();
 }

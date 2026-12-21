@@ -627,7 +627,7 @@ impl Engine {
         self.status("Essai : transcription…", "accent", true);
         let (mut asr, mut vad) = self.0.back.load_asr(settings, &mut |m| self.toast(&m, "warn"))?;
         let opts = transcribe::Options::from_config(settings);
-        let saved = transcribe::transcribe_session(
+        let segments = match transcribe::transcribe_session(
             &mut s,
             asr.as_mut(),
             vad.as_mut().map(|v| &mut **v as &mut dyn Vad),
@@ -635,9 +635,14 @@ impl Engine {
             None,
             &self.0.ctl,
             &mut |_| {},
-        )?;
+        ) {
+            Ok(saved) => saved.segments,
+            // silence on both tracks is an answer too: nothing was heard
+            Err(e) if e.is::<transcribe::NoSpeech>() => Vec::new(),
+            Err(e) => return Err(e),
+        };
         let words = |name: &str| {
-            let t: Vec<&str> = saved.segments.iter().filter(|g| g.speaker == name).map(|g| g.text.trim()).collect();
+            let t: Vec<&str> = segments.iter().filter(|g| g.speaker == name).map(|g| g.text.trim()).collect();
             t.join(" ")
         };
         let others = words(text(settings, "name_others"));
@@ -932,14 +937,18 @@ impl Engine {
                 &opts,
                 Some(&exports),
                 &self.0.ctl,
-                &mut |e| {
-                    if let transcribe::Event::Progress(p) = e {
+                &mut |e| match e {
+                    transcribe::Event::RemovingEcho => {
+                        self.status("Suppression de l'écho dans le micro…", "accent", true)
+                    }
+                    transcribe::Event::Progress(p) => {
                         let pc = (p * 100.0) as i64;
                         if pc != shown {
                             shown = pc;
                             self.status(&format!("Transcription en cours… {pc} %"), "accent", true);
                         }
                     }
+                    _ => {}
                 },
             )?;
             // the GPU memory goes to the summary model next

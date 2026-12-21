@@ -11,7 +11,9 @@ use std::path::Path;
 
 use anyhow::{bail, Context, Result};
 
+mod echo;
 mod writer;
+pub use echo::{remove_echo, EchoReport};
 pub use writer::OpusWriter;
 
 pub const WHISPER_RATE: u32 = 16_000;

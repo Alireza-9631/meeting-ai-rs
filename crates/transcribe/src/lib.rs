@@ -129,6 +129,13 @@ pub enum Event {
     Line(Segment),
     Paused,
     Resumed,
+    /// The mic track is being cleaned of the PC sound's echo (both tracks).
+    RemovingEcho,
+    /// Mic level before and after, in dB.
+    EchoRemoved {
+        before_db: f32,
+        after_db: f32,
+    },
 }
 
 /// Cancel and pause, set from the page while the work runs.
@@ -173,6 +180,18 @@ impl std::fmt::Display for Cancelled {
 }
 
 impl std::error::Error for Cancelled {}
+
+/// Whisper found no words in any track.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NoSpeech;
+
+impl std::fmt::Display for NoSpeech {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Aucune parole détectée dans les fichiers.")
+    }
+}
+
+impl std::error::Error for NoSpeech {}
 
 /// Joins speech parts separated by less than `gap` seconds into utterances
 /// of at most `max` seconds; a longer part is cut in pieces.

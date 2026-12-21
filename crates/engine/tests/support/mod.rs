@@ -23,6 +23,8 @@ pub struct Demo {
     pub has_mic: Arc<AtomicBool>,
     /// If set, the summary model is ready when this file is there.
     pub llm_file: Option<std::path::PathBuf>,
+    /// Whisper hears no words.
+    pub deaf: Arc<AtomicBool>,
 }
 
 impl Default for Demo {
@@ -33,6 +35,7 @@ impl Default for Demo {
             llm_ready: Arc::new(AtomicBool::new(true)),
             has_mic: Arc::new(AtomicBool::new(true)),
             llm_file: None,
+            deaf: Arc::new(AtomicBool::new(false)),
         }
     }
 }
@@ -63,7 +66,7 @@ impl Backends for Demo {
         self.clock.clone()
     }
     fn load_asr(&self, _s: &Settings, _warn: &mut dyn FnMut(String)) -> Result<engine::AsrPair> {
-        Ok((Box::new(DemoAsr(0)), None))
+        Ok((Box::new(DemoAsr(0, self.deaf.load(Ordering::SeqCst))), None))
     }
     fn load_llm(&self, _s: &Settings) -> Result<Box<dyn Llm>> {
         Ok(Box::new(DemoLlm(self.word_ms)))
@@ -76,7 +79,7 @@ impl Backends for Demo {
     }
 }
 
-struct DemoAsr(usize);
+struct DemoAsr(usize, bool);
 
 impl Asr for DemoAsr {
     fn name(&self) -> String {
@@ -85,6 +88,9 @@ impl Asr for DemoAsr {
     fn transcribe(&mut self, pcm: &[f32], _o: &transcribe::Options) -> Result<Vec<Piece>> {
         self.0 += 1;
         let end = pcm.len() as f64 / 16_000.0;
+        if self.1 {
+            return Ok(vec![]);
+        }
         Ok(vec![Piece { start: 0.0, end, text: format!("Bonjour, ceci est la phrase {}.", self.0) }])
     }
 }
