@@ -81,7 +81,9 @@ fn main() {
     let mut args = std::env::args_os().skip(1);
     if args.next().is_some_and(|a| a == transcribe::ahead::ARG) {
         let (model, vad) = (args.next().map(PathBuf::from), args.next().map(PathBuf::from));
-        let r = whisper::transcribe_ahead(&model.unwrap_or_default(), vad.as_deref());
+        let exe = std::env::current_exe().unwrap_or_default();
+        let voices = exe.parent().and_then(transcribe::voices::remote::Remote::in_app);
+        let r = whisper::transcribe_ahead(&model.unwrap_or_default(), vad.as_deref(), voices.as_ref().map(|v| v as _));
         std::process::exit(if r.is_ok() { 0 } else { 1 });
     }
     let log = logs::setup(&paths::log_dir());

@@ -67,6 +67,9 @@ impl Backends for Files {
     fn ahead(&self, f: &Path, s: &Settings) -> Option<Ahead> {
         self.0.ahead(f, s)
     }
+    fn voices(&self) -> Option<Box<dyn transcribe::voices::Voices>> {
+        self.0.voices()
+    }
     fn load_llm(&self, s: &Settings) -> Result<Box<dyn Llm>> {
         self.0.load_llm(s)
     }
@@ -92,7 +95,10 @@ fn main() -> Result<()> {
     let a: Vec<String> = std::env::args().skip(1).collect();
     if a[0] == ARG {
         // `Real` starts the program it is in as the helper
-        return whisper::transcribe_ahead(Path::new(&a[1]), a.get(2).map(Path::new));
+        // like the app: the voice models are in the folder of meetingai-llm
+        let dir = std::env::var_os("CHAIN_APP").map(PathBuf::from).unwrap_or_default();
+        let voices = transcribe::voices::remote::Remote::in_app(&dir);
+        return whisper::transcribe_ahead(Path::new(&a[1]), a.get(2).map(Path::new), voices.as_ref().map(|v| v as _));
     }
     // a relative folder would be taken inside the user's own MeetingAI folder
     let out = std::fs::canonicalize(&a[4])?;
@@ -100,6 +106,7 @@ fn main() -> Result<()> {
     anyhow::ensure!(std::fs::read_dir(&out)?.next().is_none(), "{out} is not empty");
     log::set_logger(&Log).ok();
     log::set_max_level(log::LevelFilter::Info);
+    std::env::set_var("CHAIN_APP", &a[3]);
     let (start, len): (f64, f64) = (a[1].parse()?, a[2].parse()?);
     let pcm = audio::decode_16k_mono(Path::new(&a[0]))?;
     let from = (start * 16e3) as usize;

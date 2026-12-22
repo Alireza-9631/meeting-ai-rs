@@ -27,6 +27,7 @@ use recorder::{same_headset, Clock, Device, RealClock, Recorder, StartError, Sto
 use serde_json::{json, Map, Value};
 use summary::Llm;
 use transcribe::ahead::{Ahead, Heard, Recall};
+use transcribe::voices::{self, Voices};
 use transcribe::{Asr, Control, Vad};
 
 pub mod api;
@@ -106,6 +107,10 @@ pub trait Backends: Send + Sync + 'static {
     /// Starts transcribing a meeting while it is recorded, if this PC can
     /// (None: it is all done after the recording).
     fn ahead(&self, _folder: &Path, _settings: &Settings) -> Option<Ahead> {
+        None
+    }
+    /// The models that tell voices apart (None: not there, or not wanted).
+    fn voices(&self) -> Option<Box<dyn Voices>> {
         None
     }
     /// Loads the summary model for one set of minutes.
@@ -985,14 +990,19 @@ impl Engine {
             self.status("Chargement du modèle de transcription…", "accent", true);
             let (mut asr, mut vad) = self.0.back.load_asr(settings, &mut |m| self.toast(&m, "warn"))?;
             self.status("Transcription en cours…", "accent", true);
-            let mut recall = Recall::new(asr.as_mut(), heard);
             let opts = transcribe::Options::from_config(settings);
+            let known = heard.voices.clone();
+            let voices = self.0.back.voices().filter(|_| opts.voices);
+            let voices =
+                voices.as_deref().map(|v| voices::Work { voices: v, known: &known, threads: voices::threads() });
+            let mut recall = Recall::new(asr.as_mut(), heard);
             let exports = transcribe::session::Exports::from_config(settings);
             let mut shown = -1i64;
-            let saved = transcribe::transcribe_session(
+            let saved = transcribe::transcribe_voices(
                 s,
                 &mut recall,
                 vad.as_mut().map(|v| &mut **v as &mut dyn Vad),
+                voices.as_ref(),
                 &opts,
                 Some(&exports),
                 &self.0.ctl,
@@ -1000,6 +1010,7 @@ impl Engine {
                     transcribe::Event::RemovingEcho => {
                         self.status("Suppression de l'écho dans le micro…", "accent", true)
                     }
+                    transcribe::Event::Voices => self.status("Reconnaissance des voix…", "accent", true),
                     transcribe::Event::Removed { speaker, removed: r } => {
                         log::info!("{speaker}: left out {} invented phrase(s), {} repeat(s)", r.invented, r.repeats)
                     }

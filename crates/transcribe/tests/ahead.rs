@@ -97,6 +97,7 @@ fn helper(folder: PathBuf, every: f64, k: &Arc<Knobs>) -> (Ahead, JoinHandle<Res
             from_app,
             to_app,
             Load {
+                voices: None,
                 room: &mut || !k.full.load(Ordering::SeqCst),
                 vad: &mut || {
                     k.vads.fetch_add(1, Ordering::SeqCst);
@@ -201,7 +202,8 @@ fn only_the_very_same_sound_settings_and_engine_are_recalled() {
     let o = opts();
     let english = Options { language: Some("en".into()), ..o.clone() };
     let piece = vec![Piece { start: 0.0, end: 3.0, text: "mémoire".into() }];
-    let heard = Heard { asr: "fake".into(), pieces: [(key(&pcm, &o), piece.clone())].into() };
+    let heard =
+        Heard { asr: "fake".into(), pieces: [(key(&pcm, &o), piece.clone())].into(), voices: Default::default() };
     let k = Arc::new(Knobs::default());
     let mut fake = Fake(k.clone(), "fake");
     let mut r = Recall::new(&mut fake, heard.clone());

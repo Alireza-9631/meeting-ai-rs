@@ -628,6 +628,7 @@
     SET.saved = { name_me: set.name_me, name_others: set.name_others, prompt: set.prompt, words: set.words,
                   autostop_min: set.autostop_min, warn_same_device: set.warn_same_device,
                   transcribe_ahead: set.transcribe_ahead,
+                  separate_voices: set.separate_voices,
                   language: st.language, mode: st.mode };
     fillSettings(SET.saved);
     setText("sRecDir", set.record_dir);
@@ -643,6 +644,7 @@
     $("sAutostop").value = String(v.autostop_min);
     $("sWarn").checked = v.warn_same_device;
     $("sAhead").checked = v.transcribe_ahead;
+    $("sVoices").checked = v.separate_voices;
     $("sLanguage").value = v.language;
     $("sMode").value = v.mode;
     syncPreset();
@@ -656,6 +658,7 @@
              autostop_min: /^\d+$/.test(n) ? Number(n) : NaN,
              warn_same_device: $("sWarn").checked,
              transcribe_ahead: $("sAhead").checked,
+             separate_voices: $("sVoices").checked,
              language: $("sLanguage").value, mode: $("sMode").value };
   }
   function setDirty() {
@@ -674,7 +677,8 @@
                    autostop_min: ["sAutostop", "L'arrêt automatique est un nombre de minutes entre 0 et {a}."],
                    language: ["sLanguage", "Langue inconnue."], mode: ["sMode", "Choix inconnu."],
                    warn_same_device: ["sWarn", "Valeur invalide."],
-                   transcribe_ahead: ["sAhead", "Valeur invalide."] };
+                   transcribe_ahead: ["sAhead", "Valeur invalide."],
+                   separate_voices: ["sVoices", "Valeur invalide."] };
   function setError(key) {
     for (const k of Object.keys(FIELDS)) $(FIELDS[k][0]).classList.toggle("bad", k === key);
     if (!key) { show("setErr", false); return; }

@@ -17,6 +17,7 @@ use recorder::{Clock, Device, RealClock};
 use serde_json::{json, Value};
 use summary::{Generation, Llm, Stop};
 use transcribe::ahead::Ahead;
+use transcribe::voices::{Block, Group, Listen, Voices};
 use transcribe::{Asr, Piece};
 
 // ------------------------------------------------------------------ fakes
@@ -36,6 +37,8 @@ struct Knobs {
     ahead: Mutex<Vec<PathBuf>>,
     ahead_ended: AtomicUsize,
     ahead_hears: AtomicBool,
+    /// The voice models are there: they hear someone else after 28 s.
+    voices: AtomicBool,
     /// Free memory of the 16 GB card at each check, the last one repeated.
     card: Mutex<Vec<f64>>,
     /// The summary model runs on a graphics card.
@@ -109,12 +112,32 @@ impl Backends for Fakes {
         });
         Ahead::connect(Box::new(to_helper), Box::new(from_helper), &json!({})).ok()
     }
+    fn voices(&self) -> Option<Box<dyn Voices>> {
+        self.knobs.voices.load(Ordering::SeqCst).then(|| Box::new(TwoPeople) as _)
+    }
     fn load_llm(&self, _s: &Settings) -> Result<Box<dyn Llm>> {
         self.knobs.llm_loads.fetch_add(1, Ordering::SeqCst);
         Ok(Box::new(FakeLlm(self.knobs.clone())))
     }
     fn llm_ready(&self) -> bool {
         true
+    }
+}
+
+struct TwoPeople;
+
+impl Voices for TwoPeople {
+    fn open(&self) -> Result<Box<dyn Listen>> {
+        Ok(Box::new(Self))
+    }
+}
+
+impl Listen for TwoPeople {
+    fn listen(&mut self, _: &[f32], _: &dyn Fn() -> bool) -> Result<Block> {
+        std::thread::sleep(Duration::from_millis(500)); // after Whisper
+        let group = |seconds, x, y| Group { seconds, print: vec![x, y] };
+        let groups = vec![group(28.0, 1.0, 0.0), group(12.0, 0.0, 1.0)];
+        Ok(Block { groups, turns: vec![(0.0, 28.0, 0), (28.0, 40.0, 1)] })
     }
 }
 
@@ -672,6 +695,25 @@ fn import_makes_a_meeting_and_processes_it() {
     r.wait_idle();
     assert!(r.has("toast", json!({"msg": "Format audio non pris en charge : .txt", "kind": "err"})));
     assert_eq!(library::meetings(&r.root()).len(), 1);
+}
+
+#[test]
+fn voices_are_told_apart_unless_turned_off() {
+    let tone: Vec<f32> = (0..40 * 16_000).map(|i| 0.3 * (i as f32 * 0.17).sin()).collect();
+    let go = |on: bool| {
+        let mut r = rig_with("auto", |s| {
+            s.insert("separate_voices".into(), json!(on));
+        });
+        r.knobs.voices.store(true, Ordering::SeqCst);
+        let src = r.dir.path().join("Appel.wav");
+        write_wav(&src, &tone);
+        assert!(r.e.import(&src));
+        r.wait_idle();
+        let said = r.events.iter().any(|e| e.to_string().contains("Reconnaissance des voix"));
+        (r.meeting().transcript().unwrap().0, said)
+    };
+    assert_eq!(go(true), ("[00:00] Intervenant 1: Phrase 1.\n[00:28] Intervenant 2: Phrase 2.\n".into(), true));
+    assert_eq!(go(false), ("[00:00] Autres: Phrase 1.\n[00:28] Autres: Phrase 2.\n".into(), false));
 }
 
 #[test]

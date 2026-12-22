@@ -1,0 +1,17 @@
+[package]
+name = "speakers"
+description = "Who speaks when: tells the voices of a track apart (sherpa-onnx, on the processor)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+log = "0.4"
+sherpa-onnx = "2.0.4"
+transcribe = { path = "../transcribe" }
+
+[dev-dependencies]
+audio = { path = "../audio" }
+serde_json.workspace = true

@@ -2,15 +2,17 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use anyhow::{bail, Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use meetingai_core::files::write_new;
 use meetingai_core::session::TRANSCRIPT;
 use meetingai_core::text::{render_segments, srt_time, Segment};
 use meetingai_core::Session;
 use serde_json::{json, Value};
 
-use crate::{merge, transcribe_track, Asr, Cancelled, Control, Event, NoSpeech, Options, Vad, RATE};
+use crate::voices::{name_lines, turns, Names, Work};
+use crate::{merge, track_pieces, Asr, Cancelled, Control, Event, NoSpeech, Options, Vad, RATE};
 
 /// A hand-edited transcript is copied to `transcript.edited.json` (then
 /// `_2`, …) before a new transcription replaces it.
@@ -71,12 +73,28 @@ pub fn transcribe_session(
     ctl: &Control,
     on_event: &mut dyn FnMut(Event),
 ) -> Result<Saved> {
+    transcribe_voices(s, asr, vad, None, opts, exports, ctl, on_event)
+}
+
+/// The same, with the voices of each track told apart: « Intervenant 1 »…
+/// A track with one voice keeps its name (« Moi », « Autres »).
+#[allow(clippy::too_many_arguments)]
+pub fn transcribe_voices(
+    s: &mut Session,
+    asr: &mut dyn Asr,
+    vad: Option<&mut dyn Vad>,
+    voices: Option<&Work<'_>>,
+    opts: &Options,
+    exports: Option<&Exports>,
+    ctl: &Control,
+    on_event: &mut dyn FnMut(Event),
+) -> Result<Saved> {
     let tracks = s.audio();
     if !tracks.any() {
         bail!("Aucun enregistrement disponible dans cette réunion.");
     }
     s.update([("active", json!("asr"))]);
-    let r = run(&tracks, asr, vad, opts, ctl, on_event);
+    let r = run(&tracks, asr, vad, voices, opts, ctl, on_event);
     let (spk, mic) = match r {
         Ok(v) => v,
         Err(e) => {
@@ -110,6 +128,7 @@ fn run(
     tracks: &meetingai_core::session::Tracks,
     asr: &mut dyn Asr,
     mut vad: Option<&mut dyn Vad>,
+    voices: Option<&Work<'_>>,
     opts: &Options,
     ctl: &Control,
     on_event: &mut dyn FnMut(Event),
@@ -125,15 +144,24 @@ fn run(
     }
     let echo_s = remove_echo(&mut pcm, ctl, on_event)?;
     let total: f64 = pcm.iter().map(|(_, p)| p.len() as f64 / RATE).sum();
+    let over = AtomicBool::new(false);
     std::thread::scope(|threads| {
+        // Whisper is over, well or not: no more blocks to listen to for nothing
+        let _over = SetOnDrop(&over);
+        // on the processor, while Whisper is on the graphics card
+        let (pcm, stop) = (&pcm, || ctl.cancelled() || over.load(Ordering::SeqCst));
+        let who = voices.map(|w| {
+            let tracks: Vec<&[f32]> = pcm.iter().map(|(_, p)| p.as_slice()).collect();
+            threads.spawn(move || turns(w, &tracks, &stop))
+        });
         // for the player, while Whisper works
         if let (Some(file), Some((_, p))) = (&tracks.mic, pcm.iter().find(|t| t.0 == "mic")) {
             threads.spawn(move || keep_clean(file, p, echo_s));
         }
-        let (mut spk, mut mic, mut done) = (Vec::new(), Vec::new(), 0.0);
-        for (key, p) in &pcm {
+        let (mut heard, mut done) = (Vec::new(), 0.0);
+        for (key, p) in pcm {
             let speaker = if *key == "spk" { &opts.name_others } else { &opts.name_me };
-            let lines = transcribe_track(
+            let pieces = track_pieces(
                 asr,
                 vad.as_mut().map(|v| &mut **v as &mut dyn Vad),
                 p,
@@ -145,7 +173,34 @@ fn run(
                 total,
             )?;
             done += p.len() as f64 / RATE;
-            if *key == "spk" {
+            heard.push((*key, speaker, pieces));
+        }
+        let mut who = match who {
+            Some(w) => {
+                if !w.is_finished() {
+                    on_event(Event::Voices);
+                }
+                match w.join().unwrap_or_else(|_| Err(anyhow!("arrêt inattendu"))) {
+                    Ok(v) => v,
+                    Err(e) if e.is::<Cancelled>() => return Err(e),
+                    // the text is worth more than the names
+                    Err(e) => {
+                        log::warn!("voices not told apart: {e:#}");
+                        Vec::new()
+                    }
+                }
+            }
+            None => Vec::new(),
+        };
+        who.resize(heard.len(), Vec::new());
+        let (mut spk, mut mic, mut people) = (Vec::new(), Vec::new(), 0);
+        for ((key, speaker, pieces), turns) in heard.into_iter().zip(who) {
+            // people around the mic, when there are others on the PC too
+            let suffix = if key == "mic" && !spk.is_empty() { ROOM } else { "" };
+            let names = Names { alone: speaker, suffix };
+            let (lines, n) = name_lines(&pieces, &turns, opts.gap, &names, people + 1);
+            people += n;
+            if key == "spk" {
                 spk = lines;
             } else {
                 mic = lines;
@@ -153,6 +208,17 @@ fn run(
         }
         Ok((spk, mic))
     })
+}
+
+/// « Intervenant 3 (salle) »: one of several people around the microphone.
+const ROOM: &str = " (salle)";
+
+struct SetOnDrop<'a>(&'a AtomicBool);
+
+impl Drop for SetOnDrop<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
 }
 
 /// Meetings on speakers: the mic also hears the others, who would come out
@@ -241,11 +307,11 @@ fn export(
         w(format!("{pfx}_transcript.txt"), text)?;
     }
     if x.speaker_txt {
-        if !spk.is_empty() {
-            w(format!("{pfx}_{}.txt", opts.name_others), &render_segments(spk, opts.timestamps))?;
-        }
-        if !mic.is_empty() {
-            w(format!("{pfx}_{}.txt", opts.name_me), &render_segments(mic, opts.timestamps))?;
+        for track in [spk, mic] {
+            for name in meetingai_core::editing::speakers(track) {
+                let own: Vec<Segment> = track.iter().filter(|l| l.speaker == name).cloned().collect();
+                w(format!("{pfx}_{name}.txt"), &render_segments(&own, opts.timestamps))?;
+            }
         }
     }
     if x.json {

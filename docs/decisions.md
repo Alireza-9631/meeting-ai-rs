@@ -834,6 +834,50 @@ does not end like a track, so neither app transcribes the copy.
   transcribed again.
 - Not checked: how it sounds, by ear.
 
+## 27. Telling the voices apart (todo Q4)
+
+Done on 22 December. The transcript says « Intervenant 1 », « Intervenant 2 »…
+in the order they are first heard, instead of « Autres » for everyone on the
+call; the page renames and merges them as it did for « Moi » and « Autres ».
+
+- **Both tracks, each on its own.** A track with one voice keeps its name
+  (« Moi », « Autres »). Several people around the microphone are
+  « Intervenant 4 (salle) » when there is also someone on the PC's side. Voices
+  are not compared between the tracks: what is left of the echo gave no extra
+  voice on copies of the four meetings of 21 December (always one « Moi »).
+- **Models**: pyannote segmentation 3.0 (MIT) finds the turns, WeSpeaker
+  ResNet34-LM (CC-BY-4.0: credit in the notices) takes the fingerprints, through
+  sherpa-onnx, on the processor. 32 MB, shipped inside the app: nothing to
+  install, and nothing leaves the PC.
+- **How**: blocks of a minute, several at once; in each, sherpa-onnx makes
+  groups, set to split rather than to mix; groups are then joined over the whole
+  track by fingerprints taken on up to 40 s of speech. One pass over the whole
+  track found 4 to 12 voices for 3 people depending on the threshold, or mixed
+  two of them. A voice needs 8 s of speech in all (3 s or a tenth of the speech
+  in a short recording) to count as one more person.
+- **Measured** on the 25 min meeting against 45 passages marked by hand from
+  what is said (`quality/reunion-lerian-nti-25min.speakers.json`): 3 voices
+  for 3 people, 98.5 % of the speech right, 44 passages of 45. The same for
+  joining thresholds of 0.45, 0.55 (kept) and 0.65. Right number of
+  voices on sherpa-onnx's four samples (4, 2, 2, 2 people). Each of the three
+  people alone, clean, in noise (20 and 10 dB), muffled halfway, and only the
+  first 15 to 90 s: one voice in 24 cases of 24. 3D-Speaker's CAM++ is twice as
+  fast but its result depended on the threshold.
+- **Time**: 16 s for 25 min on this PC, beside Whisper, and most of it is done
+  during the recording by the helper of section 24. Real chain, 5 min on two
+  tracks of three people: transcription and voices 7 s after Stop.
+- **Minutes**, ten seeds: 88.2 % of the facts and 1 mistake in ten, against
+  84.5 % and 8 mistakes with « Autres » everywhere; 85.0 % and 1 mistake once
+  the people are renamed. The minutes name who does what.
+- **A program of its own**, `meetingai-voices.exe`: sherpa-onnx's library cannot
+  be linked in the app with Whisper (same symbols twice, LNK1169). If it fails,
+  the transcript is kept with « Moi » and « Autres ».
+- Can be turned off in Réglages (`separate_voices`). Older meetings stay as they
+  are until they are transcribed again.
+- **Limits**: very short answers can go to the wrong person, and so does a
+  sentence where someone cuts in (a line has one speaker). Only one long
+  meeting was measured. Not measured on the 8 GB laptop.
+
 ## Still open (from the roadmap)
 
 - Minimum PC (GPU VRAM, RAM) — from the Windows numbers above (8 GB reference).

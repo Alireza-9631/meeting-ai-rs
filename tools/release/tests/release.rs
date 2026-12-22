@@ -5,6 +5,7 @@ use std::path::Path;
 
 use ed25519_dalek::SigningKey;
 use release::{keygen, next_version, pack, Pack, LLM_EXE, NOTICES};
+use transcribe::voices::remote::PROGRAM;
 use update::{archive_name, Updater, APP_EXE, LAUNCHER_EXE, MANIFEST};
 
 fn key() -> SigningKey {
@@ -22,6 +23,10 @@ impl Rig {
         fs::create_dir_all(&bin).unwrap();
         fs::write(bin.join(APP_EXE), b"the app").unwrap();
         fs::write(bin.join(LLM_EXE), b"the helper").unwrap();
+        fs::write(bin.join(PROGRAM), b"the voices").unwrap();
+        fs::create_dir(t.path().join("voices")).unwrap();
+        fs::write(t.path().join("voices/segmentation.onnx"), b"s").unwrap();
+        fs::write(t.path().join("voices/fingerprint.onnx"), b"f").unwrap();
         fs::write(t.path().join("notices.txt"), "MIT\r\n").unwrap();
         Rig { t }
     }
@@ -32,7 +37,7 @@ impl Rig {
         let (bin, notices, stage, out) =
             (self.p("bin"), self.p("notices.txt"), self.p(&format!("stage/{v}")), self.p("out"));
         pack(
-            &Pack { version: v, bin: &bin, notices: &notices, stage: &stage, out: &out },
+            &Pack { version: v, bin: &bin, voices: &self.p("voices"), notices: &notices, stage: &stage, out: &out },
             k,
             Some(&key().verifying_key()),
         )
@@ -61,12 +66,16 @@ fn a_packed_version_is_accepted_by_installed_apps() {
     assert_eq!(fs::read_to_string(stage.join(NOTICES)).unwrap(), "MIT\r\n");
     assert_eq!(fs::read_to_string(stage.join("version.txt")).unwrap(), "1.1.0");
 
+    // the app finds them there
+    assert!(transcribe::voices::remote::Remote::in_app(&stage).is_some());
+
     let root = r.p("app");
     let exe = install(&root, "1.0.0", &r.p("out"));
     let u = Updater::installed(&exe, "1.0.0", key().verifying_key()).unwrap();
     assert_eq!(u.check().unwrap().as_deref(), Some("1.1.0"));
     let got = root.join("versions/1.1.0");
-    for n in [APP_EXE, LLM_EXE, NOTICES, "version.txt"] {
+    for n in [APP_EXE, LLM_EXE, PROGRAM, "voices/segmentation.onnx", "voices/fingerprint.onnx", NOTICES, "version.txt"]
+    {
         assert_eq!(fs::read(got.join(n)).unwrap(), fs::read(stage.join(n)).unwrap(), "{n}");
     }
     // nothing left in the published folder but the archive and the manifest
@@ -83,7 +92,14 @@ fn only_the_apps_key_and_a_newer_version_are_published() {
     let e = r.pack("1.0.0", &other).unwrap_err().to_string();
     assert!(e.contains("pas celle de l'appli"), "{e}");
     let e = pack(
-        &Pack { version: "1.0.0", bin: &r.p("bin"), notices: &r.p("notices.txt"), stage: &r.p("s"), out: &r.p("out") },
+        &Pack {
+            version: "1.0.0",
+            bin: &r.p("bin"),
+            voices: &r.p("voices"),
+            notices: &r.p("notices.txt"),
+            stage: &r.p("s"),
+            out: &r.p("out"),
+        },
         &key(),
         None,
     )
@@ -105,6 +121,9 @@ fn only_the_apps_key_and_a_newer_version_are_published() {
     // a stage folder that is there already
     fs::create_dir_all(r.p("stage/1.0.5")).unwrap();
     assert!(r.pack("1.0.5", &key()).unwrap_err().to_string().contains("existe déjà"));
+    // a voice model missing
+    fs::rename(r.p("voices/fingerprint.onnx"), r.p("voices/x")).unwrap();
+    assert!(r.pack("1.0.7", &key()).unwrap_err().to_string().contains("absent"));
     // the app missing from the build
     fs::remove_file(r.p("bin").join(LLM_EXE)).unwrap();
     assert!(r.pack("1.0.6", &key()).unwrap_err().to_string().contains("absent"));

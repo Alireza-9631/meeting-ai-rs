@@ -31,6 +31,8 @@ if (-not $SkipBuild) {
     Write-Host "`n>> Building the summary helper with CUDA" -ForegroundColor Cyan
     cargo build --release -p llama --features cuda --bin meetingai-llm
     if ($LASTEXITCODE -ne 0) { Write-Host "Build failed (meetingai-llm)." -ForegroundColor Red; exit 1 }
+    cargo build --release -p speakers
+    if ($LASTEXITCODE -ne 0) { Write-Host "Build failed (meetingai-voices)." -ForegroundColor Red; exit 1 }
 }
 foreach ($exe in "meetingai.exe", "meetingai-llm.exe") {
     if (-not (Test-Path (Join-Path $Bin $exe))) {
@@ -59,6 +61,12 @@ foreach ($f in $Want.Keys) {
     } else {
         Write-Host "   MISSING $f (run .\scripts\run-m0.ps1 once: it downloads the models)" -ForegroundColor Yellow
     }
+}
+
+. (Join-Path $PSScriptRoot "voice-models.ps1")
+if (Get-VoiceModels $Root) {
+    New-Item -ItemType Directory -Force (Join-Path $Bin "voices") | Out-Null
+    Copy-Item (Join-Path $Root "models\voices\*.onnx") (Join-Path $Bin "voices")
 }
 
 Write-Host "`n>> Starting Meeting AI" -ForegroundColor Cyan

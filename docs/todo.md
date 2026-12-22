@@ -19,7 +19,9 @@ order: Q1, then Q2 + Q3, then Q4.
 - [x] **Q3. Participants, roles, date and title in the summary prompt**: done
   on 22 December, no more mistakes about people in five seeds (section 20).
   Seen: Marc called both "Président" and "Secrétaire".
-- [ ] **Q4. Speakers: Intervenant 1, 2, 3, renamable (diarization)**, on
+- [x] **Q4. Speakers: Intervenant 1, 2, 3, renamable (diarization)**: done on
+  22 December (decisions.md section 27). Later: the user's own voice, and voices
+  known from one meeting to the next. On
   both tracks: several people can sit around the laptop's mic. See below.
 - [x] **Q5. Check pass after the minutes**: done on 22 December, as two drafts
   merged, on a graphics card only: 1 to 3 points more, fewer mistakes, 13 to

@@ -19,7 +19,7 @@ use whisper::{SileroVad, WhisperAsr};
 fn main() -> Result<()> {
     let a: Vec<String> = std::env::args().skip(1).collect();
     if a[0] == ARG {
-        return whisper::transcribe_ahead(Path::new(&a[1]), Some(Path::new(&a[2])));
+        return whisper::transcribe_ahead(Path::new(&a[1]), Some(Path::new(&a[2])), None);
     }
     struct Log;
     impl log::Log for Log {

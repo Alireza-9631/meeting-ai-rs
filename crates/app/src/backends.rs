@@ -14,6 +14,8 @@ use recorder::Device;
 use summary::remote::RemoteLlm;
 use summary::Llm;
 use transcribe::ahead::{Ahead, ARG};
+use transcribe::voices::remote::Remote;
+use transcribe::voices::Voices;
 use transcribe::Vad;
 
 /// The device behind a label: (id, name).
@@ -104,6 +106,10 @@ impl Backends for Real {
         } else {
             None
         }
+    }
+
+    fn voices(&self) -> Option<Box<dyn Voices>> {
+        Some(Box::new(Remote::in_app(&self.app_dir)?))
     }
 
     /// Only in the graphics card build: on the processor the whole PC would

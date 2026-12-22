@@ -10,6 +10,7 @@ use whisper_rs::{
 
 use meetingai_core::card;
 use transcribe::ahead::{serve, Load};
+use transcribe::voices::Voices;
 use transcribe::{Asr, Options, Piece, Vad};
 
 fn path_str(p: &Path) -> Result<&str> {
@@ -141,11 +142,12 @@ impl Vad for SileroVad {
 /// `transcribe::ahead`): talks on stdin and stdout until told to stop.
 /// Both models are loaded for each look only, so the graphics card is
 /// free in between.
-pub fn transcribe_ahead(model: &Path, vad: Option<&Path>) -> Result<()> {
+pub fn transcribe_ahead(model: &Path, vad: Option<&Path>, voices: Option<&dyn Voices>) -> Result<()> {
     serve(
         std::io::stdin(),
         std::io::stdout(),
         Load {
+            voices,
             room: &mut || !card::memory().is_some_and(|m| m.taken(card::WHISPER_NEEDS)),
             vad: &mut || vad.map(|v| Ok(Box::new(SileroVad::load(v)?) as Box<dyn Vad>)).transpose(),
             asr: &mut || {

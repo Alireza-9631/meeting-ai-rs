@@ -67,6 +67,7 @@ pub fn defaults() -> Map<String, Value> {
         "autoscroll": true, "toasts": true,
         // this app only (the Python app keeps it untouched)
         "transcribe_ahead": true,
+        "separate_voices": true,
     });
     match v {
         Value::Object(m) => m,

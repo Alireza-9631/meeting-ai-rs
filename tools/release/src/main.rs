@@ -43,6 +43,8 @@ enum Cmd {
         version: String,
         #[arg(long)]
         bin: PathBuf,
+        #[arg(long, default_value = "models/voices")]
+        voices: PathBuf,
         #[arg(long)]
         notices: PathBuf,
         #[arg(long)]
@@ -64,15 +66,22 @@ fn main() -> Result<()> {
         }
         Cmd::Next { out } => println!("{}", release::next_version(&out)?),
         Cmd::Licences { version, to } => {
-            let p = release::shipped(&root, &["meetingai", "llama", "meetingai-launcher"])?;
+            let p = release::shipped(&root, &["meetingai", "llama", "speakers", "meetingai-launcher"])?;
             let text = release::notices(&version, &p, &root.join("licences"))?;
             std::fs::write(&to, text)?;
             println!("{} ({} paquets)", to.display(), p.iter().filter(|p| !p.ours).count());
         }
-        Cmd::Pack { version, bin, notices, stage, out, key } => {
+        Cmd::Pack { version, bin, voices, notices, stage, out, key } => {
             let k = update::read_key(&key)?;
             let m = release::pack(
-                &release::Pack { version: &version, bin: &bin, notices: &notices, stage: &stage, out: &out },
+                &release::Pack {
+                    version: &version,
+                    bin: &bin,
+                    voices: &voices,
+                    notices: &notices,
+                    stage: &stage,
+                    out: &out,
+                },
                 &k,
                 update::public_key().as_ref(),
             )?;

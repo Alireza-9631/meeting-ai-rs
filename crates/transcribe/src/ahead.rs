@@ -17,6 +17,7 @@
 //! ```text
 //! → {"folder":"…","settings":{…},"every":60,"grow":0.1}
 //! ← {"asr":"…"}  {"key":"…","pieces":[[start,end,"text"],…]}  {"log":"…"}
+//!   {"voices":"…","block":{…}}  (see `crate::voices`)
 //! → anything, or the end of the pipe: stop
 //! ```
 
@@ -36,6 +37,7 @@ use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
 use crate::session::remove_echo;
+use crate::voices::{self, Block, Known, Voices};
 use crate::{utterances, Asr, Cancelled, Control, Options, Piece, Vad, RATE};
 
 /// The app started with this argument is the helper.
@@ -69,6 +71,7 @@ pub fn key(pcm: &[f32], opts: &Options) -> String {
 pub struct Heard {
     pub asr: String,
     pub pieces: HashMap<String, Vec<Piece>>,
+    pub voices: Known,
 }
 
 /// Whisper, except for the utterances already heard by the same engine.
@@ -115,6 +118,8 @@ pub struct Load<'a> {
     pub room: &'a mut dyn FnMut() -> bool,
     pub vad: &'a mut dyn FnMut() -> Result<Option<Box<dyn Vad>>>,
     pub asr: &'a mut dyn FnMut() -> Result<Option<Box<dyn Asr>>>,
+    /// Tells the voices apart (None: models not there).
+    pub voices: Option<&'a dyn Voices>,
 }
 
 /// One look at an unfinished recording: each settled utterance not in
@@ -136,9 +141,61 @@ fn look(
     let n = pcm.iter().map(|t| t.1.len()).min().unwrap_or(0);
     let seconds = n as f64 / RATE;
     remove_echo(&mut pcm, ctl, &mut |_| {})?;
+    hear(&pcm, seconds, load, opts, done, ctl, say).and_then(|gpu| {
+        let Some(v) = load.voices.filter(|_| gpu) else { return Ok(gpu.then_some(seconds)) };
+        listen_ahead(v, &pcm, done, ctl, say)?;
+        Ok(Some(seconds))
+    })
+}
+
+/// The blocks of [`voices`] already whole, a few at a time.
+fn listen_ahead(
+    v: &dyn Voices,
+    pcm: &[(&str, Vec<f32>)],
+    done: &mut HashSet<String>,
+    ctl: &Control,
+    say: &mut dyn FnMut(Value) -> Result<()>,
+) -> Result<()> {
+    let mut todo = Vec::new();
+    for (_, p) in pcm {
+        let mut at = voices::blocks(p.len());
+        at.pop(); // the last one still grows
+        for (a, b) in at {
+            let k = voices::key(&p[a..b]);
+            if !done.contains(&k) {
+                todo.push((k, &p[a..b]));
+            }
+        }
+    }
+    // the meeting comes first: a third of the threads used after it
+    let threads = (voices::threads() / 3).max(1);
+    for some in todo.chunks(threads) {
+        let new = Mutex::new(Vec::new());
+        let parts: Vec<&[f32]> = some.iter().map(|t| t.1).collect();
+        voices::listen(v, threads, &parts, &|| ctl.cancelled(), &|i, b| {
+            new.lock().unwrap_or_else(|e| e.into_inner()).push((i, b));
+        })?;
+        for (i, b) in new.into_inner().unwrap_or_else(|e| e.into_inner()) {
+            say(json!({"voices": some[i].0, "block": b.to_json()}))?;
+            done.insert(some[i].0.clone());
+        }
+    }
+    Ok(())
+}
+
+/// Whisper's part of a look; false without a graphics card.
+fn hear(
+    pcm: &[(&str, Vec<f32>)],
+    seconds: f64,
+    load: &mut Load<'_>,
+    opts: &Options,
+    done: &mut HashSet<String>,
+    ctl: &Control,
+    say: &mut dyn FnMut(Value) -> Result<()>,
+) -> Result<bool> {
     let mut vad = (load.vad)()?;
     let mut todo = Vec::new();
-    for (_, p) in &pcm {
+    for (_, p) in pcm {
         let parts = utterances(vad.as_mut().map(|v| &mut **v as &mut dyn Vad), p, opts)?;
         for (start, end) in parts {
             if end > seconds - UNSETTLED {
@@ -155,9 +212,9 @@ fn look(
         }
     }
     if todo.is_empty() {
-        return Ok(Some(seconds));
+        return Ok(true);
     }
-    let Some(mut asr) = (load.asr)()? else { return Ok(None) };
+    let Some(mut asr) = (load.asr)()? else { return Ok(false) };
     say(json!({"asr": asr.name()}))?;
     for (k, u) in todo {
         if ctl.cancelled() {
@@ -167,7 +224,7 @@ fn look(
         say(json!({"key": k, "pieces": pieces}))?;
         done.insert(k);
     }
-    Ok(Some(seconds))
+    Ok(true)
 }
 
 /// The helper: looks at the recording again and again until told to stop.
@@ -179,6 +236,9 @@ pub fn serve(input: impl Read + Send + 'static, mut out: impl Write, mut load: L
     let folder = Path::new(v["folder"].as_str().unwrap_or("")).to_path_buf();
     let empty = Map::new();
     let opts = Options::from_config(v["settings"].as_object().unwrap_or(&empty));
+    if !opts.voices {
+        load.voices = None;
+    }
     let every = v["every"].as_f64().unwrap_or(EVERY);
     let grow = v["grow"].as_f64().unwrap_or(GROW);
     let ctl = Arc::new(Control::default());
@@ -292,6 +352,8 @@ impl Ahead {
                     h.asr = a.to_string();
                 } else if let (Some(k), Some(p)) = (v["key"].as_str(), read_pieces(&v["pieces"])) {
                     h.pieces.insert(k.to_string(), p);
+                } else if let (Some(k), Some(b)) = (v["voices"].as_str(), Block::from_json(&v["block"])) {
+                    h.voices.insert(k.to_string(), b);
                 }
             }
         });

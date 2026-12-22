@@ -254,6 +254,7 @@ fn the_settings_shown_are_the_saved_ones() {
     assert_eq!(s["record_dir"], json!(r.dir.path().join("rec").to_string_lossy()));
     assert_eq!((&s["autostop_min"], &s["warn_same_device"]), (&json!(0), &json!(true)));
     assert_eq!(s["transcribe_ahead"], true);
+    assert_eq!(s["separate_voices"], true);
     assert_eq!(s["limits"], json!({"name": 40, "prompt": 8000, "words": 2000, "autostop": 720}));
 }
 
@@ -265,6 +266,7 @@ fn saved_settings_go_into_the_python_apps_file() {
         json!([{
             "name_me": "  Alireza ", "name_others": "Équipe", "prompt": "Résume en 5 lignes.",
             "autostop_min": 90, "warn_same_device": false, "transcribe_ahead": false, "language": "en", "mode": "auto",
+            "separate_voices": false,
         }]),
     );
     assert_eq!(ok, json!({"ok": true}));
@@ -273,6 +275,7 @@ fn saved_settings_go_into_the_python_apps_file() {
     assert_eq!(c["prompt"], "Résume en 5 lignes.");
     assert_eq!((c["autostop_min"].clone(), c["warn_same_device"].clone()), (json!(90), json!(false)));
     assert_eq!(c["transcribe_ahead"], false);
+    assert_eq!(c["separate_voices"], false);
     assert_eq!(c["language"], "en");
     assert_eq!(c["run_mode"], "Chaîne automatique", "the Python app's text");
     // the engine uses them at once
@@ -307,6 +310,7 @@ fn wrong_settings_are_refused_whole() {
         (json!({"autostop_min": "10"}), "autostop_min"),
         (json!({"warn_same_device": "non"}), "warn_same_device"),
         (json!({"transcribe_ahead": 1}), "transcribe_ahead"),
+        (json!({"separate_voices": "oui"}), "separate_voices"),
         (json!({"language": "xx"}), "language"),
         (json!({"mode": "Chaîne automatique"}), "mode"),
         (json!({"record_dir": "C:\\"}), "record_dir"),

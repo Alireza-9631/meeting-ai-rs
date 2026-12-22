@@ -62,6 +62,7 @@ $ErrorActionPreference = "Continue"
 if ($Version -and $Version -notmatch '^\d+\.\d+\.\d+$') { Fail "Numéro de version invalide : $Version" }
 
 . (Join-Path $PSScriptRoot "build-env.ps1")
+. (Join-Path $PSScriptRoot "voice-models.ps1")
 # after the build environment: the release tool needs the C++ tools too
 if (-not $Version) {
     $Version = (cargo run -q -p release -- next --out $Out)
@@ -84,6 +85,10 @@ foreach ($exe in "meetingai.exe", "meetingai-llm.exe") {
     $f = Get-Item (Join-Path $Bin $exe) -ErrorAction SilentlyContinue
     if (-not $f -or $f.Length -lt 10MB) { Fail "$exe absent ou trop petit : ce n'est pas le bon programme." }
 }
+
+cargo build --release -p speakers
+if ($LASTEXITCODE -ne 0) { Fail "Build failed (meetingai-voices)." }
+if (-not (Get-VoiceModels $Root)) { Fail "Voice models missing." }
 
 Write-Host "`n>> Licences" -ForegroundColor Cyan
 $Notices = Join-Path $env:CARGO_TARGET_DIR "THIRD-PARTY-NOTICES.txt"

@@ -328,6 +328,7 @@ impl Api {
             "autostop_min": st.i64("autostop_min"),
             "warn_same_device": st.bool("warn_same_device"),
             "transcribe_ahead": st.bool("transcribe_ahead"),
+            "separate_voices": st.bool("separate_voices"),
             "limits": {"name": NAME_MAX, "prompt": PROMPT_MAX, "words": WORDS_MAX, "autostop": AUTOSTOP_MAX},
         })
     }
@@ -356,6 +357,7 @@ impl Api {
                 }
                 "warn_same_device" => v.as_bool().map(|b| ("warn_same_device", json!(b))),
                 "transcribe_ahead" => v.as_bool().map(|b| ("transcribe_ahead", json!(b))),
+                "separate_voices" => v.as_bool().map(|b| ("separate_voices", json!(b))),
                 _ => None,
             };
             match checked {

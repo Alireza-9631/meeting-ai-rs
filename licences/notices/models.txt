@@ -12,3 +12,17 @@ Qwen3.5-9B, Q4_K_M (Qwen3.5-9B-Q4_K_M.gguf)
   Qwen Team, Alibaba Cloud, Apache License 2.0 (text below, in the Rust
   components). Quantised to GGUF by Unsloth:
   https://huggingface.co/unsloth/Qwen3.5-9B-GGUF
+
+Shipped with the app, in the folder "voices":
+
+Speaker segmentation 3.0 (segmentation.onnx)
+  pyannote, MIT License, Copyright (c) 2022 CNRS:
+  https://huggingface.co/pyannote/segmentation-3.0
+  Converted to ONNX by the sherpa-onnx project.
+
+WeSpeaker ResNet34-LM, VoxCeleb (fingerprint.onnx)
+  WeSpeaker project (https://github.com/wenet-e2e/wespeaker), trained on the
+  VoxCeleb dataset (https://mm.kaist.ac.kr/datasets/voxceleb/). Creative
+  Commons Attribution 4.0 International:
+  https://creativecommons.org/licenses/by/4.0/legalcode
+  ONNX file published by the sherpa-onnx project, not changed.

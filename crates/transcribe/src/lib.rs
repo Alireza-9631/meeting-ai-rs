@@ -23,8 +23,9 @@ pub mod ahead;
 pub mod clean;
 pub mod models;
 pub mod session;
+pub mod voices;
 
-pub use session::{transcribe_session, Saved};
+pub use session::{transcribe_session, transcribe_voices, Saved};
 
 /// Whisper reads 30 s windows: a longer utterance is cut (at a pause
 /// between VAD parts when there is one).
@@ -60,6 +61,8 @@ pub struct Options {
     pub timestamps: bool,
     pub name_others: String,
     pub name_me: String,
+    /// Tell the voices of a track apart.
+    pub voices: bool,
 }
 
 impl Default for Options {
@@ -99,6 +102,7 @@ impl Options {
             timestamps: c.bool("show_timestamps"),
             name_others: name("name_others", "Autres"),
             name_me: name("name_me", "Moi"),
+            voices: c.bool("separate_voices"),
         }
     }
 }
@@ -148,6 +152,8 @@ pub enum Event {
         before_db: f32,
         after_db: f32,
     },
+    /// The text is there; telling the voices apart is not finished.
+    Voices,
 }
 
 /// Cancel and pause, set from the page while the work runs.
@@ -290,6 +296,24 @@ pub fn transcribe_track(
     done: f64,
     total: f64,
 ) -> Result<Vec<Segment>> {
+    let p = track_pieces(asr, vad, pcm, speaker, opts, ctl, on_event, done, total)?;
+    Ok(lines(&p, opts.gap, speaker))
+}
+
+/// The text of a track, not yet in lines. The [`Event::Line`]s it sends on
+/// the way have the track's name: who speaks is known at the end.
+#[allow(clippy::too_many_arguments)]
+fn track_pieces(
+    asr: &mut dyn Asr,
+    vad: Option<&mut dyn Vad>,
+    pcm: &[f32],
+    speaker: &str,
+    opts: &Options,
+    ctl: &Control,
+    on_event: &mut dyn FnMut(Event),
+    done: f64,
+    total: f64,
+) -> Result<Vec<Piece>> {
     let seconds = pcm.len() as f64 / RATE;
     on_event(Event::Track { speaker: speaker.to_string(), seconds });
     ctl.checkpoint(on_event)?;
@@ -326,7 +350,7 @@ pub fn transcribe_track(
     for l in &all[sent.min(all.len())..] {
         on_event(Event::Line(l.clone()));
     }
-    Ok(all)
+    Ok(pieces)
 }
 
 /// Both tracks merged by start time ("Autres" first on a tie, as Python's

@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use anyhow::{bail, Context, Result};
 use transcribe::models::{self, ModelFile};
 use transcribe::session::Exports;
-use transcribe::{transcribe_session, Asr, Control, Event, Options};
+use transcribe::{transcribe_voices, voices, Asr, Control, Event, Options};
 use whisper::{SileroVad, WhisperAsr};
 
 fn flag(a: &[String], name: &str) -> Option<String> {
@@ -85,18 +85,32 @@ fn main() -> Result<()> {
     let t1 = Instant::now();
     let mut next = 0.1;
     let mut audio = 0.0;
-    let r = transcribe_session(&mut s, &mut asr, Some(&mut vad), &opts, exports.as_ref(), &ctl, &mut |e| match e {
-        Event::Track { speaker, seconds } => {
-            audio += seconds;
-            eprintln!("{speaker}: {seconds:.0}s of audio");
-        }
-        Event::Removed { speaker, removed } => eprintln!("{speaker}: left out {removed:?}"),
-        Event::Progress(p) if p >= next => {
-            eprintln!("  {:.0}% after {:.1}s", p * 100.0, t1.elapsed().as_secs_f64());
-            next = (p * 10.0).floor() / 10.0 + 0.1;
-        }
-        _ => {}
-    });
+    // --voices <folder of meetingai-voices>: also who speaks
+    let models = flag(&a, "--voices").and_then(|d| voices::remote::Remote::in_app(&PathBuf::from(d)));
+    let known = voices::Known::new();
+    let w = models.as_ref().map(|m| voices::Work { voices: m, known: &known, threads: voices::threads() });
+    let r =
+        transcribe_voices(
+            &mut s,
+            &mut asr,
+            Some(&mut vad),
+            w.as_ref(),
+            &opts,
+            exports.as_ref(),
+            &ctl,
+            &mut |e| match e {
+                Event::Track { speaker, seconds } => {
+                    audio += seconds;
+                    eprintln!("{speaker}: {seconds:.0}s of audio");
+                }
+                Event::Removed { speaker, removed } => eprintln!("{speaker}: left out {removed:?}"),
+                Event::Progress(p) if p >= next => {
+                    eprintln!("  {:.0}% after {:.1}s", p * 100.0, t1.elapsed().as_secs_f64());
+                    next = (p * 10.0).floor() / 10.0 + 0.1;
+                }
+                _ => {}
+            },
+        );
     let took = t1.elapsed().as_secs_f64();
     match r {
         Ok(saved) => {
