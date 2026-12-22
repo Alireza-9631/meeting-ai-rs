@@ -91,7 +91,8 @@ autres) avant Whisper, section 15, essayée sur le PC le 21 décembre (haut-
 parleurs et casque). M6 fait (section 16) : mises à jour signées avec retour en
 arrière, lanceur, installateur, licences ; installation 0.1.0, mise à jour
 0.1.1 et retour en arrière (0.1.2 cassée écartée) essayés sur le PC le
-21 décembre. 0.1.3 (tâches Q et S) publiée et installée le 22 décembre. Signature du code
+21 décembre. 0.1.3 (tâches Q et S) publiée et installée le 22 décembre ; 0.1.4
+(écoute sans écho Q9, voix séparées Q4) publiée le 22 décembre. Signature du code
 non faite (certificat payant). Idées : `docs/todo.md`.
 
 M0 fait sur le PC DE BUREAU (19 décembre, réunion de 25 min en français) :
