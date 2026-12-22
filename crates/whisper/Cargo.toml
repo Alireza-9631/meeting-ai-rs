@@ -12,9 +12,9 @@ cuda = ["whisper-rs/cuda"]
 [dependencies]
 anyhow.workspace = true
 log = "0.4"
+meetingai-core = { path = "../core" }
 transcribe = { path = "../transcribe" }
 whisper-rs = "0.16"
 
 [dev-dependencies]
 audio = { path = "../audio" }
-meetingai-core = { path = "../core" }

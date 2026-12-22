@@ -110,6 +110,9 @@ impl Asr for Recall<'_> {
 /// Loads the VAD (None: not installed), then Whisper (None: no graphics
 /// card; on the processor it would slow the whole PC during the meeting).
 pub struct Load<'a> {
+    /// Room on the graphics card: without it, a look is put off (a game
+    /// would slow down, and so would Whisper).
+    pub room: &'a mut dyn FnMut() -> bool,
     pub vad: &'a mut dyn FnMut() -> Result<Option<Box<dyn Vad>>>,
     pub asr: &'a mut dyn FnMut() -> Result<Option<Box<dyn Asr>>>,
 }
@@ -202,6 +205,10 @@ pub fn serve(input: impl Read + Send + 'static, mut out: impl Write, mut load: L
         let now = s.size();
         if now == size {
             continue; // paused: nothing new
+        }
+        if !(load.room)() {
+            say(json!({"log": "another program fills the graphics card: later"}))?;
+            continue;
         }
         size = now;
         let t = Instant::now();

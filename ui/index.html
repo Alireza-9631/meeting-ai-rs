@@ -98,6 +98,7 @@
 
     <div id="work" hidden>
       <div class="clock"><h1 id="workTitle">Traitement</h1><p class="sub" id="workText"></p></div>
+      <p class="notice" id="card" role="alert" hidden><svg><use href="#i-alert"/></svg><span id="cardText"></span></p>
       <ol class="steps">
         <li data-stage="rec"><span></span>Enregistrement</li>
         <li data-stage="asr"><span></span>Transcription</li>
@@ -218,7 +219,7 @@
         <label for="sNameOthers">Nom du son du PC</label><input type="text" id="sNameOthers" autocomplete="off">
         <label for="sAutostop">Arrêt automatique</label><div class="inline"><input type="number" id="sAutostop" min="0" step="1" inputmode="numeric"><span class="sub">minutes (0 = jamais)</span></div>
         <span></span><label class="check"><input type="checkbox" id="sWarn">Prévenir si la sortie et le micro sont le même casque</label>
-        <span></span><label class="check"><input type="checkbox" id="sAhead">Commencer la transcription pendant l'enregistrement (avec une carte graphique) : moins d'attente à la fin</label>
+        <span></span><label class="check"><input type="checkbox" id="sAhead">Transcrire dès l'enregistrement, pour moins attendre à la fin</label>
       </div>
       <p class="sub small">Les périphériques se choisissent sur la page Enregistrer.</p>
 

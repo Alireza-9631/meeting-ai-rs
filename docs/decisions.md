@@ -786,6 +786,36 @@ and clicks.
 Not measured: the 8 GB laptop, and a game or another program using the card
 during the meeting.
 
+## 25. Another program fills the graphics card (todo S5)
+
+Done on 22 December. The app reads the card's free memory from NVIDIA's own
+library (`core::card`, 32 ms, nothing loaded on the card) before loading each
+model. Under 2 GB for Whisper (1.4 to 1.8 used) or 6.5 GB for the summary
+model (5.9 used on the 25 min meeting), the processing page says that another
+program holds the card and that closing it gives the speed back. The notice
+goes with the next check that finds room, or at the end. No notice on a card
+smaller than the need: closing programs would not help. During a recording,
+the helper of section 24 puts its look off while the card is full.
+
+Measured on the 5070 Ti (16 GB) with a program holding part of the card and
+writing to all of it sixty times a second (`core/examples/fill.rs`), 25 min
+meeting:
+
+| Held by the other program | Minutes | Transcription |
+|---|---|---|
+| nothing | 31 s | 19 s |
+| 4 GB | 47 s | |
+| 7 GB | 58 s | 41 s |
+| 9 GB | 65 s | |
+| 11 GB | 96 s | over 150 s, stopped |
+| 11 GB, closed after about 25 s | 46 s | 35 s |
+
+Up to 7 GB there is room for both: that part is the card's work being shared,
+which the notice does not cover. A real game was worse (450 s instead of 9 s
+in December). One run each; 13 GB gave 42 s for the transcription, not
+understood. The last line is why the notice asks to close the program and not
+to start again: a model already loaded gets its speed back.
+
 ## Still open (from the roadmap)
 
 - Minimum PC (GPU VRAM, RAM) — from the Windows numbers above (8 GB reference).

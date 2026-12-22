@@ -59,7 +59,8 @@ order: Q1, then Q2 + Q3, then Q4.
   as beam 2 within the noise and always repeatable. Was: small quality cost;
   only if speed is needed, checked with Q1.
 
-- [ ] **S5. Warn when another program fills the graphics card**: with a game
+- [x] **S5. Warn when another program fills the graphics card**: done on
+  22 December (decisions.md section 25). Was: with a game
   holding about 11 GB of 16, the minutes took 450 s instead of 9 s and the
   app said nothing. Check the free GPU memory before loading the model.
 

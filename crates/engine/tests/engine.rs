@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{bail, Result};
 use engine::{Backends, DeviceInfo, DeviceList, Engine, Phase, Settings};
+use meetingai_core::card::Memory;
 use meetingai_core::{config, library, Session};
 use recorder::device::Tone;
 use recorder::{Clock, Device, RealClock};
@@ -35,6 +36,8 @@ struct Knobs {
     ahead: Mutex<Vec<PathBuf>>,
     ahead_ended: AtomicUsize,
     ahead_hears: AtomicBool,
+    /// Free memory of the 16 GB card at each check, the last one repeated.
+    card: Mutex<Vec<f64>>,
     /// The summary model runs on a graphics card.
     gpu: AtomicBool,
     asr_loads: AtomicUsize,
@@ -82,6 +85,11 @@ impl Backends for Fakes {
         }
         warn("GPU indisponible (test). Repli CPU.".into());
         Ok((Box::new(FakeAsr(0)), None))
+    }
+    fn card(&self) -> Option<Memory> {
+        let mut c = self.knobs.card.lock().unwrap();
+        let free = if c.len() > 1 { c.remove(0) } else { *c.first()? };
+        Some(Memory { free: (free * 1073741824.0) as u64, total: 16 << 30 })
     }
     /// A helper that, told to stop, says it heard the whole PC sound.
     fn ahead(&self, folder: &Path, s: &Settings) -> Option<Ahead> {
@@ -848,4 +856,44 @@ fn the_helper_ends_with_a_cancelled_recording_and_with_the_app() {
     std::thread::sleep(Duration::from_millis(500));
     r.e.close();
     r.wait("the helper's end", |r| r.knobs.ahead_ended.load(Ordering::SeqCst) == 1);
+}
+
+/// What the page was told about the graphics card, in order.
+fn cards(r: &Rig) -> Vec<Option<String>> {
+    let of = |e: &&Value| e["name"] == "card";
+    r.events.iter().filter(of).map(|e| e["data"]["text"].as_str().map(String::from)).collect()
+}
+
+#[test]
+fn a_card_filled_by_another_program_is_said_until_it_does_not_matter() {
+    // room for Whisper, not for the summary model
+    let mut r = rig("auto");
+    *r.knobs.card.lock().unwrap() = vec![3.4];
+    r.record(0.5);
+    r.wait_event("finished", json!({}));
+    r.wait_idle();
+    let said = cards(&r);
+    assert_eq!(said.len(), 2, "{said:?}");
+    let text = said[0].as_deref().unwrap();
+    assert!(text.contains("3,4 Go libres sur 16,0") && text.contains("le compte-rendu peut"), "{text}");
+    assert_eq!(said[1], None, "gone at the end");
+    assert_eq!(r.e.state()["card"], json!(null));
+    // full from the start, the game closed before the minutes
+    let mut r = rig("auto");
+    *r.knobs.card.lock().unwrap() = vec![1.0, 14.0];
+    r.record(0.5);
+    r.wait_event("finished", json!({}));
+    r.wait_idle();
+    let said = cards(&r);
+    assert!(said[0].as_deref().unwrap().contains("la transcription peut"), "{said:?}");
+    assert_eq!(said[1..], [None]);
+    // enough room, or no card: nothing
+    for free in [vec![14.0], vec![]] {
+        let mut r = rig("auto");
+        *r.knobs.card.lock().unwrap() = free;
+        r.record(0.5);
+        r.wait_event("finished", json!({}));
+        r.wait_idle();
+        assert!(cards(&r).is_empty());
+    }
 }

@@ -19,6 +19,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use anyhow::{bail, Result};
+use meetingai_core::card::{self, Memory};
 use meetingai_core::text::human_size;
 use meetingai_core::{config, library, paths, Session};
 use recorder::power::KeepAwake;
@@ -98,6 +99,10 @@ pub trait Backends: Send + Sync + 'static {
     /// Loads Whisper (and the VAD) for one transcription. `warn` takes
     /// messages for the user (GPU fallback).
     fn load_asr(&self, settings: &Settings, warn: &mut dyn FnMut(String)) -> Result<AsrPair>;
+    /// The graphics card's memory (None: no card, or not used).
+    fn card(&self) -> Option<Memory> {
+        None
+    }
     /// Starts transcribing a meeting while it is recorded, if this PC can
     /// (None: it is all done after the recording).
     fn ahead(&self, _folder: &Path, _settings: &Settings) -> Option<Ahead> {
@@ -131,6 +136,8 @@ struct State {
     stages: Map<String, Value>,
     devices: DeviceList,
     recorder: Option<Recorder>,
+    /// Said while other programs fill the graphics card.
+    card: Option<String>,
     /// Transcribes what is already recorded (see `transcribe::ahead`).
     ahead: Option<Ahead>,
     marks: usize,
@@ -181,6 +188,7 @@ impl Engine {
                 stages,
                 devices: DeviceList::default(),
                 recorder: None,
+                card: None,
                 ahead: None,
                 marks: 0,
             }),
@@ -218,6 +226,31 @@ impl Engine {
         self.emit("toast", json!({"msg": msg, "kind": kind}));
     }
 
+    /// Before loading a model that needs `need` bytes of the card: says if
+    /// other programs hold them. `what` is slow then.
+    fn check_card(&self, need: u64, what: &str) {
+        let m = self.0.back.card();
+        if let Some(m) = m {
+            log::info!("graphics card: {:.1} GB free of {:.1}", m.free_gb(), m.total_gb());
+        }
+        self.say_card(m.filter(|m| m.taken(need)).map(|m| {
+            let go = |b: f64| format!("{b:.1}").replace('.', ",");
+            format!(
+                "Un autre programme occupe la carte graphique ({} Go libres sur {}) : {what} peut être beaucoup \
+                 plus long. Fermez les jeux et les logiciels 3D : le traitement reprendra sa vitesse, sans rien perdre.",
+                go(m.free_gb()),
+                go(m.total_gb())
+            )
+        }));
+    }
+
+    fn say_card(&self, text: Option<String>) {
+        if self.st().card != text {
+            self.st().card = text.clone();
+            self.emit("card", json!({"text": text}));
+        }
+    }
+
     fn set_stage(&self, stage: &str, state: &str) {
         self.st().stages.insert(stage.into(), json!(state));
         self.emit("stage", json!({"stage": stage, "state": state}));
@@ -242,6 +275,7 @@ impl Engine {
     }
 
     fn idle(&self) {
+        self.say_card(None);
         self.enter(Phase::Idle, &[], true);
     }
 
@@ -287,7 +321,7 @@ impl Engine {
             _ => Vec::new(),
         };
         json!({
-            "status": st.status, "gate": st.gate, "paused": st.paused, "llm": llm,
+            "card": st.card, "status": st.status, "gate": st.gate, "paused": st.paused, "llm": llm,
             "phase": st.phase.as_str(), "stages": st.stages,
             "speakers": labels(&st.devices.outputs), "mics": labels(&st.devices.mics),
             "speaker": text(&st.settings, "speaker_label"), "mic": text(&st.settings, "mic_label"),
@@ -947,6 +981,7 @@ impl Engine {
         if stage <= 2 {
             self.checkpoint()?;
             self.set_stage("asr", "running");
+            self.check_card(card::WHISPER_NEEDS, "la transcription");
             self.status("Chargement du modèle de transcription…", "accent", true);
             let (mut asr, mut vad) = self.0.back.load_asr(settings, &mut |m| self.toast(&m, "warn"))?;
             self.status("Transcription en cours…", "accent", true);
@@ -995,6 +1030,7 @@ impl Engine {
         self.checkpoint()?;
         *at = "llm";
         self.set_stage("llm", "running");
+        self.check_card(card::SUMMARY_NEEDS, "le compte-rendu");
         self.status("Chargement du modèle de compte-rendu…", "accent", true);
         let mut llm = self.0.back.load_llm(settings)?;
         self.status("Génération du compte-rendu…", "accent", true);

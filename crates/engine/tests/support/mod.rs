@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use anyhow::Result;
 use engine::{Backends, DeviceInfo, DeviceList, Settings};
+use meetingai_core::card::Memory;
 use recorder::device::Tone;
 use recorder::{Clock, Device, RealClock};
 use summary::{Generation, Llm, Stop};
@@ -23,6 +24,8 @@ pub struct Demo {
     pub has_mic: Arc<AtomicBool>,
     /// If set, the summary model is ready when this file is there.
     pub llm_file: Option<std::path::PathBuf>,
+    /// GB free on a 16 GB graphics card.
+    pub card_free: Option<u64>,
     /// Whisper hears no words.
     pub deaf: Arc<AtomicBool>,
 }
@@ -35,6 +38,7 @@ impl Default for Demo {
             llm_ready: Arc::new(AtomicBool::new(true)),
             has_mic: Arc::new(AtomicBool::new(true)),
             llm_file: None,
+            card_free: None,
             deaf: Arc::new(AtomicBool::new(false)),
         }
     }
@@ -64,6 +68,9 @@ impl Backends for Demo {
     }
     fn clock(&self) -> Arc<dyn Clock> {
         self.clock.clone()
+    }
+    fn card(&self) -> Option<Memory> {
+        self.card_free.map(|f| Memory { free: f << 30, total: 16 << 30 })
     }
     fn load_asr(&self, _s: &Settings, _warn: &mut dyn FnMut(String)) -> Result<engine::AsrPair> {
         Ok((Box::new(DemoAsr(0, self.deaf.load(Ordering::SeqCst))), None))

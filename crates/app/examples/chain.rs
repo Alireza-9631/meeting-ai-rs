@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use engine::{AsrPair, Backends, DeviceInfo, DeviceList, Engine, Phase, Settings};
 use meetingai::backends::Real;
+use meetingai_core::card::Memory;
 use meetingai_core::{config, library};
 use recorder::{Device, Stream};
 use serde_json::json;
@@ -59,6 +60,9 @@ impl Backends for Files {
     }
     fn load_asr(&self, s: &Settings, w: &mut dyn FnMut(String)) -> Result<AsrPair> {
         self.0.load_asr(s, w)
+    }
+    fn card(&self) -> Option<Memory> {
+        self.0.card()
     }
     fn ahead(&self, f: &Path, s: &Settings) -> Option<Ahead> {
         self.0.ahead(f, s)
@@ -110,8 +114,13 @@ fn main() -> Result<()> {
     std::thread::sleep(Duration::from_secs_f64(len));
     e.stop();
     let t = Instant::now();
-    let mut last = String::new();
+    let (mut last, mut notice) = (String::new(), String::new());
     while e.phase() != Phase::Idle {
+        let card = e.state()["card"].as_str().unwrap_or("").to_string();
+        if card != notice {
+            println!("{:5.1} s  [{card}]", t.elapsed().as_secs_f64());
+            notice = card;
+        }
         let now = e.state()["status"]["text"].as_str().unwrap_or("").to_string();
         if now != last && !now.contains('%') {
             println!("{:5.1} s  {now}", t.elapsed().as_secs_f64());

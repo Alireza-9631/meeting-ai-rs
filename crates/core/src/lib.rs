@@ -15,6 +15,7 @@
 //!     *_mic.<ext>       track "Moi" (microphone)
 //! ```
 
+pub mod card;
 pub mod config;
 pub mod disk;
 pub mod editing;

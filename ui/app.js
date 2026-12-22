@@ -912,6 +912,7 @@
     // les succès sont déjà dits par l'état ; seuls les problèmes interrompent
     toast: d => { if (d.kind === "err" || d.kind === "warn") toast(d.msg, d.kind); },
     gate: d => showGate(d.question),
+    card: d => { setText("cardText", d.text || ""); show("card", !!d.text); },
     conflict: d => { show("conflict", d.same); show("wConflict", d.same); },
     devices: d => {
       options("speaker", d.speakers, d.speaker, devices(d.speakers));
@@ -962,6 +963,7 @@
     setText("version", s.version ? "Version " + s.version : "");
     drawUpdate(s.update);
     ON.llm({ ok: s.llm });
+    ON.card({ text: s.card });
     return true;
   }
   async function loop() {

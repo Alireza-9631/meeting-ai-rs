@@ -8,6 +8,7 @@ use whisper_rs::{
     WhisperVadParams,
 };
 
+use meetingai_core::card;
 use transcribe::ahead::{serve, Load};
 use transcribe::{Asr, Options, Piece, Vad};
 
@@ -145,6 +146,7 @@ pub fn transcribe_ahead(model: &Path, vad: Option<&Path>) -> Result<()> {
         std::io::stdin(),
         std::io::stdout(),
         Load {
+            room: &mut || !card::memory().is_some_and(|m| m.taken(card::WHISPER_NEEDS)),
             vad: &mut || vad.map(|v| Ok(Box::new(SileroVad::load(v)?) as Box<dyn Vad>)).transpose(),
             asr: &mut || {
                 let asr = WhisperAsr::load(model, true, &mut |_| {})?;

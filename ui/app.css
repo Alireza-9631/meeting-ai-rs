@@ -59,6 +59,7 @@ input[type=search]{margin-bottom:10px}
 .banner.update{background:var(--accent-soft);color:var(--accent-text);align-items:center}
 .banner.update .btn,.notice .btn{color:var(--text)}
 .notice{margin-top:18px}
+#work .notice{margin:0 0 24px}
 .list{list-style:none;margin:0;padding:0}
 .row{display:flex;align-items:center;gap:14px;border-bottom:1px solid var(--line);padding:4px 0}
 .open{flex:1;min-width:0;display:flex;align-items:center;gap:14px;padding:10px 8px;border:0;border-radius:8px;background:none;text-align:left;cursor:pointer}
@@ -154,7 +155,7 @@ dialog::backdrop{background:#0007}
 .form label{align-self:center}
 .inline{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0}
 .check{display:flex;align-items:center;gap:8px;cursor:pointer}
-.check input{width:18px;height:18px;accent-color:var(--accent)}
+.check input{flex:none;width:18px;height:18px;accent-color:var(--accent)}
 .folders code{flex:1;min-width:0;padding:8px 10px;border-radius:8px;background:var(--hover);font:13px/1.4 Consolas,"Cascadia Mono",monospace;overflow-wrap:anywhere}
 .err-text{color:var(--err);margin-top:14px}
 .form .bad{border-color:var(--err)}

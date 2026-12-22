@@ -36,6 +36,11 @@ const BRIDGE: &str = r#""use strict";
       },
     }),
   };
+  // http://127.0.0.1:8765/#settings opens that page
+  addEventListener("load", () => setTimeout(() => {
+    const b = document.querySelector(`[data-go="${location.hash.slice(1)}"]`);
+    if (b) { b.click(); const c = document.querySelector('#sAhead'); if (c) c.scrollIntoView({ block: "center" }); }
+  }, 500));
 })();
 "#;
 
@@ -178,7 +183,14 @@ fn main() {
     s.insert("record_dir".into(), json!(dir.path().join("rec").to_string_lossy()));
     s.insert("output_dir".into(), json!(dir.path().join("out").to_string_lossy()));
     let llm_file = dir.path().join("models/llm").join(MODEL_SIZES[2].0);
-    let demo = support::Demo { word_ms: 60, llm_file: Some(llm_file), ..Default::default() };
+    // MEETINGAI_DEMO_CARD=3: a game leaves 3 GB of the graphics card
+    let card_free = std::env::var("MEETINGAI_DEMO_CARD").ok().and_then(|v| v.parse().ok());
+    let demo = support::Demo {
+        card_free,
+        word_ms: std::env::var("MEETINGAI_DEMO_WORD_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(60),
+        llm_file: Some(llm_file),
+        ..Default::default()
+    };
     // MEETINGAI_DEMO_NO_MIC=1: a PC without a microphone
     if std::env::var_os("MEETINGAI_DEMO_NO_MIC").is_some() {
         demo.has_mic.store(false, std::sync::atomic::Ordering::SeqCst);

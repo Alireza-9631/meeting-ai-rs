@@ -21,6 +21,8 @@ struct Knobs {
     vads: AtomicUsize,
     asrs: AtomicUsize,
     no_gpu: AtomicBool,
+    /// Another program fills the graphics card.
+    full: AtomicBool,
     /// Whisper takes ten seconds and hears nothing of a stop.
     deaf: AtomicBool,
 }
@@ -95,6 +97,7 @@ fn helper(folder: PathBuf, every: f64, k: &Arc<Knobs>) -> (Ahead, JoinHandle<Res
             from_app,
             to_app,
             Load {
+                room: &mut || !k.full.load(Ordering::SeqCst),
                 vad: &mut || {
                     k.vads.fetch_add(1, Ordering::SeqCst);
                     Ok(Some(Box::new(Loud) as Box<dyn Vad>))
@@ -269,4 +272,22 @@ fn unreadable_files_are_given_up_after_three_tries() {
     }
     h.join().unwrap().unwrap();
     assert_eq!(ahead.finish(), Heard::default());
+}
+
+#[test]
+fn a_full_card_puts_the_look_off() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = session(dir.path());
+    writer(&s, "speaker").write(&talk(20.0, 0.0, 300.0)).unwrap();
+    let k = Arc::new(Knobs::default());
+    k.full.store(true, Ordering::SeqCst);
+    let (ahead, h) = helper(s.folder.clone(), 0.05, &k);
+    std::thread::sleep(Duration::from_millis(600));
+    assert_eq!((k.vads.load(Ordering::SeqCst), h.is_finished()), (0, false));
+    // the game is closed: the same sound, nothing new recorded
+    k.full.store(false, Ordering::SeqCst);
+    until("the look", || k.calls.load(Ordering::SeqCst) == 3);
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(ahead.finish().pieces.len(), 3);
+    h.join().unwrap().unwrap();
 }

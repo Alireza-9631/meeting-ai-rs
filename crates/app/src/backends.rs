@@ -9,6 +9,7 @@ use std::sync::Mutex;
 use anyhow::{bail, Result};
 use engine::models::{self, present, QWEN, VAD, WHISPER};
 use engine::{AsrPair, Backends, DeviceList, Settings};
+use meetingai_core::card::Memory;
 use recorder::Device;
 use summary::remote::RemoteLlm;
 use summary::Llm;
@@ -95,6 +96,14 @@ impl Backends for Real {
             false => None,
         };
         Ok((Box::new(asr), vad))
+    }
+
+    fn card(&self) -> Option<Memory> {
+        if cfg!(feature = "cuda") {
+            meetingai_core::card::memory()
+        } else {
+            None
+        }
     }
 
     /// Only in the graphics card build: on the processor the whole PC would
