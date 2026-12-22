@@ -14,12 +14,19 @@ use summary::{summarize, Event, Generation, Llm, Options, Stop};
 /// Words of the prompt, written one by one; `slow` waits for cancel.
 struct Echo {
     slow: bool,
+    seed: u32,
     prompts: Arc<Mutex<Vec<String>>>,
 }
 
 impl Llm for Echo {
     fn name(&self) -> String {
         "echo-9b".into()
+    }
+    fn on_gpu(&self) -> bool {
+        !self.slow
+    }
+    fn set_seed(&mut self, seed: u32) {
+        self.seed = seed;
     }
     fn context_limit(&self) -> usize {
         4096
@@ -42,6 +49,9 @@ impl Llm for Echo {
         // the CPU); "deaf …" then works 10 s without looking at cancel
         if let Some(ms) = prompt.strip_prefix("silence:").and_then(|r| r.split_whitespace().next()) {
             std::thread::sleep(Duration::from_millis(ms.parse().unwrap()));
+        }
+        if prompt == "tirage" {
+            return Ok(Generation { text: self.seed.to_string(), stop: Stop::End });
         }
         let mut text = String::new();
         for w in prompt.split_whitespace().take(max) {
@@ -82,7 +92,7 @@ fn pair(slow: bool) -> Result<Pair> {
             if model.ends_with("absent.gguf") {
                 bail!("Modèle introuvable : absent.gguf");
             }
-            Ok(Box::new(Echo { slow, prompts: p.clone() }) as Box<dyn Llm>)
+            Ok(Box::new(Echo { slow, seed: 0, prompts: p.clone() }) as Box<dyn Llm>)
         })
     });
     let llm = RemoteLlm::connect(Box::new(to_server), Box::new(from_server), Path::new("models/qwen.gguf"), 0.35, 0.8)?;
@@ -283,6 +293,21 @@ fn real_helper_with_a_real_model() {
     .unwrap();
     eprintln!("minutes in {:.1}s, {pieces} pieces:\n{}", t0.elapsed().as_secs_f64(), m.text);
     assert!(pieces > 5 && !m.text.trim().is_empty());
+    // on a card: two drafts and one text, through the real program
+    eprintln!("on a card: {}", llm.on_gpu());
+    let t0 = Instant::now();
+    let opts = Options { two_drafts: llm.on_gpu(), ..Default::default() };
+    let text = std::env::var_os("MEETINGAI_LLM_TEXT").map_or(text.to_string(), |p| std::fs::read_to_string(p).unwrap());
+    let mut steps = Vec::new();
+    let two = summarize(&mut llm, &text, "", &opts, &AtomicBool::new(false), &mut |e| {
+        if !matches!(e, Event::Text(_)) {
+            steps.push(e)
+        }
+    })
+    .unwrap();
+    eprintln!("{steps:?} in {:.1}s, {} calls, {} characters", t0.elapsed().as_secs_f64(), two.calls, two.text.len());
+    assert_eq!(two.calls, if opts.two_drafts { 3 } else { 1 });
+    std::fs::write(std::env::temp_dir().join("meetingai-real-minutes.md"), &two.text).unwrap();
     // cancel stops the real model quickly
     let cancel = Arc::new(AtomicBool::new(false));
     let c = cancel.clone();
@@ -295,4 +320,15 @@ fn real_helper_with_a_real_model() {
     eprintln!("cancelled after {:.2}s: {:?}", t0.elapsed().as_secs_f64(), g.stop);
     assert_eq!(g.stop, Stop::Cancelled);
     assert!(t0.elapsed() < Duration::from_secs(4));
+}
+
+#[test]
+fn the_card_and_the_draw_go_through() {
+    let mut p = pair(false).unwrap();
+    assert!(p.llm.on_gpu());
+    assert!(!pair(true).unwrap().llm.on_gpu());
+    let draw = |llm: &mut RemoteLlm| llm.generate("tirage", 10, &AtomicBool::new(false), &mut |_| {}).unwrap().text;
+    assert_eq!(draw(&mut p.llm), summary::SEED.to_string(), "the usual one unless told otherwise");
+    p.llm.set_seed(7);
+    assert_eq!(draw(&mut p.llm), "7");
 }

@@ -984,17 +984,25 @@ impl Engine {
         let out = paths::output_dir(text(settings, "output_dir"));
         let prefix = text(settings, "file_prefix").trim();
         let prefix = if prefix.is_empty() { "meeting" } else { prefix };
+        // about 15 s more on a card; minutes on the CPU
+        let opts = summary::Options { two_drafts: llm.on_gpu(), ..Default::default() };
         let saved = summary::summarize_session(
             s,
             llm.as_mut(),
             text(settings, "prompt"),
             text(settings, "initial_prompt"),
-            &summary::Options::default(),
+            &opts,
             Some((&out, prefix, flag(settings, "save_markdown"))),
             &self.0.ctl.cancel,
             &mut |e| match e {
                 summary::Event::Part(i, n) => {
                     self.status(&format!("Compte-rendu : partie {i} sur {n}…"), "accent", true)
+                }
+                summary::Event::Draft(i) => {
+                    self.status(&format!("Rédaction du compte-rendu ({i} sur 2)…"), "accent", true)
+                }
+                summary::Event::Combining => {
+                    self.status("Relecture et mise au propre du compte-rendu…", "accent", true)
                 }
                 summary::Event::Merging => self.status("Compte-rendu : fusion des parties…", "accent", true),
                 summary::Event::Writing => self.status("Rédaction du compte-rendu…", "accent", true),

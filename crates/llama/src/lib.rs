@@ -57,18 +57,21 @@ impl LlamaLlm {
         let arch = model.meta_val_str("general.architecture").unwrap_or_default();
         let limit = (model.n_ctx_train() as usize).clamp(2048, MAX_CONTEXT);
         let threads = std::thread::available_parallelism().map_or(4, |n| n.get() as i32);
-        Ok(Self { model, no_think: arch.starts_with("qwen3"), name, limit, threads, temperature, top_p, seed: 1234 })
+        Ok(Self {
+            model,
+            no_think: arch.starts_with("qwen3"),
+            name,
+            limit,
+            threads,
+            temperature,
+            top_p,
+            seed: summary::SEED,
+        })
     }
 
     /// Uses less context than the model allows (tests, small GPUs).
     pub fn with_limit(mut self, tokens: usize) -> Self {
         self.limit = tokens.clamp(1024, self.limit);
-        self
-    }
-
-    /// Another draw of the same model (quality comparisons).
-    pub fn with_seed(mut self, seed: u32) -> Self {
-        self.seed = seed;
         self
     }
 
@@ -99,6 +102,18 @@ pub fn answer_start(template: &str) -> &'static str {
 }
 
 impl Llm for LlamaLlm {
+    /// The CUDA build also runs on a PC without a usable card (on the CPU).
+    fn on_gpu(&self) -> bool {
+        cfg!(feature = "cuda")
+            && llama_cpp_2::list_llama_ggml_backend_devices()
+                .iter()
+                .any(|d| matches!(d.device_type, llama_cpp_2::LlamaBackendDeviceType::Gpu))
+    }
+
+    fn set_seed(&mut self, seed: u32) {
+        self.seed = seed;
+    }
+
     fn name(&self) -> String {
         self.name.clone()
     }

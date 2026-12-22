@@ -372,3 +372,143 @@ fn the_meeting_and_the_usual_words_are_told() {
     assert!(llm.prompts[0].contains("- Participants : Marc, DRH\n") && llm.prompts[0].contains(" : Lerian\n"));
     assert!(s.minutes_text().unwrap().starts_with("**Participants :** Marc, DRH\n\n"));
 }
+
+/// Answers in order; "boom" fails, "cut:" runs out of room, "stop" cancels.
+/// Keeps each prompt with its draw and the room for its answer.
+struct Script {
+    limit: usize,
+    answers: Vec<&'static str>,
+    seed: u32,
+    asked: Vec<(String, u32, usize)>,
+    slow: u64,
+}
+
+impl Llm for Script {
+    fn name(&self) -> String {
+        "script".into()
+    }
+    fn context_limit(&self) -> usize {
+        self.limit
+    }
+    fn count_tokens(&self, text: &str) -> usize {
+        text.split_whitespace().count()
+    }
+    fn set_seed(&mut self, seed: u32) {
+        self.seed = seed;
+    }
+    fn generate(
+        &mut self,
+        prompt: &str,
+        max: usize,
+        _cancel: &AtomicBool,
+        on_text: &mut dyn FnMut(&str),
+    ) -> anyhow::Result<Generation> {
+        assert!(self.count_tokens(prompt) + max + 64 <= self.limit, "prompt too big");
+        std::thread::sleep(std::time::Duration::from_millis(self.slow));
+        let a = self.answers[self.asked.len()];
+        self.asked.push((prompt.to_string(), self.seed, max));
+        let (text, stop) = match a {
+            "boom" => anyhow::bail!("plus de mémoire GPU"),
+            "stop" => ("", Stop::Cancelled),
+            _ => a.strip_prefix("cut:").map_or((a, Stop::End), |t| (t, Stop::Length)),
+        };
+        on_text(text);
+        Ok(Generation { text: text.into(), stop })
+    }
+}
+
+type Ran = (anyhow::Result<summary::Minutes>, Vec<Event>, Vec<(String, u32, usize)>);
+
+fn twice_with(answers: &[&'static str], limit: usize, slow: u64, opts: Options) -> Ran {
+    let mut llm = Script { limit, answers: answers.to_vec(), seed: 0, asked: Vec::new(), slow };
+    let mut events = Vec::new();
+    let r = summarize(&mut llm, &transcript(20), "Résume en anglais.", &opts, &AtomicBool::new(false), &mut |e| {
+        events.push(e)
+    });
+    (r, events, llm.asked)
+}
+
+fn twice(answers: &[&'static str]) -> Ran {
+    twice_with(answers, 8192, 0, Options { two_drafts: true, ..Options::default() })
+}
+
+#[test]
+fn two_drafts_with_two_draws_become_one_text() {
+    let opts = Options {
+        two_drafts: true,
+        about: summary::About { header: "**Participants :** Zoé\n\n".into(), ..Default::default() },
+        ..Options::default()
+    };
+    let (r, events, asked) = twice_with(&["Premier jet", "Second jet", "Les deux"], 8192, 0, opts);
+    let m = r.unwrap();
+    assert_eq!((m.text.as_str(), m.calls, m.truncated), ("**Participants :** Zoé\n\nLes deux", 3, false));
+    assert_eq!(asked[0].0, asked[1].0, "the same request twice");
+    assert_eq!([asked[0].1, asked[1].1], [summary::SEED, summary::SEED + 100], "two draws");
+    // the user's own instruction decides the language and the form
+    let last = &asked[2].0;
+    assert!(last.contains("Résume en anglais.") && last.contains("Premier jet") && last.contains("Second jet"));
+    assert!(!last.contains("phrase numéro"), "the transcript is not read a third time");
+    assert_eq!(asked[2].2, 3072, "both together may be longer");
+    // the drafts are not shown: only the header and the final text
+    let want = [
+        Event::Draft(1),
+        Event::Draft(2),
+        Event::Combining,
+        Event::Writing,
+        Event::Text("**Participants :** Zoé\n\n".into()),
+        Event::Text("Les deux".into()),
+    ];
+    assert_eq!(events, want);
+}
+
+#[test]
+fn whatever_goes_wrong_after_the_first_draft_it_is_kept() {
+    let all: [(&[&'static str], usize); 6] = [
+        (&["Premier jet", "boom"], 2),
+        (&["Premier jet", ""], 2),
+        (&["Premier jet", "cut:Second"], 2),
+        (&["Premier jet", "Second jet", "boom"], 3),
+        (&["Premier jet", "Second jet", ""], 3),
+        (&["Premier jet", "Second jet", "cut:Les d"], 3),
+    ];
+    for (answers, calls) in all {
+        let (r, events, _) = twice(answers);
+        let m = r.unwrap();
+        assert_eq!((m.text.as_str(), m.calls, m.truncated), ("Premier jet", calls, false), "{answers:?}");
+        assert_eq!(events.last(), Some(&Event::Text("Premier jet".into())), "{answers:?}");
+    }
+    // the first one itself: cut is said, a failure is an error
+    let m = twice(&["cut:Premier"]).0.unwrap();
+    assert_eq!((m.text.as_str(), m.calls, m.truncated), ("Premier", 1, true));
+    assert!(twice(&["boom"]).0.unwrap_err().to_string().contains("mémoire"));
+}
+
+#[test]
+fn cancel_during_any_of_the_three_leaves_no_minutes() {
+    for answers in [&["stop"][..], &["Un", "stop"], &["Un", "Deux", "stop"]] {
+        let (r, events, _) = twice(answers);
+        assert!(r.unwrap_err().is::<summary::Cancelled>(), "{answers:?}");
+        assert!(!events.contains(&Event::Writing), "{answers:?}");
+    }
+}
+
+#[test]
+fn a_slow_card_or_a_small_context_keeps_one_draft() {
+    let opts = Options { two_drafts: true, draft_max: std::time::Duration::from_millis(5), ..Options::default() };
+    let m = twice_with(&["Premier jet"], 8192, 30, opts).0.unwrap();
+    assert_eq!((m.text.as_str(), m.calls), ("Premier jet", 1));
+    // the transcript fits, but not both texts with a longer answer
+    let long: &'static str = Box::leak("mot ".repeat(400).trim().to_string().into_boxed_str());
+    let opts = Options { two_drafts: true, max_tokens: 1000, ..Options::default() };
+    let m = twice_with(&[long, long], 2200, 0, opts).0.unwrap();
+    assert_eq!((m.text.as_str(), m.calls, m.truncated), (long, 2, false));
+}
+
+#[test]
+fn a_meeting_in_parts_is_written_once() {
+    let mut llm = Fake::new(2600);
+    let opts = Options { two_drafts: true, ..Options::default() };
+    let mut events = Vec::new();
+    summarize(&mut llm, &transcript(600), "", &opts, &AtomicBool::new(false), &mut |e| events.push(e)).unwrap();
+    assert!(events.contains(&Event::Merging) && !events.iter().any(|e| matches!(e, Event::Draft(_))));
+}

@@ -7,9 +7,9 @@
 //!
 //! ```text
 //! → {"op":"load","model":"…","temperature":0.2,"top_p":0.9}
-//! ← {"ok":true,"name":"…","limit":32768}       or {"error":"…"}
+//! ← {"ok":true,"name":"…","limit":32768,"gpu":true}  or {"error":"…"}
 //! → {"op":"count","text":"…"}              ← {"n":123}
-//! → {"op":"generate","prompt":"…","max":2048}
+//! → {"op":"generate","prompt":"…","max":2048,"seed":1234}
 //! ← {"text":"…"} …  then {"done":true,"text":"…","stop":"end"|"length"|"cancelled"}
 //! → {"op":"cancel"}                          (any time during a generation)
 //! → {"op":"quit"}
@@ -48,6 +48,8 @@ pub struct RemoteLlm {
     lines: Receiver<Value>,
     name: String,
     limit: usize,
+    gpu: bool,
+    seed: u32,
     child: Option<Child>,
 }
 
@@ -93,11 +95,20 @@ impl RemoteLlm {
                 }
             }
         });
-        let mut me = Self { out: Mutex::new(out), lines, name: String::new(), limit: 0, child: None };
+        let mut me = Self {
+            out: Mutex::new(out),
+            lines,
+            name: String::new(),
+            limit: 0,
+            gpu: false,
+            seed: crate::SEED,
+            child: None,
+        };
         me.send(&json!({"op": "load", "model": model.to_string_lossy(), "temperature": temperature, "top_p": top_p}))?;
         let v = me.answer(LOAD_TIMEOUT)?;
         me.name = v["name"].as_str().unwrap_or("llm").to_string();
         me.limit = v["limit"].as_u64().unwrap_or(4096) as usize;
+        me.gpu = v["gpu"] == json!(true);
         Ok(me)
     }
 
@@ -125,6 +136,14 @@ impl RemoteLlm {
 }
 
 impl Llm for RemoteLlm {
+    fn on_gpu(&self) -> bool {
+        self.gpu
+    }
+
+    fn set_seed(&mut self, seed: u32) {
+        self.seed = seed;
+    }
+
     fn name(&self) -> String {
         self.name.clone()
     }
@@ -152,7 +171,7 @@ impl Llm for RemoteLlm {
         cancel: &AtomicBool,
         on_text: &mut dyn FnMut(&str),
     ) -> Result<Generation> {
-        self.send(&json!({"op": "generate", "prompt": prompt, "max": max_tokens}))?;
+        self.send(&json!({"op": "generate", "prompt": prompt, "max": max_tokens, "seed": self.seed}))?;
         let mut asked = false;
         let mut since_cancel = Duration::ZERO;
         let mut so_far = String::new();
@@ -258,7 +277,7 @@ pub fn serve(input: impl Read + Send + 'static, out: impl Write, load: &mut Load
                 let p = v["top_p"].as_f64().unwrap_or(0.9) as f32;
                 match load(model, t, p) {
                     Ok(m) => {
-                        say(json!({"ok": true, "name": m.name(), "limit": m.context_limit()}))?;
+                        say(json!({"ok": true, "name": m.name(), "limit": m.context_limit(), "gpu": m.on_gpu()}))?;
                         llm = Some(m);
                     }
                     Err(e) => say(json!({"error": format!("{e:#}")}))?,
@@ -275,6 +294,7 @@ pub fn serve(input: impl Read + Send + 'static, out: impl Write, load: &mut Load
                 };
                 let prompt = v["prompt"].as_str().unwrap_or("");
                 let max = v["max"].as_u64().unwrap_or(2048) as usize;
+                m.set_seed(v["seed"].as_u64().map_or(crate::SEED, |s| s as u32));
                 let mut failed = None;
                 let r = m.generate(prompt, max, &cancel, &mut |t| {
                     if failed.is_none() {

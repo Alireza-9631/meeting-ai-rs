@@ -652,7 +652,7 @@ Only one meeting was measured, with a list written knowing it.
 ## 21. A second pass for the minutes (todo Q5)
 
 Tried on 22 December on the 25 min meeting, against the minutes written in
-one call (about 8 s). Nothing is in the app yet.
+one call (about 8 s).
 
 **Checking the minutes after writing them does little.** Asked for
 corrected minutes, the model mostly copies the draft: ten drafts went from
@@ -674,6 +674,26 @@ without participants and 74 % with them (five seeds each).
 
 The two drafts do not forget the same things; a mistake made by both stays.
 Temperature is already 0.2 with a fixed seed: two runs give the same minutes.
+
+**In the app** (user's choice): on a graphics card, a meeting that fits in
+one call is written twice (seeds 1234 and 1334), then a third call combines
+both from the user's own instruction, so a short summary stays short and
+English stays English. It does not reread the transcript. Measured with this
+final wording, same meeting, ten seeds, against the first draft alone:
+
+| | One draft | In the app | Mistakes | Total time |
+|---|---|---|---|---|
+| nothing typed | 87 % | 90 % | 8, then 5 | 27 to 33 s |
+| participants typed | 85 % | 86 % | 1, then 0 | 21 to 27 s |
+
+Less than in the trials above: 3 points at most, on one meeting. With the
+app's own seed this meeting gains nothing (18 facts both ways; 20 then 19
+with participants). The wording was not tuned further on a single meeting.
+
+The first draft is kept if the second or the merge fails, is cut or does not
+fit, and no second one is written when the first took over a minute (a card
+short of memory). On the CPU, and for a meeting long enough to be cut in
+parts, the minutes are written once as before.
 
 ## Still open (from the roadmap)
 

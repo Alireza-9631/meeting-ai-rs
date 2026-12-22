@@ -29,6 +29,8 @@ struct Knobs {
     opened_mic: Mutex<Vec<Option<String>>>,
     /// The summary model writes slowly until cancelled.
     llm_slow: AtomicBool,
+    /// The summary model runs on a graphics card.
+    gpu: AtomicBool,
     asr_loads: AtomicUsize,
     llm_loads: AtomicUsize,
 }
@@ -102,6 +104,9 @@ struct FakeLlm(Arc<Knobs>);
 impl Llm for FakeLlm {
     fn name(&self) -> String {
         "fake-llm".into()
+    }
+    fn on_gpu(&self) -> bool {
+        self.0.gpu.load(Ordering::SeqCst)
     }
     fn context_limit(&self) -> usize {
         8192
@@ -757,4 +762,22 @@ fn cancelling_a_rewrite_keeps_the_old_minutes() {
     let s = r.meeting();
     assert_eq!((s.state(), active(&s)), ("summarized", Value::Null));
     assert_eq!(s.minutes_text().unwrap(), old);
+}
+
+#[test]
+fn a_graphics_card_writes_twice_and_combines_the_cpu_writes_once() {
+    for (gpu, calls) in [(false, 1), (true, 3)] {
+        let mut r = rig("auto");
+        r.knobs.gpu.store(gpu, Ordering::SeqCst);
+        r.record(1.0);
+        r.wait_event("finished", json!({}));
+        r.wait_idle();
+        assert_eq!(r.knobs.prompts.lock().unwrap().len(), calls, "gpu: {gpu}");
+        assert!(r.meeting().minutes_text().unwrap().contains("Tout est validé."));
+        // the page says where it is
+        for t in ["Rédaction du compte-rendu (1 sur 2)…", "Rédaction du compte-rendu (2 sur 2)…"] {
+            assert_eq!(r.has("status", json!({"text": t})), gpu, "{t}");
+        }
+        assert_eq!(r.has("status", json!({"text": "Relecture et mise au propre du compte-rendu…"})), gpu);
+    }
 }

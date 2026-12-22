@@ -9,6 +9,7 @@
 //! - Cancel stops between batches and between tokens: within a second.
 
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use anyhow::{bail, Result};
 
@@ -24,6 +25,9 @@ pub const MAP_PROMPT: &str = "Voici une PARTIE d'une réunion. Résume fidèleme
 décisions et tâches de cet extrait uniquement. Conserve les horodatages clés. En français.";
 pub const MERGE_PROMPT: &str = "Voici les résumés des parties de la réunion. \
 Fusionne-les en UN SEUL compte-rendu cohérent, sans répétition.";
+
+/// The usual draw: the same transcript gives the same minutes.
+pub const SEED: u32 = 1234;
 
 /// How a generation ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,6 +52,12 @@ pub trait Llm {
     /// Tokens the model can hold at once (prompt + answer).
     fn context_limit(&self) -> usize;
     fn count_tokens(&self, text: &str) -> usize;
+    /// The model runs on a graphics card: a second look costs seconds.
+    fn on_gpu(&self) -> bool {
+        false
+    }
+    /// Another draw for the next generations; the same one gives the same text.
+    fn set_seed(&mut self, _seed: u32) {}
     /// Answers `prompt` (one user message), calling `on_text` with each new
     /// piece of visible text. Checks `cancel` often.
     fn generate(
@@ -66,6 +76,10 @@ pub enum Event {
     Part(usize, usize),
     /// Merging the parts' summaries.
     Merging,
+    /// Writing the text for the first or second time (`two_drafts`).
+    Draft(usize),
+    /// Making one text of the two.
+    Combining,
     /// Writing the final text: pieces follow.
     Writing,
     /// A new piece of the final text.
@@ -98,18 +112,45 @@ pub struct Options {
     pub max_tokens: usize,
     /// Longest answer for one part of a long meeting.
     pub part_tokens: usize,
+    /// Write a meeting that fits in one call twice, and combine both: fewer
+    /// facts forgotten, about three times longer (for a graphics card).
+    pub two_drafts: bool,
+    /// No second text when the first took longer (a card short of memory).
+    pub draft_max: Duration,
+    /// The draw (see [`SEED`]); another one only to compare settings.
+    pub seed: u32,
     /// What the user knows about the meeting; may be empty.
     pub about: About,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Self { max_tokens: 2048, part_tokens: 768, about: About::default() }
+        Self {
+            max_tokens: 2048,
+            part_tokens: 768,
+            two_drafts: false,
+            draft_max: Duration::from_secs(60),
+            seed: SEED,
+            about: About::default(),
+        }
     }
 }
 
 fn wrap(instruction: &str, text: &str) -> String {
     format!("{instruction}\n\n\"\"\"\n{}\n\"\"\"", text.trim_end())
+}
+
+/// Two texts written separately from the same transcript become one: they
+/// do not forget the same things (decisions.md section 21).
+fn combine_prompt(instruction: &str, one: &str, two: &str) -> String {
+    format!(
+        "Voici deux textes écrits séparément à partir de la transcription d'une même réunion. \
+         Ils répondent tous les deux à cette consigne :\n\"\"\"\n{instruction}\n\"\"\"\n\n\
+         Texte 1 :\n\"\"\"\n{one}\n\"\"\"\n\nTexte 2 :\n\"\"\"\n{two}\n\"\"\"\n\n\
+         Fusionne-les en UN SEUL texte qui respecte la même consigne (langue, forme, longueur, parties) : \
+         garde chaque décision, tâche (responsable, échéance), chiffre et fait présent dans l'un ou l'autre, \
+         sans répétition. Écris uniquement le texte fusionné."
+    )
 }
 
 /// Splits `text` at line ends into parts of at most `budget` tokens. A line
@@ -188,6 +229,7 @@ pub fn summarize(
     let (prompt, map_prompt) = (with_about(prompt), with_about(MAP_PROMPT));
     let (prompt, map_prompt) = (prompt.as_str(), map_prompt.as_str());
     let mut run = Run { llm, cancel, truncated: false, calls: 0 };
+    run.llm.set_seed(opts.seed);
     let limit = run.llm.context_limit();
     let count = |llm: &dyn Llm, t: &str| llm.count_tokens(t);
     // room for the text of the final call, its answer kept free
@@ -197,7 +239,11 @@ pub fn summarize(
     }
     let whole = wrap(prompt, transcript);
     let text = if count(&*run.llm, &whole) <= room {
-        run.call(&whole, opts.max_tokens, Some(on_event))?
+        if opts.two_drafts {
+            run.two_drafts(prompt, &whole, opts, on_event)?
+        } else {
+            run.call(&whole, opts.max_tokens, Some(on_event))?
+        }
     } else {
         // map: each part on its own, with a shorter answer
         let map_budget = limit.saturating_sub(opts.part_tokens + count(&*run.llm, map_prompt) + 64);
@@ -248,6 +294,71 @@ struct Run<'a> {
 }
 
 impl Run<'_> {
+    /// Writes the text twice with two draws, then combines both. Whatever
+    /// goes wrong after the first text, that one is kept.
+    fn two_drafts(
+        &mut self,
+        instruction: &str,
+        whole: &str,
+        opts: &Options,
+        ev: &mut dyn FnMut(Event),
+    ) -> Result<String> {
+        ev(Event::Draft(1));
+        let t0 = Instant::now();
+
+        let one = self.call(whole, opts.max_tokens, None)?;
+        let took = t0.elapsed();
+        // already out of room: another text would be cut as well
+        let more = if self.truncated || took > opts.draft_max {
+            log::info!("minutes: one text only ({took:.0?})");
+            Ok(None)
+        } else {
+            self.second_look(instruction, whole, &one, opts, ev)
+        };
+
+        let text = match more {
+            Ok(Some(better)) => better,
+            Ok(None) => one,
+            Err(e) if e.is::<Cancelled>() => return Err(e),
+            Err(e) => {
+                log::warn!("minutes: the first text is kept: {e:#}");
+                one
+            }
+        };
+        ev(Event::Writing);
+        ev(Event::Text(text.clone()));
+        Ok(text)
+    }
+
+    /// The second text, and both combined; None if one of them was cut.
+    fn second_look(
+        &mut self,
+        instruction: &str,
+        whole: &str,
+        one: &str,
+        opts: &Options,
+        ev: &mut dyn FnMut(Event),
+    ) -> Result<Option<String>> {
+        ev(Event::Draft(2));
+        self.llm.set_seed(opts.seed.wrapping_add(100));
+        let two = self.call(whole, opts.max_tokens, None)?;
+        let prompt = combine_prompt(instruction, one, &two);
+        // both texts together may be a little longer than each
+        let max = opts.max_tokens * 3 / 2;
+        let fits = self.llm.count_tokens(&prompt) + max + 64 <= self.llm.context_limit();
+        let text = if self.truncated || !fits {
+            None
+        } else {
+            ev(Event::Combining);
+            Some(self.call(&prompt, max, None)?)
+        };
+        if self.truncated || !fits {
+            log::warn!("minutes: second text not used (out of room)");
+            self.truncated = false; // the first one is whole
+            return Ok(None);
+        }
+        Ok(text)
+    }
     /// One model call; `stream` = this is the text the user reads.
     fn call(&mut self, prompt: &str, max_tokens: usize, stream: Option<&mut dyn FnMut(Event)>) -> Result<String> {
         if self.cancel.load(Ordering::SeqCst) {

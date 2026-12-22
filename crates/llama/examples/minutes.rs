@@ -1,7 +1,7 @@
 //! Writes the minutes of a meeting folder with a GGUF model, streamed.
 //!
 //!   minutes <model.gguf> <meeting folder> [--limit 4096] [--max-tokens 512] [--cancel-after 3] [--out DIR]
-//!           [--seed 1234]   (participants, words and title: from its session.json)
+//!           [--seed 1234] [--two] [--prompt "…"]   (participants, words and title: from its session.json)
 
 use std::io::Write;
 use std::path::Path;
@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use llama::LlamaLlm;
-use summary::{summarize_session, Event, Options};
+use summary::{summarize_session, Event, Llm, Options};
 
 fn main() -> anyhow::Result<()> {
     let a: Vec<String> = std::env::args().skip(1).collect();
@@ -21,8 +21,9 @@ fn main() -> anyhow::Result<()> {
     if let Some(l) = flag("--limit") {
         llm = llm.with_limit(l as usize);
     }
+    let mut opts = Options { two_drafts: a.iter().any(|x| x == "--two") && llm.on_gpu(), ..Default::default() };
     if let Some(n) = flag("--seed") {
-        llm = llm.with_seed(n as u32);
+        opts.seed = n as u32;
     }
     eprintln!("model loaded in {:.1}s", t0.elapsed().as_secs_f64());
     let mut s = meetingai_core::Session::load(Path::new(&a[1])).expect("not a meeting folder");
@@ -37,31 +38,24 @@ fn main() -> anyhow::Result<()> {
             c.store(true, Ordering::SeqCst);
         });
     }
-    let mut opts = Options::default();
     if let Some(m) = flag("--max-tokens") {
         opts.max_tokens = m as usize;
     }
+    let prompt = a.iter().position(|x| x == "--prompt").and_then(|i| a.get(i + 1)).cloned().unwrap_or_default();
     let out = a.iter().position(|x| x == "--out").and_then(|i| a.get(i + 1)).map(Path::new);
     let t1 = Instant::now();
     let mut first: Option<f64> = None;
     let r =
-        summarize_session(
-            &mut s,
-            &mut llm,
-            "",
-            "",
-            &opts,
-            out.map(|d| (d, "meeting", true)),
-            &cancel,
-            &mut |e| match e {
+        summarize_session(&mut s, &mut llm, &prompt, "", &opts, out.map(|d| (d, "meeting", true)), &cancel, &mut |e| {
+            match e {
                 Event::Text(t) => {
                     first.get_or_insert(t1.elapsed().as_secs_f64());
                     print!("{t}");
                     std::io::stdout().flush().ok();
                 }
                 other => eprintln!("[{other:?}]"),
-            },
-        );
+            }
+        });
     println!();
     match r {
         Ok(saved) => {
