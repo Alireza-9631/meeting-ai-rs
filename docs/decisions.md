@@ -695,6 +695,28 @@ fit, and no second one is written when the first took over a minute (a card
 short of memory). On the CPU, and for a meeting long enough to be cut in
 parts, the minutes are written once as before.
 
+## 22. Flash attention (todo S2)
+
+It was already on in both engines: asked for in `crates/whisper` on a
+graphics card, automatic in llama.cpp (forcing it gives the same text and
+the same speed). Nothing to change. Measured on 22 December on the
+5070 Ti, by turning it off:
+
+| | On (the app) | Off |
+|---|---|---|
+| Transcription, 25 min meeting | 21.0 to 22.4 s | 28.2 to 29.1 s |
+| its peak memory | about 1450 MiB | about 1620 MiB |
+| Minutes, one draft, 6 200 tokens | read 1.3 s, write 9.1 s | read 1.5 s, write 9.7 s |
+| Minutes, one draft, 24 500 tokens | read 5.0 s, write 10.0 s | read 6.5 s, write 10.4 s |
+
+(24 500 tokens: the same transcript four times, about 1 h 40. Memory with
+the long one: 800 to 950 MiB less with it on.)
+
+Reading the transcript in larger batches (1024 or 2048 instead of 512) gains
+0.3 s at most, for 0.5 to 1.7 GB more memory: left at 512. The time goes
+into writing, about 100 tokens a second, nearly all of it the card's own work.
+The 8 GB laptop is not measured.
+
 ## Still open (from the roadmap)
 
 - Minimum PC (GPU VRAM, RAM) — from the Windows numbers above (8 GB reference).

@@ -47,7 +47,9 @@ order: Q1, then Q2 + Q3, then Q4.
 
 - [ ] **S1. Transcribe during the recording**: the transcript is ready at
   Stop, only the summary is left.
-- [ ] **S2. Flash attention** in whisper.cpp and llama.cpp: faster, less GPU
+- [x] **S2. Flash attention**: already on in both engines, measured on
+  22 December (decisions.md section 22): transcription 25 % faster with it,
+  nothing to change. Was: in whisper.cpp and llama.cpp, faster, less GPU
   memory (8 GB laptop, long meetings). Measure.
 - [ ] **S3. Preload the summary model** while transcription finishes, on
   cards with room for both (not 8 GB).
