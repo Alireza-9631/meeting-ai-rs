@@ -71,6 +71,11 @@
           <option value="auto">Transcrire et résumer automatiquement</option>
         </select>
       </div>
+      <details class="about" id="aboutBox"><summary>Participants et noms (facultatif)</summary>
+        <label for="aPeople">Participants, avec leur rôle</label><textarea id="aPeople" rows="3" maxlength="1000" placeholder="Marc Dubois, secrétaire de séance ; Nicolas Petit, DRH"></textarea>
+        <label for="aWords">Autres noms et mots à bien écrire</label><textarea id="aWords" rows="2" maxlength="1000" placeholder="Clients, produits, sigles"></textarea>
+        <p class="sub small">Ils servent au compte-rendu. Vous pourrez les modifier ensuite dans la réunion.</p>
+      </details>
       <p class="notice" id="noMic" hidden><svg><use href="#i-alert"/></svg><span>Aucun micro trouvé : seul le son du PC sera enregistré. Branchez un micro puis « Actualiser les périphériques » pour vous enregistrer aussi.</span></p>
       <p class="notice" id="conflict" role="alert" hidden><svg><use href="#i-alert"/></svg><span>La sortie et le micro sont le même casque : Windows coupera le son des autres. Choisissez le micro du PC.</span></p>
       <p class="notice" id="noLlm" hidden><svg><use href="#i-alert"/></svg><span class="grow">Le modèle de compte-rendu n'est pas installé : l'enregistrement et la transcription fonctionnent, mais pas le compte-rendu.</span><button class="btn" id="checkLlm">Installer</button></p>
@@ -106,6 +111,7 @@
     <button class="link back" data-go="home"><svg><use href="#i-back"/></svg>Vos réunions</button>
     <header class="head">
       <div class="grow"><h1 id="mTitle"></h1><p class="sub" id="mSub"></p></div>
+      <button class="btn" id="mAbout">Participants</button>
       <button class="btn" id="mRename"><svg><use href="#i-edit"/></svg>Renommer</button>
       <button class="btn primary" id="mNext" hidden></button>
     </header>
@@ -230,6 +236,7 @@
       <div class="form">
         <label for="sPreset">Modèle de consigne</label><select id="sPreset"></select>
         <label for="sPrompt">Consigne</label><textarea id="sPrompt" rows="7" spellcheck="true"></textarea>
+        <label for="sWords">Noms et mots habituels</label><textarea id="sWords" rows="3" placeholder="Collègues, clients, produits, sigles"></textarea>
       </div>
 
       <p class="err-text" id="setErr" role="alert" hidden></p>
@@ -250,6 +257,7 @@
 
 <div class="toasts" id="toasts" aria-live="polite"></div>
 <dialog id="ask"><h2 id="askTitle"></h2><p id="askText"></p><div class="actions end"><button class="btn" id="askNo"></button><button class="btn primary" id="askYes"></button></div></dialog>
+<dialog id="aboutDlg" aria-labelledby="aboutTitle"><h2 id="aboutTitle">Participants et noms</h2><label for="dPeople">Participants, avec leur rôle</label><textarea id="dPeople" rows="4" maxlength="1000"></textarea><label for="dWords">Autres noms et mots à bien écrire</label><textarea id="dWords" rows="3" maxlength="1000"></textarea><p class="sub" id="dHint">Ils servent au prochain compte-rendu. La transcription ne change pas.</p><div class="actions end"><button class="btn" id="dCancel">Annuler</button><button class="btn" id="dRewrite">Enregistrer et refaire le compte-rendu</button><button class="btn primary" id="dSave">Enregistrer</button></div></dialog>
 <dialog id="nameDlg" aria-labelledby="nameTitle"><h2 id="nameTitle"></h2><label class="sub" for="nameInput" id="nameLabel"></label><input type="text" id="nameInput" autocomplete="off" spellcheck="false"><p class="sub" id="nameHint"></p><div class="actions end"><button class="btn" id="nameNo">Annuler</button><button class="btn primary" id="nameYes">Renommer</button></div></dialog>
 <script src="bridge.js"></script>
 <script src="markdown.js"></script>

@@ -10,7 +10,7 @@ use meetingai_core::session::MINUTES;
 use meetingai_core::Session;
 use serde_json::{json, Value};
 
-use crate::{summarize, Event, Llm, Minutes, Options};
+use crate::{summarize, About, Event, Llm, Minutes, Options};
 
 /// Hand-edited minutes are copied to `minutes.edited.json` (then `_2`, …)
 /// before a regeneration replaces them: nothing typed is ever lost.
@@ -25,7 +25,8 @@ pub struct Saved {
     pub kept_edit: Option<PathBuf>,
 }
 
-/// Summarises the session's transcript into `minutes.json`. The caller
+/// Summarises the session's transcript into `minutes.json`, with what the
+/// user said about the meeting and the global `vocabulary`. The caller
 /// holds the session lock. After a failure the session stays
 /// `active: "llm"`, so it is offered again; after a cancel nothing is due.
 #[allow(clippy::too_many_arguments)]
@@ -33,11 +34,13 @@ pub fn summarize_session(
     s: &mut Session,
     llm: &mut dyn Llm,
     prompt: &str,
+    vocabulary: &str,
     opts: &Options,
     output_dir: Option<(&Path, &str, bool)>,
     cancel: &AtomicBool,
     on_event: &mut dyn FnMut(Event),
 ) -> Result<Saved> {
+    let opts = &Options { about: About::of(s, vocabulary), ..opts.clone() };
     let Some((text, _)) = s.transcript() else { bail!("Aucun texte à analyser.") };
     s.update([("active", json!("llm"))]);
     let minutes = match summarize(llm, &text, prompt, opts, cancel, on_event) {

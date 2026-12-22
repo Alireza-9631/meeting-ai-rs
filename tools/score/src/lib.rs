@@ -65,7 +65,7 @@ pub struct Report {
     pub forbidden: Vec<Hit>,
 }
 
-/// Lower case, no accents, every other character but `%` a space, single spaces,
+/// Lower case, no accents, every other character but `%` and `|` a space, single spaces,
 /// with one space at each end (so " word " finds whole words).
 pub fn normalize(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
@@ -86,6 +86,14 @@ pub fn normalize(s: &str) -> String {
             'æ' => {
                 out.push('a');
                 'e'
+            }
+            // the edge of a table cell or a list item: a phrase does not go over it
+            '|' | ',' | ';' | '/' => {
+                if !out.ends_with(' ') {
+                    out.push(' ');
+                }
+                out.push('|');
+                ' '
             }
             // kept: "20 %" is a fact, "20" alone is not
             c if c.is_alphanumeric() || c == '%' => c,
@@ -191,7 +199,8 @@ mod tests {
 
     #[test]
     fn normalize_drops_case_accents_and_punctuation() {
-        assert_eq!(normalize("**Réunion** : l'Équipe, 14h00 !"), " reunion l equipe 14h00 ");
+        assert_eq!(normalize("**Réunion** : l'Équipe, 14h00 !"), " reunion l equipe | 14h00 ");
+        assert_eq!(normalize("Marc|Président |"), " marc | president | ");
         assert_eq!(normalize("Cœur"), " coeur ");
         assert_eq!(normalize("+20 % ou 20%"), " 20 % ou 20% ");
         assert_eq!(normalize(""), " ");
@@ -207,6 +216,10 @@ mod tests {
         assert!(has(&t, "Recrutement de"));
         assert!(!has(&t, ""));
         assert!(!has(&t, "*"));
+        // « informer Marc | Président » is two cells, not « Marc Président »; nor is a list
+        assert!(!has(&normalize("informer Marc | Président |"), "marc president"));
+        assert!(!has(&normalize("Président, Marc (commercial)"), "president marc"));
+        assert!(has(&normalize("Marc (président)"), "marc president"));
     }
 
     #[test]

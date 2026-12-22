@@ -41,7 +41,9 @@ pub struct Options {
     pub beam: i32,
     pub temperature: f32,
     pub condition_previous: bool,
-    /// Names and words Whisper should spell right.
+    /// Text given to Whisper before each utterance. Never set by the app:
+    /// names given this way made it skip passages and invent others
+    /// (decisions.md section 20); they go to the minutes only.
     pub initial_prompt: String,
     pub no_speech: f32,
     pub log_prob: f32,
@@ -81,7 +83,7 @@ impl Options {
             beam: c.i64("beam_size").clamp(1, 16) as i32,
             temperature: c.f64("temperature_asr") as f32,
             condition_previous: c.bool("condition_previous"),
-            initial_prompt: c.str("initial_prompt").trim().to_string(),
+            initial_prompt: String::new(),
             no_speech: c.f64("no_speech") as f32,
             log_prob: c.f64("log_prob") as f32,
             compression_ratio: c.f64("compression_ratio") as f32,

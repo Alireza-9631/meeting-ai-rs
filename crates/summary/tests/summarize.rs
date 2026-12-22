@@ -219,6 +219,7 @@ fn only_minutes_edited_by_hand_are_set_aside() {
         &mut s,
         &mut Fake::new(8192),
         "",
+        "",
         &Options::default(),
         None,
         &AtomicBool::new(false),
@@ -250,6 +251,7 @@ fn session_gets_its_minutes_and_exports() {
         &mut s,
         &mut Fake::new(8192),
         "Résume.",
+        "",
         &Options::default(),
         Some((&out, "meeting", true)),
         &AtomicBool::new(false),
@@ -277,6 +279,7 @@ fn regenerating_never_loses_minutes_edited_by_hand() {
             &mut s,
             &mut Fake::new(8192),
             "",
+            "",
             &Options::default(),
             None,
             &AtomicBool::new(false),
@@ -299,7 +302,8 @@ fn truncated_flag_reaches_the_file() {
     let mut s = session(d.path());
     let mut llm = Fake::new(8192);
     llm.stop = Stop::Length;
-    summarize_session(&mut s, &mut llm, "", &Options::default(), None, &AtomicBool::new(false), &mut |_| {}).unwrap();
+    summarize_session(&mut s, &mut llm, "", "", &Options::default(), None, &AtomicBool::new(false), &mut |_| {})
+        .unwrap();
     let v: Value = serde_json::from_slice(&std::fs::read(s.folder.join(MINUTES)).unwrap()).unwrap();
     assert_eq!(v["truncated"], true);
 }
@@ -310,14 +314,61 @@ fn failure_is_offered_again_but_cancel_is_not() {
     let mut s = session(d.path());
     let mut llm = Fake::new(8192);
     llm.answer = Some(" ".into());
-    assert!(summarize_session(&mut s, &mut llm, "", &Options::default(), None, &AtomicBool::new(false), &mut |_| {})
-        .is_err());
+    assert!(summarize_session(
+        &mut s,
+        &mut llm,
+        "",
+        "",
+        &Options::default(),
+        None,
+        &AtomicBool::new(false),
+        &mut |_| {}
+    )
+    .is_err());
     assert_eq!(manifest(&s)["active"], "llm");
     assert!(!s.folder.join(MINUTES).exists());
     let mut llm = Fake::new(8192);
-    let r = summarize_session(&mut s, &mut llm, "", &Options::default(), None, &AtomicBool::new(true), &mut |_| {});
+    let r = summarize_session(&mut s, &mut llm, "", "", &Options::default(), None, &AtomicBool::new(true), &mut |_| {});
     assert!(r.unwrap_err().is::<summary::Cancelled>());
     assert!(llm.prompts.is_empty(), "the model was called after the cancel");
     assert_eq!(manifest(&s)["active"], Value::Null);
     assert_eq!(manifest(&s)["state"], "transcribed");
+}
+
+#[test]
+fn what_is_known_goes_to_every_part_and_above_the_minutes() {
+    let about = summary::About {
+        block: "CONNU".into(),
+        header: "**Participants :** Joséphine\n\n".into(),
+        names: "Joséphine".into(),
+    };
+    let opts = Options { about, ..Default::default() };
+    for (lines, limit) in [(5, 8192), (400, 4096)] {
+        let mut llm = Fake::new(limit);
+        llm.answer = Some("Josphine valide.".into());
+        let mut events = Vec::new();
+        let m = summarize(&mut llm, &transcript(lines), "MA CONSIGNE", &opts, &AtomicBool::new(false), &mut |e| {
+            events.push(e)
+        })
+        .unwrap();
+        assert_eq!(m.text, "**Participants :** Joséphine\n\nJoséphine valide.");
+        let head = events.iter().position(|e| *e == Event::Writing).unwrap() + 1;
+        assert_eq!(events[head], Event::Text("**Participants :** Joséphine\n\n".into()));
+        assert_eq!(events.iter().filter(|e| matches!(e, Event::Text(t) if t.starts_with("**Part"))).count(), 1);
+        assert!(llm.prompts[0].contains("\n\nCONNU"));
+        assert!(llm.prompts.last().unwrap().starts_with("MA CONSIGNE\n\nCONNU"));
+        assert_eq!(llm.prompts.len() > 1, lines == 400);
+    }
+}
+
+#[test]
+fn the_meeting_and_the_usual_words_are_told() {
+    let d = tempfile::tempdir().unwrap();
+    let mut s = session(d.path());
+    s.update([("participants", json!("Marc, DRH"))]);
+    let mut llm = Fake::new(8192);
+    let (o, c) = (Options::default(), AtomicBool::new(false));
+    summarize_session(&mut s, &mut llm, "", "Lerian", &o, None, &c, &mut |_| {}).unwrap();
+    assert!(llm.prompts[0].contains("- Participants : Marc, DRH\n") && llm.prompts[0].contains(" : Lerian\n"));
+    assert!(s.minutes_text().unwrap().starts_with("**Participants :** Marc, DRH\n\n"));
 }

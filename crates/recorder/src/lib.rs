@@ -105,6 +105,8 @@ pub struct Config {
     pub drift_pad: f64,
     /// Stop after this many minutes; 0 = never (`autostop_min`).
     pub autostop_min: u64,
+    /// Written in the manifest from the start (participants…).
+    pub fields: Vec<(&'static str, Value)>,
     /// Free space source, replaceable in tests.
     pub free_space: fn(&Path) -> Option<u64>,
     /// Watchdog period.
@@ -120,6 +122,7 @@ impl Default for Config {
             gain_mic: 1.0,
             drift_pad: 0.10,
             autostop_min: 0,
+            fields: Vec::new(),
             free_space: disk::free_bytes,
             check_every: Duration::from_secs(1),
         }
@@ -262,7 +265,10 @@ impl Recorder {
             v => v == Verdict::Warn,
         };
         let ts = now_ts();
-        let session = Session::create(root, &cfg.prefix, &ts).map_err(|e| StartError::Io(e.into()))?;
+        let mut session = Session::create(root, &cfg.prefix, &ts).map_err(|e| StartError::Io(e.into()))?;
+        if !cfg.fields.is_empty() {
+            session.update(cfg.fields.clone());
+        }
         let shared = Arc::new(Shared {
             t0: clock.now(),
             clock,

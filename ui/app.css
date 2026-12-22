@@ -192,3 +192,10 @@ dialog::backdrop{background:#0007}
 .wverdict.ok{color:var(--accent-text)}
 .wverdict.warn{color:var(--warn)}
 .wheard{margin:0 0 6px;padding-left:.8em;border-left:3px solid var(--line);color:var(--muted)}
+.about{margin:18px 0 4px;max-width:648px}
+.about summary{cursor:pointer;color:var(--accent)}
+.about label,#aboutDlg label{display:block;margin:12px 0 6px}
+.about textarea,#aboutDlg textarea{min-height:0}
+#aboutDlg{max-width:620px}
+#aboutDlg textarea{background:var(--bg)}
+#aboutDlg .actions{flex-wrap:wrap}

@@ -272,7 +272,7 @@ fn real_helper_with_a_real_model() {
         &mut llm,
         text,
         "",
-        &Options { max_tokens: 200, part_tokens: 100 },
+        &Options { max_tokens: 200, part_tokens: 100, ..Default::default() },
         &AtomicBool::new(false),
         &mut |e| {
             if matches!(e, Event::Text(_)) {

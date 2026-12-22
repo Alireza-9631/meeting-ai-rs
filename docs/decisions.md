@@ -227,10 +227,11 @@ The Rust app is built with the latest CUDA Toolkit (13.x). Consequences:
   output: 162 lines, typically one sentence (79 characters, 6 s), longest
   30 s. The files are the same format; Python reads them as before.
 - The same settings from `config.json`: language, beam size, temperature,
-  previous-text conditioning, initial prompt, no-speech, log-prob and
+  previous-text conditioning, no-speech, log-prob and
   compression-ratio thresholds, VAD threshold/silence/padding. One setting
   has no whisper.cpp equivalent: `repetition_penalty`. `model_size` is
-  ignored: the app always uses large-v3-turbo (q8_0).
+  ignored: the app always uses large-v3-turbo (q8_0). `initial_prompt` goes
+  to the minutes only (section 20).
 - GPU (CUDA) when available, else CPU with a message ("GPU indisponible
   … Repli CPU").
 - The result is `transcript.json` in Python's format, `state: transcribed`,
@@ -607,6 +608,46 @@ words is worse than leaving an invented line, so:
 After it, the five sounds give « Aucune parole détectée » and the 25 min
 transcript is unchanged, character for character. The loops were only seen
 in tests, not from the real model.
+
+## 20. Participants and names (todo Q2 and Q3)
+
+Typed by the user: « Participants » and « Autres noms et mots » for each
+meeting (before the recording, or on its page with « Enregistrer et refaire
+le compte-rendu »), and « Noms et mots habituels » in Réglages. Stored in
+`session.json` (`participants`, `words`) and in the Python app's glossary,
+`initial_prompt`.
+
+**Whisper does not get them.** Tried on 22 December on the 25 min meeting
+with three wordings: « Hilde Gerhards » is then written right, but Whisper
+skips whole passages (97, 122 and 160 lines instead of 165) and invents
+others (« Pierre Valéry Wolfs Pierre Valéry Dougal Joseph Chris »). So the
+Rust app ignores `initial_prompt` for the transcription, unlike Python.
+
+**The summary model does**, with the date (not for an import) and the title.
+Five seeds, same transcript:
+
+| | Facts of 22 | Of the 19 the user did not type | Wrong |
+|---|---|---|---|
+| nothing typed | 18, 17, 21, 19, 16 (83 %) | 83 % | 4 |
+| participants typed | 20, 20, 19, 17, 18 (85 %) | 83 % | 0 |
+
+- It does not find more facts: it stops the mistakes about people (Nicolas
+  « directeur commercial », Marc « DRH », « Josphine »).
+- The app writes the « Participants : » line itself, as typed. Asked to
+  write it, the model listed people who were only mentioned, or left roles
+  out; it is told to start with the content, else it repeated the line and
+  took the next meeting's date for this one's.
+- `About::fix_names` puts back a listed name one letter wrong (7 letters or
+  more, capitalised, same first and last two letters). « Kildkirard » for
+  Gerhards is too far: correct it in the text.
+- Minutes redone keep the old ones until the new are finished; edited ones
+  are set aside as before.
+
+Two mistakes of the scorer were corrected: a phrase could go over a table
+cell, a comma or a slash (« informer Marc | Président » counted as « Marc
+président »), and « fin de cette semaine » was not accepted.
+
+Only one meeting was measured, with a list written knowing it.
 
 ## Still open (from the roadmap)
 

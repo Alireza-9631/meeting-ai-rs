@@ -128,7 +128,7 @@ fn only_the_commands_can_be_called() {
     for bad in ["", "emit", "close", "config", "_e", "state ", "STATE", "import", "__proto__"] {
         assert!(r.api.call(bad, &[]).is_err(), "{bad:?} was accepted");
     }
-    assert_eq!(COMMANDS.len(), 31);
+    assert_eq!(COMMANDS.len(), 33);
     // the commands that change nothing answer without error
     for ok in ["state", "poll", "meetings", "check_llm", "restart", "refresh_devices"] {
         assert!(r.api.call(ok, &[]).is_ok(), "{ok}");
@@ -414,4 +414,31 @@ fn device_labels_are_the_python_apps() {
     assert_eq!(output_label("Haut-parleurs (Realtek)", id), "Haut-parleurs (Realtek)   ·bbccdd");
     assert_eq!(mic_label("Micro", id, 1), "Micro   ·bbccdd (mono)");
     assert_eq!(mic_label("Micro", id, 2), "Micro   ·bbccdd (2ch)");
+}
+
+#[test]
+fn participants_are_typed_before_or_after() {
+    let r = rig("auto");
+    let big = "x".repeat(1001);
+    assert_eq!(r.call("start", json!([big, ""])), json!(false));
+    assert_eq!(r.call("start", json!(["", big])), json!(false));
+    assert_eq!(r.e().phase(), Phase::Idle);
+    assert_eq!(r.call("start", json!([" Marc,  secrétaire \nJulie", "Lerian"])), json!(true));
+    std::thread::sleep(Duration::from_millis(400));
+    r.call("stop", json!([]));
+    r.wait_idle();
+    let id = r.only_meeting();
+    let m = r.call("meeting", json!([id]));
+    assert_eq!((&m["participants"], &m["words"]), (&json!("Marc, secrétaire ; Julie"), &json!("Lerian")));
+    let m = r.call("about", json!([id, "Paul", ""]));
+    assert_eq!((&m["participants"], &m["words"]), (&json!("Paul"), &json!("")));
+    assert_eq!(r.call("about", json!([id, big, ""])), "invalid");
+    assert_eq!(r.call("about", json!([id, "Paul"])), "invalid");
+    assert_eq!(r.call("about", json!(["inconnue", "", ""])), "missing");
+    assert_eq!(r.call("meeting", json!([id]))["participants"], "Paul", "a refused change changes nothing");
+    assert_eq!(r.call("rewrite", json!([id])), json!(true));
+    r.wait_idle();
+    let text = r.call("meeting", json!([id]))["summary"].as_str().unwrap().to_string();
+    assert!(text.starts_with("**Participants :** Paul\n"), "{text}");
+    assert_eq!(r.call("rewrite", json!([])), json!(false));
 }

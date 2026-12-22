@@ -20,6 +20,7 @@ use transcribe::{Asr, Piece};
 
 #[derive(Default)]
 struct Knobs {
+    prompts: Mutex<Vec<String>>,
     asr_fails: AtomicBool,
     no_devices: AtomicBool,
     /// Outputs but no microphone at all.
@@ -110,12 +111,13 @@ impl Llm for FakeLlm {
     }
     fn generate(
         &mut self,
-        _p: &str,
+        p: &str,
         _max: usize,
         cancel: &AtomicBool,
         on_text: &mut dyn FnMut(&str),
     ) -> Result<Generation> {
         let mut text = String::new();
+        self.0.prompts.lock().unwrap().push(p.to_string());
         for w in ["## Décisions", "\n- Tout est validé."] {
             on_text(w);
             text.push_str(w);
@@ -684,4 +686,75 @@ fn closing_while_recording_leaves_it_to_resume() {
     assert!(s.audio().any(), "the audio so far is on disk");
     assert!(!r.e.start(), "nothing new starts once closing");
     let _ = r.names();
+}
+
+#[test]
+fn the_participants_given_before_the_recording_reach_the_minutes() {
+    let mut r = rig_with("auto", |s| {
+        s.insert("initial_prompt".into(), json!("Lerian"));
+    });
+    assert!(r.e.start_with("Marc, secrétaire", "Gerhards"));
+    // already in the folder: a crash does not lose them
+    let s = r.meeting();
+    assert_eq!((s.participants(), s.words()), ("Marc, secrétaire", "Gerhards"));
+    std::thread::sleep(Duration::from_millis(400));
+    r.e.stop();
+    r.wait_idle();
+    let s = r.meeting();
+    assert_eq!((s.participants(), s.words()), ("Marc, secrétaire", "Gerhards"));
+    assert!(s.minutes_text().unwrap().starts_with("**Participants :** Marc, secrétaire\n\n## Décisions"));
+    let prompt = r.knobs.prompts.lock().unwrap()[0].clone();
+    assert!(prompt.contains("Gerhards ; Lerian"), "{prompt}");
+    // nothing typed: nothing written
+    assert!(r.e.start());
+    let all = library::meetings(&r.root());
+    let new = all.iter().map(|m| library::find(&r.root(), &m.id).unwrap()).find(|n| n.id() != s.id()).unwrap();
+    assert!(!new.data.contains_key("participants") && !new.data.contains_key("words"));
+    r.e.stop();
+    r.wait_idle();
+}
+
+#[test]
+fn minutes_can_be_written_again() {
+    let mut r = rig("auto");
+    r.record(0.4);
+    r.wait_idle();
+    let mut s = r.meeting();
+    let (id, before) = (s.id(), s.transcript().unwrap().0);
+    s.update([("participants", json!("Julie"))]);
+    drop(s);
+    assert!(r.e.rewrite(&id));
+    r.wait_idle();
+    let s = r.meeting();
+    assert!(s.minutes_text().unwrap().starts_with("**Participants :** Julie"));
+    assert_eq!((s.state(), active(&s)), ("summarized", Value::Null));
+    assert_eq!(s.transcript().unwrap().0, before);
+    assert_eq!(r.knobs.asr_loads.load(Ordering::SeqCst), 1, "not transcribed again");
+    assert!(!r.e.rewrite("meeting_inconnue"));
+    assert_eq!(r.e.phase(), Phase::Idle);
+    // used elsewhere, then without a transcript
+    let mut other = r.meeting();
+    assert!(other.claim());
+    assert!(!r.e.rewrite(&id));
+    other.release();
+    std::fs::remove_file(other.folder.join("transcript.json")).unwrap();
+    assert!(!r.e.rewrite(&id));
+    assert_eq!(r.e.phase(), Phase::Idle);
+}
+
+#[test]
+fn cancelling_a_rewrite_keeps_the_old_minutes() {
+    let mut r = rig("auto");
+    r.record(0.4);
+    r.wait_idle();
+    let id = r.meeting().id();
+    let old = r.meeting().minutes_text().unwrap();
+    r.knobs.llm_slow.store(true, Ordering::SeqCst);
+    assert!(r.e.rewrite(&id));
+    r.wait("the second model load", |r| r.knobs.prompts.lock().unwrap().len() == 2);
+    r.e.cancel();
+    r.wait_idle();
+    let s = r.meeting();
+    assert_eq!((s.state(), active(&s)), ("summarized", Value::Null));
+    assert_eq!(s.minutes_text().unwrap(), old);
 }

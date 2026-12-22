@@ -201,6 +201,15 @@ impl Session {
         self.data.get("title").and_then(Value::as_str).unwrap_or("")
     }
 
+    /// Who was there, with their roles (typed by the user).
+    pub fn participants(&self) -> &str {
+        self.data.get("participants").and_then(Value::as_str).unwrap_or("")
+    }
+    /// Names and words to spell right in this meeting (typed by the user).
+    pub fn words(&self) -> &str {
+        self.data.get("words").and_then(Value::as_str).unwrap_or("")
+    }
+
     pub fn save_transcript(&mut self, text: &str, segments: &Value) -> bool {
         let doc = json!({"text": text, "segments": segments});
         if write_atomic(&self.folder.join(TRANSCRIPT), &doc).is_err() {
@@ -274,7 +283,9 @@ impl Session {
 
     /// 3 if a text is there, 2 if audio remains, else None.
     pub fn next_stage(&self) -> Option<u8> {
-        if self.state() == "transcribed" && self.transcript().is_some() {
+        // also minutes written again that did not end (Rust only)
+        let minutes_due = self.state() == "transcribed" || self.active() == Some(&json!("llm"));
+        if minutes_due && self.transcript().is_some() {
             return Some(3);
         }
         self.audio().any().then_some(2)

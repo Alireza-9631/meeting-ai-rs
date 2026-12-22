@@ -12,9 +12,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{bail, Result};
 
+pub mod about;
 mod session;
 
 pub mod remote;
+pub use about::About;
 pub use session::{summarize_session, Saved, EDITED_PREFIX};
 
 /// The instructions used today by the Python app (same wording).
@@ -96,11 +98,13 @@ pub struct Options {
     pub max_tokens: usize,
     /// Longest answer for one part of a long meeting.
     pub part_tokens: usize,
+    /// What the user knows about the meeting; may be empty.
+    pub about: About,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Self { max_tokens: 2048, part_tokens: 768 }
+        Self { max_tokens: 2048, part_tokens: 768, about: About::default() }
     }
 }
 
@@ -170,6 +174,19 @@ pub fn summarize(
         bail!("Aucun texte à analyser.");
     }
     let prompt = if prompt.trim().is_empty() { meetingai_core::config::PROMPT_PRESETS[0].1 } else { prompt.trim() };
+    // the header comes first, in the page and in the saved text
+    let mut show = |e: Event| {
+        let writing = e == Event::Writing;
+        on_event(e);
+        if writing && !opts.about.header.is_empty() {
+            on_event(Event::Text(opts.about.header.clone()));
+        }
+    };
+    let on_event: &mut dyn FnMut(Event) = &mut show;
+    let with_about =
+        |p: &str| if opts.about.block.is_empty() { p.to_string() } else { format!("{p}\n\n{}", opts.about.block) };
+    let (prompt, map_prompt) = (with_about(prompt), with_about(MAP_PROMPT));
+    let (prompt, map_prompt) = (prompt.as_str(), map_prompt.as_str());
     let mut run = Run { llm, cancel, truncated: false, calls: 0 };
     let limit = run.llm.context_limit();
     let count = |llm: &dyn Llm, t: &str| llm.count_tokens(t);
@@ -183,12 +200,12 @@ pub fn summarize(
         run.call(&whole, opts.max_tokens, Some(on_event))?
     } else {
         // map: each part on its own, with a shorter answer
-        let map_budget = limit.saturating_sub(opts.part_tokens + count(&*run.llm, MAP_PROMPT) + 64);
+        let map_budget = limit.saturating_sub(opts.part_tokens + count(&*run.llm, map_prompt) + 64);
         let parts = split(&*run.llm, transcript, map_budget);
         let mut summaries = Vec::new();
         for (i, p) in parts.iter().enumerate() {
             on_event(Event::Part(i + 1, parts.len()));
-            let s = run.call(&wrap(MAP_PROMPT, p), opts.part_tokens, None)?;
+            let s = run.call(&wrap(map_prompt, p), opts.part_tokens, None)?;
             summaries.push(format!("--- Extrait {} ---\n{s}", i + 1));
         }
         // reduce: merge groups until everything fits in the final call
@@ -219,6 +236,7 @@ pub fn summarize(
         on_event(Event::Merging);
         run.call(&wrap(&format!("{prompt}\n\n{MERGE_PROMPT}"), &joined), opts.max_tokens, Some(on_event))?
     };
+    let text = format!("{}{}", opts.about.header, opts.about.fix_names(&text));
     Ok(Minutes { text, truncated: run.truncated, calls: run.calls })
 }
 

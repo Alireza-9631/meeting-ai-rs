@@ -437,10 +437,18 @@ impl Engine {
 
     /// Starts a recording; false (with a message) if it cannot.
     pub fn start(&self) -> bool {
+        self.start_with("", "")
+    }
+
+    /// Starts a recording of a meeting whose participants, and names to
+    /// spell right, are already known (both already checked).
+    pub fn start_with(&self, participants: &str, words: &str) -> bool {
         if !self.claim(Phase::Starting) {
             return false;
         }
-        let ok = self.start_inner();
+        let fields = [("participants", participants), ("words", words)];
+        let fields = fields.into_iter().filter(|f| !f.1.is_empty()).map(|(k, v)| (k, json!(v))).collect();
+        let ok = self.start_inner(fields);
         if !ok {
             self.idle();
         }
@@ -479,13 +487,13 @@ impl Engine {
         Some((spk, mic, settings))
     }
 
-    fn start_inner(&self) -> bool {
+    fn start_inner(&self, fields: Vec<(&'static str, Value)>) -> bool {
         let Some((spk, mic, settings)) = self.chosen_devices() else { return false };
         self.save_config();
         self.0.ctl.cancel.store(false, Ordering::SeqCst);
         self.0.ctl.pause.store(false, Ordering::SeqCst);
         let (out, inp) = self.0.back.open(&spk, mic.as_deref());
-        let cfg = recorder::Config::from_settings(&settings);
+        let cfg = recorder::Config { fields, ..recorder::Config::from_settings(&settings) };
         let root = paths::record_dir(text(&settings, "record_dir"));
         let (rec, events) = match Recorder::start(&root, cfg, out, inp, self.0.back.clock()) {
             Ok(r) => r,
@@ -980,6 +988,7 @@ impl Engine {
             s,
             llm.as_mut(),
             text(settings, "prompt"),
+            text(settings, "initial_prompt"),
             &summary::Options::default(),
             Some((&out, prefix, flag(settings, "save_markdown"))),
             &self.0.ctl.cancel,
@@ -1032,6 +1041,28 @@ impl Engine {
         s.recovered = true;
         log::info!("resuming {} at stage {stage}", s.id());
         self.begin(s, stage);
+        true
+    }
+
+    /// Writes the minutes of a transcribed meeting again (after its
+    /// participants were given, or its transcript corrected). The old ones
+    /// stay until the new ones are done.
+    pub fn rewrite(&self, id: &str) -> bool {
+        if !self.claim(Phase::Busy) {
+            return false;
+        }
+        let Some(mut s) = self.find(id).filter(|s| s.transcript().is_some()) else {
+            self.toast("Aucune transcription à résumer", "err");
+            self.idle();
+            return false;
+        };
+        if !s.claim() {
+            self.toast("Réunion utilisée par une autre fenêtre", "warn");
+            self.idle();
+            return false;
+        }
+        log::info!("minutes of {} again", s.id());
+        self.begin(s, 3);
         true
     }
 

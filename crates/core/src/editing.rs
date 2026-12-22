@@ -31,6 +31,8 @@ pub const CHUNK: usize = 512 * 1024;
 pub const MAX_PLAY: u64 = 400 * 1024 * 1024;
 pub const MAX_TITLE: usize = 120;
 pub const MAX_SPEAKER: usize = 40;
+/// Participants of a meeting, and its list of names and words.
+pub const MAX_ABOUT: usize = 1000;
 pub const MAX_SEGMENT: usize = 20_000;
 pub const MAX_MINUTES: usize = 200_000;
 
@@ -280,6 +282,32 @@ pub fn save_minutes(s: &Session, text: &str, rev: &str) -> Result<()> {
     write_atomic(&s.folder.join(MINUTES), &doc).map_err(|_| EditError::Io)
 }
 
+/// A short list typed by the user, one entry per line or not: one line,
+/// entries separated by « ; ».
+pub fn list(v: &str, limit: usize) -> Result<String> {
+    let mut out = Vec::new();
+    for l in v.lines() {
+        let l = one_line(l, limit)?;
+        if !l.is_empty() {
+            out.push(l);
+        }
+    }
+    let out = out.join(" ; ");
+    if out.chars().count() > limit {
+        return Err(EditError::Invalid);
+    }
+    Ok(out)
+}
+
+/// Who was there and the names to spell right, for the minutes to come.
+pub fn set_about(s: &mut Session, participants: &str, words: &str) -> Result<()> {
+    let (p, w) = (list(participants, MAX_ABOUT)?, list(words, MAX_ABOUT)?);
+    if !s.update([("participants", json!(p)), ("words", json!(w))]) {
+        return Err(EditError::Io);
+    }
+    Ok(())
+}
+
 /// Title shown in the list; empty = back to the date.
 pub fn set_title(s: &mut Session, title: &str) -> Result<()> {
     let title = one_line(title, MAX_TITLE)?;
@@ -299,6 +327,8 @@ pub struct MeetingView {
     pub summary: String,
     pub segments: Vec<Segment>,
     pub speakers: Vec<String>,
+    pub participants: String,
+    pub words: String,
     pub moments: Vec<f64>,
     pub tracks: Map<String, Value>,
     pub rev: String,
@@ -315,6 +345,8 @@ pub fn view(root: &Path, id: &str) -> Option<MeetingView> {
         summary: s.minutes_text().unwrap_or_default(),
         speakers: speakers(&segs),
         segments: segs,
+        participants: s.participants().into(),
+        words: s.words().into(),
         moments: marks(&s),
         tracks,
         rev: revision(&s),

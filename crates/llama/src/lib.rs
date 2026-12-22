@@ -43,6 +43,7 @@ pub struct LlamaLlm {
     top_p: f32,
     /// Qwen3 thinks before answering unless told not to.
     no_think: bool,
+    seed: u32,
 }
 
 impl LlamaLlm {
@@ -56,12 +57,18 @@ impl LlamaLlm {
         let arch = model.meta_val_str("general.architecture").unwrap_or_default();
         let limit = (model.n_ctx_train() as usize).clamp(2048, MAX_CONTEXT);
         let threads = std::thread::available_parallelism().map_or(4, |n| n.get() as i32);
-        Ok(Self { model, no_think: arch.starts_with("qwen3"), name, limit, threads, temperature, top_p })
+        Ok(Self { model, no_think: arch.starts_with("qwen3"), name, limit, threads, temperature, top_p, seed: 1234 })
     }
 
     /// Uses less context than the model allows (tests, small GPUs).
     pub fn with_limit(mut self, tokens: usize) -> Self {
         self.limit = tokens.clamp(1024, self.limit);
+        self
+    }
+
+    /// Another draw of the same model (quality comparisons).
+    pub fn with_seed(mut self, seed: u32) -> Self {
+        self.seed = seed;
         self
     }
 
@@ -148,7 +155,7 @@ impl Llm for LlamaLlm {
             LlamaSampler::top_k(40),
             LlamaSampler::top_p(self.top_p, 1),
             LlamaSampler::temp(self.temperature),
-            LlamaSampler::dist(1234),
+            LlamaSampler::dist(self.seed),
         ]);
         let mut visible = Visible::default();
         let mut stop = Stop::End;

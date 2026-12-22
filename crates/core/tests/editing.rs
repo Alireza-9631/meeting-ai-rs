@@ -360,3 +360,26 @@ fn invisible_characters_are_cleaned() {
     assert_eq!(e::one_line("a\u{200b}b\u{a0}c\u{2028}d\u{7}e", 40).unwrap(), "a b c d e");
     assert_eq!(e::one_line("é ü 日本", 40).unwrap(), "é ü 日本");
 }
+
+#[test]
+fn a_list_is_one_line_of_entries() {
+    use meetingai_core::editing::list;
+    assert_eq!(list(" Marc \r\n\n  Julie,\tDRH \n", 100).unwrap(), "Marc ; Julie, DRH");
+    assert_eq!(list("", 100).unwrap(), "");
+    assert_eq!(list("ab\ncd", 7).unwrap(), "ab ; cd");
+    assert_eq!(list("ab\ncde", 7), Err(EditError::Invalid));
+}
+
+#[test]
+fn unfinished_minutes_resume_with_the_minutes() {
+    let d = tempfile::tempdir().unwrap();
+    let mut s = Session::create(d.path(), "meeting", "2026-01-02_03-04-05").unwrap();
+    s.save_transcript("Moi: Bonjour\n", &json!([]));
+    s.update([("state", json!("summarized")), ("active", json!("llm"))]);
+    assert_eq!(s.next_stage(), Some(3));
+    s.update([("active", json!("asr"))]);
+    assert_eq!(s.next_stage(), None, "no audio to transcribe");
+    std::fs::remove_file(s.folder.join("transcript.json")).unwrap();
+    s.update([("active", json!("llm"))]);
+    assert_eq!(s.next_stage(), None);
+}

@@ -1,6 +1,7 @@
 //! Writes the minutes of a meeting folder with a GGUF model, streamed.
 //!
 //!   minutes <model.gguf> <meeting folder> [--limit 4096] [--max-tokens 512] [--cancel-after 3] [--out DIR]
+//!           [--seed 1234]   (participants, words and title: from its session.json)
 
 use std::io::Write;
 use std::path::Path;
@@ -19,6 +20,9 @@ fn main() -> anyhow::Result<()> {
     let mut llm = LlamaLlm::load(Path::new(&a[0]), 0.2, 0.9)?;
     if let Some(l) = flag("--limit") {
         llm = llm.with_limit(l as usize);
+    }
+    if let Some(n) = flag("--seed") {
+        llm = llm.with_seed(n as u32);
     }
     eprintln!("model loaded in {:.1}s", t0.elapsed().as_secs_f64());
     let mut s = meetingai_core::Session::load(Path::new(&a[1])).expect("not a meeting folder");
@@ -41,14 +45,23 @@ fn main() -> anyhow::Result<()> {
     let t1 = Instant::now();
     let mut first: Option<f64> = None;
     let r =
-        summarize_session(&mut s, &mut llm, "", &opts, out.map(|d| (d, "meeting", true)), &cancel, &mut |e| match e {
-            Event::Text(t) => {
-                first.get_or_insert(t1.elapsed().as_secs_f64());
-                print!("{t}");
-                std::io::stdout().flush().ok();
-            }
-            other => eprintln!("[{other:?}]"),
-        });
+        summarize_session(
+            &mut s,
+            &mut llm,
+            "",
+            "",
+            &opts,
+            out.map(|d| (d, "meeting", true)),
+            &cancel,
+            &mut |e| match e {
+                Event::Text(t) => {
+                    first.get_or_insert(t1.elapsed().as_secs_f64());
+                    print!("{t}");
+                    std::io::stdout().flush().ok();
+                }
+                other => eprintln!("[{other:?}]"),
+            },
+        );
     println!();
     match r {
         Ok(saved) => {

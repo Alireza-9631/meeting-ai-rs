@@ -10,11 +10,14 @@ order: Q1, then Q2 + Q3, then Q4.
   forbidden for the 25 min meeting, checked against the transcript),
   `run-m0.ps1 -Facts`. First scores: 82 % and 86 %; both minutes give the
   recruitment to the chair instead of Nicolas.
-- [ ] **Q2. Glossary of names and words.** Whisper's initial prompt
+- [x] **Q2. Glossary of names and words**: done on 22 December, for the
+  minutes only; given to Whisper, the names made it skip and invent text
+  (decisions.md section 20). First idea: Whisper's initial prompt
   (participants, companies, jargon) and the same list in the summary prompt.
   In the app: a per-meeting "Participants / vocabulaire" field and a global
   list. Seen: "Josphine", "Kildekijhart".
-- [ ] **Q3. Participants, roles, date and title in the summary prompt.**
+- [x] **Q3. Participants, roles, date and title in the summary prompt**: done
+  on 22 December, no more mistakes about people in five seeds (section 20).
   Seen: Marc called both "Président" and "Secrétaire".
 - [ ] **Q4. Speakers: Intervenant 1, 2, 3, renamable (diarization)**, on
   both tracks: several people can sit around the laptop's mic. See below.

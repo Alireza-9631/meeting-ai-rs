@@ -281,7 +281,7 @@ fn options_come_from_the_python_settings() {
     assert_eq!(o.language, None);
     assert_eq!((o.name_others.as_str(), o.name_me.as_str()), ("Client", "Moi"));
     assert_eq!(o.beam, 1);
-    assert_eq!(o.initial_prompt, "Nicolas, Joséphine");
+    assert_eq!(o.initial_prompt, "", "names would damage the transcript");
 }
 
 // ------------------------------------------------------------ meeting folder

@@ -291,7 +291,7 @@
     show("tEdit", !E.text && m.segments.length > 0);
     show("tActs", E.text);
     show("tHint", E.text);
-    $("sEdit").disabled = $("tEdit").disabled = $("mRename").disabled = locked;
+    $("sEdit").disabled = $("tEdit").disabled = $("mRename").disabled = $("mAbout").disabled = locked;
     $("mSegs").classList.toggle("editing", E.text);
     for (const s of $("mSegs").querySelectorAll(".say")) {
       if (E.text) s.contentEditable = "plaintext-only";
@@ -339,6 +339,26 @@
     const texts = [...$("mSegs").querySelectorAll(".say")].map(s => s.textContent);
     const r = await edit("save_transcript", texts, S.meeting.rev);
     if (r) { E.text = false; applyMeeting(r); toast("Transcription enregistrée"); }
+  }
+
+  // Participants et noms : pour le compte-rendu.
+  function openAbout() {
+    const m = S.meeting;
+    // une entrée par ligne, plus lisible que « ; »
+    $("dPeople").value = m.participants.split(" ; ").join("\n");
+    $("dWords").value = m.words.split(" ; ").join("\n");
+    show("dRewrite", !!m.summary && m.has_text);
+    $("dRewrite").disabled = S.phase !== "idle" || E.text || E.summary;
+    if (!$("aboutDlg").open) $("aboutDlg").showModal();
+  }
+  async function saveAbout(again) {
+    const r = await edit("about", $("dPeople").value, $("dWords").value);
+    if (!r) return;
+    $("aboutDlg").close();
+    applyMeeting(r);
+    if (!again) return toast("Participants enregistrés");
+    S.last = r.id;
+    if (await call("rewrite", r.id)) go("record");
   }
 
   // Petite fenêtre pour un nom (réunion, intervenant).
@@ -603,8 +623,9 @@
     }), Object.assign(el("option", "", "Personnalisée"), { value: "custom" }));
     $("sNameMe").maxLength = $("sNameOthers").maxLength = set.limits.name;
     $("sPrompt").maxLength = set.limits.prompt;
+    $("sWords").maxLength = set.limits.words;
     $("sAutostop").max = set.limits.autostop;
-    SET.saved = { name_me: set.name_me, name_others: set.name_others, prompt: set.prompt,
+    SET.saved = { name_me: set.name_me, name_others: set.name_others, prompt: set.prompt, words: set.words,
                   autostop_min: set.autostop_min, warn_same_device: set.warn_same_device,
                   language: st.language, mode: st.mode };
     fillSettings(SET.saved);
@@ -617,6 +638,7 @@
     $("sNameMe").value = v.name_me;
     $("sNameOthers").value = v.name_others;
     $("sPrompt").value = v.prompt;
+    $("sWords").value = v.words;
     $("sAutostop").value = String(v.autostop_min);
     $("sWarn").checked = v.warn_same_device;
     $("sLanguage").value = v.language;
@@ -628,6 +650,7 @@
     const n = $("sAutostop").value.trim();
     return { name_me: $("sNameMe").value.trim(), name_others: $("sNameOthers").value.trim(),
              prompt: $("sPrompt").value.trim(),
+             words: $("sWords").value.split("\n").map(l => l.trim().replace(/\s+/g, " ")).filter(Boolean).join(" ; "),
              autostop_min: /^\d+$/.test(n) ? Number(n) : NaN,
              warn_same_device: $("sWarn").checked,
              language: $("sLanguage").value, mode: $("sMode").value };
@@ -644,6 +667,7 @@
   const FIELDS = { name_me: ["sNameMe", "Le nom de votre piste doit faire 1 à {n} caractères."],
                    name_others: ["sNameOthers", "Le nom du son du PC doit faire 1 à {n} caractères, différent du vôtre."],
                    prompt: ["sPrompt", "La consigne ne peut pas être vide."],
+                   words: ["sWords", "La liste de noms et de mots est trop longue."],
                    autostop_min: ["sAutostop", "L'arrêt automatique est un nombre de minutes entre 0 et {a}."],
                    language: ["sLanguage", "Langue inconnue."], mode: ["sMode", "Choix inconnu."],
                    warn_same_device: ["sWarn", "Valeur invalide."] };
@@ -960,7 +984,12 @@
       b.addEventListener("click", () => go(b.dataset.go));
     const on = (id, f) => $(id).addEventListener("click", f);
     on("start", () => { $("start").disabled = true;
-      call("start").then(ok => { if (!ok) $("start").disabled = S.phase !== "idle"; }); });
+      call("start", $("aPeople").value, $("aWords").value).then(ok => {
+        if (!ok) { $("start").disabled = S.phase !== "idle"; return; }
+        // la réunion suivante a ses propres participants
+        $("aPeople").value = $("aWords").value = "";
+        $("aboutBox").open = false;
+      }); });
     on("stop", () => { $("stop").disabled = true; call("stop"); });
     on("pause", () => call("pause"));
     on("pauseWork", () => call("pause"));
@@ -996,6 +1025,10 @@
         const r = await edit("rename", v);
         if (r) { applyMeeting(r); toast("Réunion renommée"); }
       }));
+    on("mAbout", openAbout);
+    on("dCancel", () => $("aboutDlg").close());
+    on("dSave", () => saveAbout(false));
+    on("dRewrite", () => saveAbout(true));
     on("nameYes", () => named(true));
     on("nameNo", () => named(false));
     $("nameInput").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); named(true); } });

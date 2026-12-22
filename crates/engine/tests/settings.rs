@@ -253,7 +253,7 @@ fn the_settings_shown_are_the_saved_ones() {
     assert_eq!(s["presets"][1]["name"], config::PROMPT_PRESETS[1].0);
     assert_eq!(s["record_dir"], json!(r.dir.path().join("rec").to_string_lossy()));
     assert_eq!((&s["autostop_min"], &s["warn_same_device"]), (&json!(0), &json!(true)));
-    assert_eq!(s["limits"], json!({"name": 40, "prompt": 8000, "autostop": 720}));
+    assert_eq!(s["limits"], json!({"name": 40, "prompt": 8000, "words": 2000, "autostop": 720}));
 }
 
 #[test]
@@ -295,6 +295,8 @@ fn wrong_settings_are_refused_whole() {
         (json!({"name_me": 3}), "name_me"),
         (json!({"name_others": "moi"}), "name_others"),
         (json!({"name_me": "Équipe", "name_others": "équipe"}), "name_others"),
+        (json!({"words": "é".repeat(2001)}), "words"),
+        (json!({"words": 3}), "words"),
         (json!({"prompt": " "}), "prompt"),
         (json!({"prompt": huge}), "prompt"),
         (json!({"autostop_min": -1}), "autostop_min"),
@@ -521,4 +523,16 @@ fn no_restart_for_an_update_during_a_download() {
     r.wait_event("model_done");
     assert_eq!(r.call("restart", json!([])), json!(true));
     assert!(r.win.closed.load(Ordering::SeqCst));
+}
+
+#[test]
+fn the_usual_names_are_kept_in_the_python_apps_glossary() {
+    let r = rig();
+    assert_eq!(r.call("settings", json!([]))["words"], "");
+    assert_eq!(r.call("save_settings", json!([{"words": " Hilde  Gerhards\n\nLerian \n"}])), json!({"ok": true}));
+    assert_eq!(r.saved()["initial_prompt"], "Hilde Gerhards ; Lerian");
+    assert_eq!(r.call("settings", json!([]))["words"], "Hilde Gerhards ; Lerian");
+    // an empty list is allowed
+    assert_eq!(r.call("save_settings", json!([{"words": ""}])), json!({"ok": true}));
+    assert_eq!(r.saved()["initial_prompt"], "");
 }

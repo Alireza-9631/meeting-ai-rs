@@ -20,7 +20,7 @@ use crate::models::{part, Models};
 use crate::{Engine, Phase, LANGUAGES, MODES};
 
 /// The only names the page may call.
-pub const COMMANDS: [&str; 31] = [
+pub const COMMANDS: [&str; 33] = [
     "state",
     "poll",
     "start",
@@ -33,6 +33,8 @@ pub const COMMANDS: [&str; 31] = [
     "refresh_devices",
     "meetings",
     "meeting",
+    "about",
+    "rewrite",
     "resume",
     "dismiss",
     "import_audio",
@@ -57,6 +59,8 @@ pub const COMMANDS: [&str; 31] = [
 /// The longest name for « Moi » / « Autres », and the longest prompt.
 pub const NAME_MAX: usize = 40;
 pub const PROMPT_MAX: usize = 8000;
+/// The global list of names and words (`initial_prompt`, as in Python).
+pub const WORDS_MAX: usize = 2000;
 /// Auto-stop: at most 12 hours.
 pub const AUTOSTOP_MAX: i64 = 720;
 /// The device test of the first-launch assistant.
@@ -167,7 +171,13 @@ impl Api {
                 v
             }
             "poll" => en.poll(),
-            "start" => json!(en.start()),
+            "start" => {
+                let list = |i| e::list(arg(args, i).unwrap_or(""), e::MAX_ABOUT);
+                match (list(0), list(1)) {
+                    (Ok(p), Ok(w)) => json!(en.start_with(&p, &w)),
+                    _ => json!(false),
+                }
+            }
             "stop" => {
                 en.stop();
                 Value::Null
@@ -224,6 +234,10 @@ impl Api {
                 let (old, new) = (arg(a, 0).ok_or(EditError::Invalid)?, arg(a, 1).ok_or(EditError::Invalid)?);
                 e::rename_speaker(s, old, new, arg(a, 2).unwrap_or(""))
             }),
+            "about" => self.edit(args, |s, a| {
+                e::set_about(s, arg(a, 0).ok_or(EditError::Invalid)?, arg(a, 1).ok_or(EditError::Invalid)?)
+            }),
+            "rewrite" => json!(arg(args, 0).is_some_and(|id| en.rewrite(id))),
             "rename" => self.edit(args, |s, a| e::set_title(s, arg(a, 0).ok_or(EditError::Invalid)?)),
             "settings" => self.settings(),
             "save_settings" => self.save_settings(args.first()),
@@ -307,12 +321,13 @@ impl Api {
         json!({
             "name_me": st.str("name_me"), "name_others": st.str("name_others"),
             "prompt": st.str("prompt"),
+            "words": st.str("initial_prompt"),
             "presets": PROMPT_PRESETS.iter().map(|(n, t)| json!({"name": n, "text": t})).collect::<Vec<_>>(),
             "record_dir": paths::record_dir(st.str("record_dir")).to_string_lossy(),
             "output_dir": paths::output_dir(st.str("output_dir")).to_string_lossy(),
             "autostop_min": st.i64("autostop_min"),
             "warn_same_device": st.bool("warn_same_device"),
-            "limits": {"name": NAME_MAX, "prompt": PROMPT_MAX, "autostop": AUTOSTOP_MAX},
+            "limits": {"name": NAME_MAX, "prompt": PROMPT_MAX, "words": WORDS_MAX, "autostop": AUTOSTOP_MAX},
         })
     }
 
@@ -334,6 +349,7 @@ impl Api {
                     .map(str::trim)
                     .filter(|p| !p.is_empty() && p.chars().count() <= PROMPT_MAX)
                     .map(|p| ("prompt", json!(p))),
+                "words" => v.as_str().and_then(|w| e::list(w, WORDS_MAX).ok()).map(|w| ("initial_prompt", json!(w))),
                 "autostop_min" => {
                     v.as_i64().filter(|m| (0..=AUTOSTOP_MAX).contains(m)).map(|m| ("autostop_min", json!(m)))
                 }
