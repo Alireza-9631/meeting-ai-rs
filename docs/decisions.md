@@ -560,6 +560,31 @@ runs in `meetingai-llm`, which must sit next to `meetingai.exe`.
   (0.1.3 and up). At the end the user decides whether the Rust app replaces
   the Python one; then the Python app is frozen.
 
+## 18. Thinking stays off (todo Q6)
+
+Measured on 22 December: RTX 5070 Ti, Qwen3.5-9B Q4_K_M, the 25 min
+reference meeting, one transcript for all runs, the app's own minutes code
+with temporary switches for the seed and for an open `<think>` block.
+
+| seed | off: facts | off: wrong | off: time | on: facts | on: wrong | on: time |
+|---|---|---|---|---|---|---|
+| 1234 (the app's) | 18/22 | 0 | 9.8 s | 11/22 | 0 | 29.4 s |
+| 1 | 17/22 | 2 | 9.6 s | 14/22 | 1 | 51.7 s |
+| 2 | 21/22 | 0 | 10.9 s | 12/22 | 1 | 31.0 s |
+| 3 | 19/22 | 0 | 9.4 s | 11/22 | 0 | 43.7 s |
+| 4 | 16/22 | 2 | 9.0 s | 13/22 | 0 | 40.3 s |
+| mean | 83 % | 0.8 | 9.7 s | 55 % | 0.4 | 39.2 s |
+
+- **Off on every card:** the worst run without thinking finds more facts
+  than the best one with it, four times faster.
+- The app's 2,048-token limit is too short for thinking (cut before the
+  answer): these runs had 12,288. The app's sampling (temperature 0.2,
+  repeat penalty 1.1) was kept and not tuned for thinking.
+- **Seeds matter:** the app's seed is fixed (1234), so the same transcript
+  and prompt give the same minutes; but another seed moves the score from
+  73 to 95 %. A change is judged over several seeds, not one run.
+- One meeting only, scored by the patterns of `quality/`.
+
 ## Still open (from the roadmap)
 
 - Minimum PC (GPU VRAM, RAM) — from the Windows numbers above (8 GB reference).
