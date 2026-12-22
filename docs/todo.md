@@ -51,7 +51,8 @@ order: Q1, then Q2 + Q3, then Q4.
   22 December (decisions.md section 22): transcription 25 % faster with it,
   nothing to change. Was: in whisper.cpp and llama.cpp, faster, less GPU
   memory (8 GB laptop, long meetings). Measure.
-- [ ] **S3. Preload the summary model** while transcription finishes, on
+- [ ] **S3. Preload the summary model**: measured on 22 December, not built:
+  saves only 2.5 s (decisions.md section 23). Idea: while transcription finishes, on
   cards with room for both (not 8 GB).
 - [ ] **S4. Greedy transcription (beam 1)**: faster, small quality cost;
   only if speed is needed, checked with Q1.

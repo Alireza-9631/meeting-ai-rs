@@ -717,6 +717,26 @@ Reading the transcript in larger batches (1024 or 2048 instead of 512) gains
 into writing, about 100 tokens a second, nearly all of it the card's own work.
 The 8 GB laptop is not measured.
 
+## 23. Loading the summary model early (todo S3)
+
+Measured on 22 December on the 5070 Ti, not built: it would save about
+2.5 s per meeting.
+
+| | Time |
+|---|---|
+| Loading the model, file still in Windows' memory | 2.2 to 2.4 s |
+| Loading it from the disk (5.3 GB really read) | 2.4 to 2.5 s |
+| Once, the first run of a program just built | 13.4 s (cause not checked) |
+
+Loading it while Whisper works is possible (8.1 GB of 16 used in all) and
+does not slow the transcription (21.8 and 22.0 s, against 21.8 and 22.4 s).
+But it would only run on cards with room for both, the PCs where loading is
+short, and not on the 8 GB laptop. It would also hold 5 GB of the card while
+the app waits for the answer to « Générer le compte-rendu ? ».
+For the 25 min meeting, the wait is about 22 s of transcription, 2.5 s of
+loading and 21 to 33 s of writing: S1 (transcribing during the recording) is
+what would shorten it.
+
 ## Still open (from the roadmap)
 
 - Minimum PC (GPU VRAM, RAM) — from the Windows numbers above (8 GB reference).
