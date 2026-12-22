@@ -327,6 +327,7 @@ impl Api {
             "output_dir": paths::output_dir(st.str("output_dir")).to_string_lossy(),
             "autostop_min": st.i64("autostop_min"),
             "warn_same_device": st.bool("warn_same_device"),
+            "transcribe_ahead": st.bool("transcribe_ahead"),
             "limits": {"name": NAME_MAX, "prompt": PROMPT_MAX, "words": WORDS_MAX, "autostop": AUTOSTOP_MAX},
         })
     }
@@ -354,6 +355,7 @@ impl Api {
                     v.as_i64().filter(|m| (0..=AUTOSTOP_MAX).contains(m)).map(|m| ("autostop_min", json!(m)))
                 }
                 "warn_same_device" => v.as_bool().map(|b| ("warn_same_device", json!(b))),
+                "transcribe_ahead" => v.as_bool().map(|b| ("transcribe_ahead", json!(b))),
                 _ => None,
             };
             match checked {

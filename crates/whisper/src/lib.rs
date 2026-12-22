@@ -4,10 +4,11 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 use whisper_rs::{
-    FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, WhisperState, WhisperVadContext,
-    WhisperVadContextParams, WhisperVadParams,
+    FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, WhisperVadContext, WhisperVadContextParams,
+    WhisperVadParams,
 };
 
+use transcribe::ahead::{serve, Load};
 use transcribe::{Asr, Options, Piece, Vad};
 
 fn path_str(p: &Path) -> Result<&str> {
@@ -15,9 +16,7 @@ fn path_str(p: &Path) -> Result<&str> {
 }
 
 pub struct WhisperAsr {
-    state: WhisperState,
-    // the state borrows the model's memory: keep the context alive
-    _ctx: WhisperContext,
+    ctx: WhisperContext,
     name: String,
     threads: i32,
     pub gpu: bool,
@@ -43,10 +42,11 @@ impl WhisperAsr {
             }
             Err(e) => return Err(e).with_context(|| format!("Chargement de {}", model.display())),
         };
-        let state = ctx.create_state().context("Préparation du modèle")?;
+        // not enough memory is said now, not at the first utterance
+        drop(ctx.create_state().context("Préparation du modèle")?);
         let name = model.file_stem().map_or_else(|| "whisper".into(), |s| s.to_string_lossy().into_owned());
         let threads = std::thread::available_parallelism().map_or(4, |n| n.get() as i32);
-        Ok(Self { state, _ctx: ctx, name, threads, gpu: used_gpu })
+        Ok(Self { ctx, name, threads, gpu: used_gpu })
     }
 }
 
@@ -81,9 +81,13 @@ impl Asr for WhisperAsr {
         if !o.initial_prompt.is_empty() {
             p.set_initial_prompt(&o.initial_prompt);
         }
-        self.state.full(p, pcm).context("Transcription")?;
+        // a new state each time: a beam search (not used by the app) draws at
+        // random and never resets its first generator: with one state, the
+        // same sound would give other words after other utterances
+        let mut state = self.ctx.create_state().context("Préparation du modèle")?;
+        state.full(p, pcm).context("Transcription")?;
         let mut out = Vec::new();
-        for seg in self.state.as_iter() {
+        for seg in state.as_iter() {
             // times in hundredths of a second
             out.push(Piece {
                 start: seg.start_timestamp() as f64 / 100.0,
@@ -130,4 +134,22 @@ impl Vad for SileroVad {
             })
             .collect())
     }
+}
+
+/// The helper that transcribes during the recording (see
+/// `transcribe::ahead`): talks on stdin and stdout until told to stop.
+/// Both models are loaded for each look only, so the graphics card is
+/// free in between.
+pub fn transcribe_ahead(model: &Path, vad: Option<&Path>) -> Result<()> {
+    serve(
+        std::io::stdin(),
+        std::io::stdout(),
+        Load {
+            vad: &mut || vad.map(|v| Ok(Box::new(SileroVad::load(v)?) as Box<dyn Vad>)).transpose(),
+            asr: &mut || {
+                let asr = WhisperAsr::load(model, true, &mut |_| {})?;
+                Ok(asr.gpu.then(|| Box::new(asr) as Box<dyn Asr>))
+            },
+        },
+    )
 }

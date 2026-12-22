@@ -627,6 +627,7 @@
     $("sAutostop").max = set.limits.autostop;
     SET.saved = { name_me: set.name_me, name_others: set.name_others, prompt: set.prompt, words: set.words,
                   autostop_min: set.autostop_min, warn_same_device: set.warn_same_device,
+                  transcribe_ahead: set.transcribe_ahead,
                   language: st.language, mode: st.mode };
     fillSettings(SET.saved);
     setText("sRecDir", set.record_dir);
@@ -641,6 +642,7 @@
     $("sWords").value = v.words;
     $("sAutostop").value = String(v.autostop_min);
     $("sWarn").checked = v.warn_same_device;
+    $("sAhead").checked = v.transcribe_ahead;
     $("sLanguage").value = v.language;
     $("sMode").value = v.mode;
     syncPreset();
@@ -653,6 +655,7 @@
              words: $("sWords").value.split("\n").map(l => l.trim().replace(/\s+/g, " ")).filter(Boolean).join(" ; "),
              autostop_min: /^\d+$/.test(n) ? Number(n) : NaN,
              warn_same_device: $("sWarn").checked,
+             transcribe_ahead: $("sAhead").checked,
              language: $("sLanguage").value, mode: $("sMode").value };
   }
   function setDirty() {
@@ -670,7 +673,8 @@
                    words: ["sWords", "La liste de noms et de mots est trop longue."],
                    autostop_min: ["sAutostop", "L'arrêt automatique est un nombre de minutes entre 0 et {a}."],
                    language: ["sLanguage", "Langue inconnue."], mode: ["sMode", "Choix inconnu."],
-                   warn_same_device: ["sWarn", "Valeur invalide."] };
+                   warn_same_device: ["sWarn", "Valeur invalide."],
+                   transcribe_ahead: ["sAhead", "Valeur invalide."] };
   function setError(key) {
     for (const k of Object.keys(FIELDS)) $(FIELDS[k][0]).classList.toggle("bad", k === key);
     if (!key) { show("setErr", false); return; }

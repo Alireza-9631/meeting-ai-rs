@@ -1224,6 +1224,7 @@ name = "engine"
 version = "0.0.1"
 dependencies = [
  "anyhow",
+ "audio",
  "base64 0.22.1",
  "log",
  "meetingai-core",
@@ -2449,6 +2450,7 @@ name = "meetingai"
 version = "0.0.1"
 dependencies = [
  "anyhow",
+ "audio",
  "engine",
  "log",
  "meetingai-core",
@@ -5368,6 +5370,7 @@ name = "whisper"
 version = "0.0.1"
 dependencies = [
  "anyhow",
+ "audio",
  "log",
  "meetingai-core",
  "transcribe",

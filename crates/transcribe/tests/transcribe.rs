@@ -268,14 +268,14 @@ fn tracks_merge_by_time_others_first_on_a_tie() {
 fn options_come_from_the_python_settings() {
     let o = Options::default();
     assert_eq!(o.language.as_deref(), Some("fr"));
-    assert_eq!((o.beam, o.gap, o.vad, o.timestamps), (2, 1.5, true, true));
+    assert_eq!((o.beam, o.gap, o.vad, o.timestamps), (1, 1.5, true, true));
     assert_eq!((o.no_speech, o.log_prob, o.compression_ratio), (0.6, -1.0, 2.4));
     assert_eq!((o.name_others.as_str(), o.name_me.as_str()), ("Autres", "Moi"));
     let mut c = meetingai_core::config::defaults();
     c.insert("language".into(), json!("auto"));
     c.insert("name_me".into(), json!("  "));
     c.insert("name_others".into(), json!("Client"));
-    c.insert("beam_size".into(), json!(0));
+    c.insert("beam_size".into(), json!(5));
     c.insert("initial_prompt".into(), json!("  Nicolas, Joséphine "));
     let o = Options::from_config(&c);
     assert_eq!(o.language, None);

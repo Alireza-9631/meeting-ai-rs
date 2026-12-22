@@ -19,6 +19,7 @@ use meetingai_core::config::Get;
 use meetingai_core::text::Segment;
 use serde_json::{Map, Value};
 
+pub mod ahead;
 pub mod clean;
 pub mod models;
 pub mod session;
@@ -80,7 +81,10 @@ impl Options {
         };
         Self {
             language: (!lang.is_empty() && lang != "auto").then(|| lang.to_string()),
-            beam: c.i64("beam_size").clamp(1, 16) as i32,
+            // not `beam_size` (for faster-whisper): whisper.cpp draws the words
+            // of a beam at random, and the minutes are no better with it
+            // (decisions.md section 24)
+            beam: 1,
             temperature: c.f64("temperature_asr") as f32,
             condition_previous: c.bool("condition_previous"),
             initial_prompt: String::new(),
@@ -250,6 +254,28 @@ fn ends_sentence(text: &str) -> bool {
     text.ends_with(['.', '!', '?', '…'])
 }
 
+/// Where someone speaks, cut in utterances for Whisper (seconds).
+fn utterances(vad: Option<&mut dyn Vad>, pcm: &[f32], opts: &Options) -> Result<Vec<(f64, f64)>> {
+    let seconds = pcm.len() as f64 / RATE;
+    if let Some(v) = vad.filter(|_| opts.vad) {
+        return Ok(group(&v.speech(pcm, opts)?, opts.gap, MAX_UTTERANCE));
+    }
+    // no VAD: Whisper's own 30 s windows, cut here so cancel works
+    let mut p = Vec::new();
+    let mut s = 0.0;
+    while s < seconds {
+        p.push((s, (s + MAX_UTTERANCE).min(seconds)));
+        s += MAX_UTTERANCE;
+    }
+    Ok(p)
+}
+
+/// The samples of an utterance.
+fn samples(pcm: &[f32], start: f64, end: f64) -> &[f32] {
+    let j = ((end * RATE) as usize).min(pcm.len());
+    &pcm[((start * RATE) as usize).min(j)..j]
+}
+
 /// One track: VAD, then each utterance on its own. `done`/`total` are
 /// seconds of audio over all tracks, for the progress bar.
 #[allow(clippy::too_many_arguments)]
@@ -267,27 +293,15 @@ pub fn transcribe_track(
     let seconds = pcm.len() as f64 / RATE;
     on_event(Event::Track { speaker: speaker.to_string(), seconds });
     ctl.checkpoint(on_event)?;
-    let parts = match vad {
-        Some(v) if opts.vad => group(&v.speech(pcm, opts)?, opts.gap, MAX_UTTERANCE),
-        _ => {
-            // no VAD: Whisper's own 30 s windows, cut here so cancel works
-            let mut p = Vec::new();
-            let mut s = 0.0;
-            while s < seconds {
-                p.push((s, (s + MAX_UTTERANCE).min(seconds)));
-                s += MAX_UTTERANCE;
-            }
-            p
-        }
-    };
+    let parts = utterances(vad, pcm, opts)?;
     let mut pieces = Vec::new();
     let mut sent = 0;
     let mut removed = clean::Removed::default();
     for (start, end) in parts {
         ctl.checkpoint(on_event)?;
-        let (i, j) = ((start * RATE) as usize, ((end * RATE) as usize).min(pcm.len()));
-        if j > i {
-            let (heard, r) = clean::clean(asr.transcribe(&pcm[i..j], opts)?);
+        let u = samples(pcm, start, end);
+        if !u.is_empty() {
+            let (heard, r) = clean::clean(asr.transcribe(u, opts)?);
             removed.invented += r.invented;
             removed.repeats += r.repeats;
             for p in heard {

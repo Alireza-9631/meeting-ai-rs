@@ -17,5 +17,6 @@ summary = { path = "../summary" }
 transcribe = { path = "../transcribe" }
 
 [dev-dependencies]
+audio = { path = "../audio" }
 tempfile = "3"
 sha2 = "0.10"

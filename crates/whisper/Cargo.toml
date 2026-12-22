@@ -16,4 +16,5 @@ transcribe = { path = "../transcribe" }
 whisper-rs = "0.16"
 
 [dev-dependencies]
+audio = { path = "../audio" }
 meetingai-core = { path = "../core" }

@@ -45,7 +45,8 @@ order: Q1, then Q2 + Q3, then Q4.
 
 ## Speed
 
-- [ ] **S1. Transcribe during the recording**: the transcript is ready at
+- [x] **S1. Transcribe during the recording**: done on 22 December (decisions.md
+  section 24), 13 s left instead of 47 for two tracks of 25 min. Was: ready at
   Stop, only the summary is left.
 - [x] **S2. Flash attention**: already on in both engines, measured on
   22 December (decisions.md section 22): transcription 25 % faster with it,
@@ -54,7 +55,8 @@ order: Q1, then Q2 + Q3, then Q4.
 - [ ] **S3. Preload the summary model**: measured on 22 December, not built:
   saves only 2.5 s (decisions.md section 23). Idea: while transcription finishes, on
   cards with room for both (not 8 GB).
-- [ ] **S4. Greedy transcription (beam 1)**: faster, small quality cost;
+- [x] **S4. Greedy transcription (beam 1)**: done with S1 (section 24), as good
+  as beam 2 within the noise and always repeatable. Was: small quality cost;
   only if speed is needed, checked with Q1.
 
 - [ ] **S5. Warn when another program fills the graphics card**: with a game

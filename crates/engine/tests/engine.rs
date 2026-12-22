@@ -2,6 +2,7 @@
 //! and fake models: phases, run modes, the gate, cancel, pause, resume,
 //! import, closing.
 
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -14,6 +15,7 @@ use recorder::device::Tone;
 use recorder::{Clock, Device, RealClock};
 use serde_json::{json, Value};
 use summary::{Generation, Llm, Stop};
+use transcribe::ahead::Ahead;
 use transcribe::{Asr, Piece};
 
 // ------------------------------------------------------------------ fakes
@@ -29,6 +31,10 @@ struct Knobs {
     opened_mic: Mutex<Vec<Option<String>>>,
     /// The summary model writes slowly until cancelled.
     llm_slow: AtomicBool,
+    /// Helpers started during a recording, and ended.
+    ahead: Mutex<Vec<PathBuf>>,
+    ahead_ended: AtomicUsize,
+    ahead_hears: AtomicBool,
     /// The summary model runs on a graphics card.
     gpu: AtomicBool,
     asr_loads: AtomicUsize,
@@ -76,6 +82,24 @@ impl Backends for Fakes {
         }
         warn("GPU indisponible (test). Repli CPU.".into());
         Ok((Box::new(FakeAsr(0)), None))
+    }
+    /// A helper that, told to stop, says it heard the whole PC sound.
+    fn ahead(&self, folder: &Path, s: &Settings) -> Option<Ahead> {
+        self.knobs.ahead.lock().unwrap().push(folder.into());
+        let (mut from_app, to_helper) = std::io::pipe().unwrap();
+        let (from_helper, mut to_app) = std::io::pipe().unwrap();
+        let (k, folder, opts) = (self.knobs.clone(), folder.to_path_buf(), transcribe::Options::from_config(s));
+        std::thread::spawn(move || {
+            from_app.read_to_end(&mut Vec::new()).unwrap();
+            let pc = Session::load(&folder).unwrap().audio().spk.filter(|_| k.ahead_hears.load(Ordering::SeqCst));
+            if let Some(pcm) = pc.and_then(|p| audio::decode_16k_mono(&p).ok()) {
+                let key = transcribe::ahead::key(&pcm, &opts);
+                let said = json!({"key": key, "pieces": [[0.0, 0.5, "Entendu pendant."]]});
+                let _ = writeln!(to_app, "{}\n{said}", json!({"asr": "fake"}));
+            }
+            k.ahead_ended.fetch_add(1, Ordering::SeqCst);
+        });
+        Ahead::connect(Box::new(to_helper), Box::new(from_helper), &json!({})).ok()
     }
     fn load_llm(&self, _s: &Settings) -> Result<Box<dyn Llm>> {
         self.knobs.llm_loads.fetch_add(1, Ordering::SeqCst);
@@ -780,4 +804,48 @@ fn a_graphics_card_writes_twice_and_combines_the_cpu_writes_once() {
         }
         assert_eq!(r.has("status", json!({"text": "Relecture et mise au propre du compte-rendu…"})), gpu);
     }
+}
+
+#[test]
+fn what_was_heard_during_the_recording_is_not_transcribed_again() {
+    let mut r = rig("auto");
+    r.knobs.ahead_hears.store(true, Ordering::SeqCst);
+    r.knobs.no_mics.store(true, Ordering::SeqCst);
+    r.record(1.0);
+    r.wait_event("finished", json!({}));
+    r.wait_idle();
+    let s = r.meeting();
+    assert_eq!(r.knobs.ahead.lock().unwrap().as_slice(), std::slice::from_ref(&s.folder));
+    let (text, _) = s.transcript().unwrap();
+    assert!(text.contains("Entendu pendant.") && !text.contains("Phrase"), "{text}");
+}
+
+#[test]
+fn no_helper_when_nothing_follows_or_when_turned_off() {
+    let mut r = rig("manual");
+    r.record(0.5);
+    r.wait_idle();
+    assert!(r.knobs.ahead.lock().unwrap().is_empty());
+    let mut r = rig_with("auto", |s| {
+        s.insert("transcribe_ahead".into(), json!(false));
+    });
+    r.record(1.0);
+    r.wait_event("finished", json!({}));
+    assert!(r.knobs.ahead.lock().unwrap().is_empty());
+    assert!(r.meeting().transcript().unwrap().0.contains("Phrase"));
+}
+
+#[test]
+fn the_helper_ends_with_a_cancelled_recording_and_with_the_app() {
+    let mut r = rig("auto");
+    assert!(r.e.start());
+    std::thread::sleep(Duration::from_millis(500));
+    r.e.cancel();
+    r.wait_idle();
+    r.wait("the helper's end", |r| r.knobs.ahead_ended.load(Ordering::SeqCst) == 1);
+    let r = &mut rig("auto");
+    assert!(r.e.start());
+    std::thread::sleep(Duration::from_millis(500));
+    r.e.close();
+    r.wait("the helper's end", |r| r.knobs.ahead_ended.load(Ordering::SeqCst) == 1);
 }

@@ -226,7 +226,7 @@ The Rust app is built with the latest CUDA Toolkit (13.x). Consequences:
   fluent speech has few 1.5 s pauses. With both rules, on the same Whisper
   output: 162 lines, typically one sentence (79 characters, 6 s), longest
   30 s. The files are the same format; Python reads them as before.
-- The same settings from `config.json`: language, beam size, temperature,
+- The same settings from `config.json`: language, temperature (beam size: section 24),
   previous-text conditioning, no-speech, log-prob and
   compression-ratio thresholds, VAD threshold/silence/padding. One setting
   has no whisper.cpp equivalent: `repetition_penalty`. `model_size` is
@@ -736,6 +736,55 @@ the app waits for the answer to « Générer le compte-rendu ? ».
 For the 25 min meeting, the wait is about 22 s of transcription, 2.5 s of
 loading and 21 to 33 s of writing: S1 (transcribing during the recording) is
 what would shorten it.
+
+## 24. Transcribing during the recording, without beam search (todo S1, S4)
+
+Done on 22 December, measured on the 5070 Ti. While a meeting is recorded, a
+helper (the app's own program, low priority) reads the files every minute and
+transcribes the utterances that are finished. Its models are loaded for each
+look only. At the end the usual transcription runs on the finished files, and
+takes from the helper's memory the utterances whose sound is **identical to
+the sample**, with the same settings and engine. So the transcript is the one
+the usual way gives, and a helper that fails only costs the time saved. No
+helper without a graphics card, in manual mode, or when turned off in Réglages
+(`transcribe_ahead`).
+
+Two tracks of 25 min, written 5 times faster than real time:
+
+| | Transcription after the recording |
+|---|---|
+| Before (beam 2) | 47 s (42 s in an earlier run) |
+| Beam 1 | 33 s |
+| Beam 1 and the helper, 108 of 120 utterances known | **13 s** |
+
+The rest is decoding, finding speech, the echo and the last utterances. The
+transcripts are the same with and without the helper. Whole chain with the
+real models at real speed, 200 s recorded: 14 of 18 utterances known, minutes
+21.6 s after Stop (24.7 s without the helper); most of that is writing them.
+
+**Beam search is gone.** whisper.cpp draws the candidates of a beam at random
+and never resets its first generator: the same sound gave another text
+depending on what came before (64 of 68 utterances). A new state for each
+utterance makes it repeatable, but the draw stays a matter of luck. Minutes
+of the 25 min meeting, one draft, ten seeds for each transcript:
+
+| Transcript | Facts found | Mistakes in ten |
+|---|---|---|
+| Beam 2, old way | 87 % | 8 |
+| Beam 2, new state, four draws | 80, 84, 81, 82 % | 15, 7, 14, 7 |
+| Beam 5, new state | 84 % | 2 |
+| Beam 1 (now) | 85 % | 8 |
+
+The old transcript is one draw too, and scored a little above the four others:
+beam 1 may cost 2 points on this meeting. Beam 1 has no luck in it and is
+the fastest (17 s for the 25 min file, against 22 s and 24 s). Beam 5 made
+fewer mistakes, but that is one draw on one meeting: to look at again with a
+second scored meeting. `beam_size` in `config.json` is kept for the Python app
+and not used here. Nothing invented was kept on silence, noise, hum, music
+and clicks.
+
+Not measured: the 8 GB laptop, and a game or another program using the card
+during the meeting.
 
 ## Still open (from the roadmap)
 

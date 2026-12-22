@@ -76,6 +76,14 @@ fn hold_app_mutex() {
 fn hold_app_mutex() {}
 
 fn main() {
+    // the helper that transcribes during a recording: no window, no log
+    // file (what it says goes into the app's)
+    let mut args = std::env::args_os().skip(1);
+    if args.next().is_some_and(|a| a == transcribe::ahead::ARG) {
+        let (model, vad) = (args.next().map(PathBuf::from), args.next().map(PathBuf::from));
+        let r = whisper::transcribe_ahead(&model.unwrap_or_default(), vad.as_deref());
+        std::process::exit(if r.is_ok() { 0 } else { 1 });
+    }
     let log = logs::setup(&paths::log_dir());
     log::info!("Meeting AI {VERSION} ({:?})", log.as_ref().ok());
     let exe = std::env::current_exe().unwrap_or_default();

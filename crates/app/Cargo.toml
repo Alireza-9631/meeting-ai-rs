@@ -31,4 +31,5 @@ whisper = { path = "../whisper" }
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Threading"] }
 
 [dev-dependencies]
+audio = { path = "../audio" }
 tempfile = "3"

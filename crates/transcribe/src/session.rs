@@ -152,7 +152,7 @@ fn run(
 /// Meetings on speakers: the mic also hears the others, who would come out
 /// twice. With both tracks, the PC sound's echo is taken out of the mic
 /// track (in memory: the files are kept as recorded).
-fn remove_echo(pcm: &mut [(&str, Vec<f32>)], ctl: &Control, on_event: &mut dyn FnMut(Event)) -> Result<()> {
+pub(crate) fn remove_echo(pcm: &mut [(&str, Vec<f32>)], ctl: &Control, on_event: &mut dyn FnMut(Event)) -> Result<()> {
     let (Some(pc), Some(mic)) = (pcm.iter().position(|t| t.0 == "spk"), pcm.iter().position(|t| t.0 == "mic")) else {
         return Ok(());
     };

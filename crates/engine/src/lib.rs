@@ -25,6 +25,7 @@ use recorder::power::KeepAwake;
 use recorder::{same_headset, Clock, Device, RealClock, Recorder, StartError, StopReason, Track};
 use serde_json::{json, Map, Value};
 use summary::Llm;
+use transcribe::ahead::{Ahead, Heard, Recall};
 use transcribe::{Asr, Control, Vad};
 
 pub mod api;
@@ -97,6 +98,11 @@ pub trait Backends: Send + Sync + 'static {
     /// Loads Whisper (and the VAD) for one transcription. `warn` takes
     /// messages for the user (GPU fallback).
     fn load_asr(&self, settings: &Settings, warn: &mut dyn FnMut(String)) -> Result<AsrPair>;
+    /// Starts transcribing a meeting while it is recorded, if this PC can
+    /// (None: it is all done after the recording).
+    fn ahead(&self, _folder: &Path, _settings: &Settings) -> Option<Ahead> {
+        None
+    }
     /// Loads the summary model for one set of minutes.
     fn load_llm(&self, settings: &Settings) -> Result<Box<dyn Llm>>;
     /// The summary model is there (the page shows a warning otherwise).
@@ -125,6 +131,8 @@ struct State {
     stages: Map<String, Value>,
     devices: DeviceList,
     recorder: Option<Recorder>,
+    /// Transcribes what is already recorded (see `transcribe::ahead`).
+    ahead: Option<Ahead>,
     marks: usize,
 }
 
@@ -173,6 +181,7 @@ impl Engine {
                 stages,
                 devices: DeviceList::default(),
                 recorder: None,
+                ahead: None,
                 marks: 0,
             }),
             queue: Mutex::new(VecDeque::new()),
@@ -513,9 +522,13 @@ impl Engine {
             }
         };
         log::info!("recording {}", rec.session_id());
+        // of no use in manual mode, where nothing follows the recording
+        let wanted = flag(&settings, "transcribe_ahead") && mode_key(&settings) != "manual";
+        let ahead = wanted.then(|| self.0.back.ahead(&rec.folder(), &settings)).flatten();
         {
             let mut st = self.st();
             st.recorder = Some(rec);
+            st.ahead = ahead;
             st.marks = 0;
         }
         self.enter(Phase::Recording, &[], true);
@@ -669,13 +682,13 @@ impl Engine {
     /// Ends the capture (user, auto-stop and disk watch can ask at once:
     /// only the first one counts).
     fn end_capture(&self, cancelled: bool) {
-        let rec = {
+        let (rec, ahead) = {
             let mut st = self.st();
             if st.phase != Phase::Recording {
                 return;
             }
             st.phase = Phase::Finishing;
-            st.recorder.take()
+            (st.recorder.take(), st.ahead.take())
         };
         self.emit("phase", json!({"phase": "finishing", "cancellable": !cancelled}));
         self.set_paused(false);
@@ -687,10 +700,10 @@ impl Engine {
             return;
         };
         let me = self.clone();
-        std::thread::spawn(move || me.after_record(rec, cancelled));
+        std::thread::spawn(move || me.after_record(rec, ahead, cancelled));
     }
 
-    fn after_record(&self, rec: Recorder, cancelled: bool) {
+    fn after_record(&self, rec: Recorder, ahead: Option<Ahead>, cancelled: bool) {
         let settings = self.settings();
         let manual = mode_key(&settings) == "manual";
         let out = match rec.stop(if manual { None } else { Some("asr") }, cancelled) {
@@ -734,13 +747,14 @@ impl Engine {
                 }
             }
         };
+        let heard = ahead.map(Ahead::finish).unwrap_or_default();
         match self.ask("① Enregistrement terminé. Passer à ② la transcription ?") {
             Ok(true) => {
                 let mut s = Session::load(&out.folder);
                 match s.as_mut().map(|s| s.claim()) {
                     Some(true) => {
                         self.enter(Phase::Busy, &[], true);
-                        self.work(s.unwrap(), 2, true);
+                        self.work(s.unwrap(), 2, true, heard);
                     }
                     _ => {
                         self.toast("Réunion utilisée par une autre fenêtre", "err");
@@ -891,12 +905,12 @@ impl Engine {
 
     /// Transcription (stage 2) then minutes, or minutes only (stage 3), on a
     /// session this thread holds. The phase is already busy.
-    fn work(&self, mut s: Session, stage: u8, chained: bool) {
+    fn work(&self, mut s: Session, stage: u8, chained: bool, heard: Heard) {
         let _awake = KeepAwake::new();
         let settings = self.settings();
         let t0 = Instant::now();
         let mut at = if stage <= 2 { "asr" } else { "llm" };
-        let r = self.steps(&mut s, &settings, stage, chained, &mut at);
+        let r = self.steps(&mut s, &settings, stage, chained, heard, &mut at);
         match r {
             // each step clears `active` itself when it succeeds
             Ok(()) => log::info!("work done in {:.1} s", t0.elapsed().as_secs_f64()),
@@ -927,6 +941,7 @@ impl Engine {
         settings: &Settings,
         stage: u8,
         chained: bool,
+        heard: Heard,
         at: &mut &'static str,
     ) -> Result<()> {
         if stage <= 2 {
@@ -935,12 +950,13 @@ impl Engine {
             self.status("Chargement du modèle de transcription…", "accent", true);
             let (mut asr, mut vad) = self.0.back.load_asr(settings, &mut |m| self.toast(&m, "warn"))?;
             self.status("Transcription en cours…", "accent", true);
+            let mut recall = Recall::new(asr.as_mut(), heard);
             let opts = transcribe::Options::from_config(settings);
             let exports = transcribe::session::Exports::from_config(settings);
             let mut shown = -1i64;
             let saved = transcribe::transcribe_session(
                 s,
-                asr.as_mut(),
+                &mut recall,
                 vad.as_mut().map(|v| &mut **v as &mut dyn Vad),
                 &opts,
                 Some(&exports),
@@ -962,6 +978,7 @@ impl Engine {
                     _ => {}
                 },
             )?;
+            log::info!("{} of {} utterances heard during the recording", recall.reused, recall.asked);
             // the GPU memory goes to the summary model next
             drop((asr, vad));
             self.set_stage("asr", "done");
@@ -1082,7 +1099,7 @@ impl Engine {
         self.set_stage("llm", "idle");
         let chained = mode_key(&self.settings()) != "manual";
         let me = self.clone();
-        std::thread::spawn(move || me.work(s, stage, chained));
+        std::thread::spawn(move || me.work(s, stage, chained, Heard::default()));
     }
 
     /// Hides an interrupted meeting from the resume list (files kept).
@@ -1137,14 +1154,15 @@ impl Engine {
     /// The window closes. Closing is not cancelling: the recording keeps
     /// its audio and every unfinished meeting is offered at the next start.
     pub fn close(&self) {
-        let rec = {
+        let (rec, ahead) = {
             let mut st = self.st();
             st.closing = true;
-            st.recorder.take()
+            (st.recorder.take(), st.ahead.take())
         };
         self.0.ctl.cancel.store(true, Ordering::SeqCst);
         self.0.ctl.pause.store(false, Ordering::SeqCst);
         self.answer(false);
+        drop(ahead);
         drop(rec); // files finished, the session stays `active: "rec"`
     }
 }

@@ -2,7 +2,8 @@
 //! app, the summary model in the `meetingai-llm` helper next to it.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::Mutex;
 
 use anyhow::{bail, Result};
@@ -11,6 +12,7 @@ use engine::{AsrPair, Backends, DeviceList, Settings};
 use recorder::Device;
 use summary::remote::RemoteLlm;
 use summary::Llm;
+use transcribe::ahead::{Ahead, ARG};
 use transcribe::Vad;
 
 /// The device behind a label: (id, name).
@@ -93,6 +95,21 @@ impl Backends for Real {
             false => None,
         };
         Ok((Box::new(asr), vad))
+    }
+
+    /// Only in the graphics card build: on the processor the whole PC would
+    /// be slow during the meeting.
+    fn ahead(&self, folder: &Path, settings: &Settings) -> Option<Ahead> {
+        let dir = models::whisper_dir();
+        if !cfg!(feature = "cuda") || !present(&WHISPER, &dir) {
+            return None;
+        }
+        let mut cmd = Command::new(std::env::current_exe().ok()?);
+        cmd.arg(ARG).arg(dir.join(WHISPER.name));
+        if present(&VAD, &dir) {
+            cmd.arg(dir.join(VAD.name));
+        }
+        Ahead::spawn(cmd, folder, settings).map_err(|e| log::warn!("ahead: {e:#}")).ok()
     }
 
     fn load_llm(&self, _settings: &Settings) -> Result<Box<dyn Llm>> {

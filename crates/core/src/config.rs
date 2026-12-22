@@ -65,6 +65,8 @@ pub fn defaults() -> Map<String, Value> {
         "save_srt": false, "show_timestamps": true, "open_when_done": false,
         "theme": "Midnight", "accent": "Indigo", "log_font_size": 11,
         "autoscroll": true, "toasts": true,
+        // this app only (the Python app keeps it untouched)
+        "transcribe_ahead": true,
     });
     match v {
         Value::Object(m) => m,
