@@ -264,6 +264,26 @@ impl Session {
         out
     }
 
+    /// The mic track without the others' echo, made with the transcript when
+    /// the meeting was held on speakers. For playback only: the name does
+    /// not end like a track, so neither app transcribes it.
+    pub fn clean_mic(mic: &Path) -> PathBuf {
+        let stem = mic.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        mic.with_file_name(format!("{stem}_clean.opus"))
+    }
+
+    /// What the player reads: the tracks, the mic one without echo if there
+    /// is such a copy.
+    pub fn playback(&self) -> Tracks {
+        let mut t = self.audio();
+        if let Some(c) = t.mic.as_deref().map(Self::clean_mic) {
+            if fs::metadata(&c).is_ok_and(|m| m.is_file() && m.len() > MIN_AUDIO) {
+                t.mic = Some(c);
+            }
+        }
+        t
+    }
+
     pub fn size(&self) -> u64 {
         self.audio().iter().filter_map(|(_, p)| fs::metadata(p).ok()).map(|m| m.len()).sum()
     }

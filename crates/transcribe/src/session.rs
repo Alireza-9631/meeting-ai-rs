@@ -123,38 +123,45 @@ fn run(
         let p = audio::decode_16k_mono(path).with_context(|| format!("Lecture de {}", name(path)))?;
         pcm.push((key, p));
     }
-    remove_echo(&mut pcm, ctl, on_event)?;
+    let echo_s = remove_echo(&mut pcm, ctl, on_event)?;
     let total: f64 = pcm.iter().map(|(_, p)| p.len() as f64 / RATE).sum();
-    let (mut spk, mut mic, mut done) = (Vec::new(), Vec::new(), 0.0);
-    for (key, p) in &pcm {
-        let speaker = if *key == "spk" { &opts.name_others } else { &opts.name_me };
-        let lines = transcribe_track(
-            asr,
-            vad.as_mut().map(|v| &mut **v as &mut dyn Vad),
-            p,
-            speaker,
-            opts,
-            ctl,
-            on_event,
-            done,
-            total,
-        )?;
-        done += p.len() as f64 / RATE;
-        if *key == "spk" {
-            spk = lines;
-        } else {
-            mic = lines;
+    std::thread::scope(|threads| {
+        // for the player, while Whisper works
+        if let (Some(file), Some((_, p))) = (&tracks.mic, pcm.iter().find(|t| t.0 == "mic")) {
+            threads.spawn(move || keep_clean(file, p, echo_s));
         }
-    }
-    Ok((spk, mic))
+        let (mut spk, mut mic, mut done) = (Vec::new(), Vec::new(), 0.0);
+        for (key, p) in &pcm {
+            let speaker = if *key == "spk" { &opts.name_others } else { &opts.name_me };
+            let lines = transcribe_track(
+                asr,
+                vad.as_mut().map(|v| &mut **v as &mut dyn Vad),
+                p,
+                speaker,
+                opts,
+                ctl,
+                on_event,
+                done,
+                total,
+            )?;
+            done += p.len() as f64 / RATE;
+            if *key == "spk" {
+                spk = lines;
+            } else {
+                mic = lines;
+            }
+        }
+        Ok((spk, mic))
+    })
 }
 
 /// Meetings on speakers: the mic also hears the others, who would come out
 /// twice. With both tracks, the PC sound's echo is taken out of the mic
 /// track (in memory: the files are kept as recorded).
-pub(crate) fn remove_echo(pcm: &mut [(&str, Vec<f32>)], ctl: &Control, on_event: &mut dyn FnMut(Event)) -> Result<()> {
+/// Returns the seconds of echo found.
+pub(crate) fn remove_echo(pcm: &mut [(&str, Vec<f32>)], ctl: &Control, on_event: &mut dyn FnMut(Event)) -> Result<f32> {
     let (Some(pc), Some(mic)) = (pcm.iter().position(|t| t.0 == "spk"), pcm.iter().position(|t| t.0 == "mic")) else {
-        return Ok(());
+        return Ok(0.0);
     };
     on_event(Event::RemovingEcho);
     let t = std::time::Instant::now();
@@ -162,14 +169,41 @@ pub(crate) fn remove_echo(pcm: &mut [(&str, Vec<f32>)], ctl: &Control, on_event:
         bail!(Cancelled);
     };
     log::info!(
-        "echo removed from the mic track in {:.1} s: {:.1} dB -> {:.1} dB",
+        "echo removed from the mic track in {:.1} s: {:.1} dB -> {:.1} dB, {:.1} s of echo",
         t.elapsed().as_secs_f64(),
         r.before_db,
-        r.after_db
+        r.after_db,
+        r.echo_s
     );
     pcm[mic].1 = clean;
     on_event(Event::EchoRemoved { before_db: r.before_db, after_db: r.after_db });
-    Ok(())
+    Ok(r.echo_s)
+}
+
+/// Less echo than this part of the meeting is no speakers: a headset (under
+/// 2 % measured, 50 to 90 % on speakers).
+const ECHO: f64 = 0.03;
+
+/// Next to the mic file, a copy without the echo, for playback
+/// (`Session::playback`). Playback only: a failure is logged.
+fn keep_clean(mic: &Path, pcm: &[f32], echo_s: f32) {
+    let to = Session::clean_mic(mic);
+    if f64::from(echo_s) < ECHO * pcm.len() as f64 / RATE {
+        let _ = fs::remove_file(&to); // from an earlier transcription
+        return;
+    }
+    // under another name until it is whole
+    let part = to.with_extension("part");
+    let write = || -> Result<()> {
+        let mut w = audio::OpusWriter::create(&part, 24_000)?.unsynced();
+        w.write(pcm)?;
+        w.finish()?;
+        Ok(fs::rename(&part, &to)?)
+    };
+    if let Err(e) = write() {
+        log::warn!("mic track without echo not written: {e:#}");
+        let _ = fs::remove_file(&part);
+    }
 }
 
 fn name(p: &Path) -> String {

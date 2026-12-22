@@ -24,6 +24,7 @@ pub struct OpusWriter {
     granule: u64,
     frames: u64,
     samples_in: u64,
+    sync: bool,
 }
 
 impl OpusWriter {
@@ -54,9 +55,16 @@ impl OpusWriter {
         tags.extend_from_slice(&0u32.to_le_bytes()); // no comments
         ogg.write_packet(tags, serial, ogg::PacketWriteEndInfo::EndPage, 0)?;
 
-        let mut w = Self { ogg, enc, serial, pending: Vec::new(), granule: 0, frames: 0, samples_in: 0 };
+        let mut w = Self { ogg, enc, serial, pending: Vec::new(), granule: 0, frames: 0, samples_in: 0, sync: true };
         w.flush_file()?;
         Ok(w)
+    }
+
+    /// For a file that can be made again: not forced to the disk every second
+    /// (an hour of audio would wait 20 s for it).
+    pub fn unsynced(mut self) -> Self {
+        self.sync = false;
+        self
     }
 
     /// Appends 16 kHz mono samples.
@@ -105,7 +113,9 @@ impl OpusWriter {
     fn flush_file(&mut self) -> Result<()> {
         let inner = self.ogg.inner_mut();
         inner.flush()?;
-        inner.get_ref().sync_data()?;
+        if self.sync {
+            inner.get_ref().sync_data()?;
+        }
         Ok(())
     }
 }

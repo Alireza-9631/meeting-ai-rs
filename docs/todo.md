@@ -40,7 +40,8 @@ order: Q1, then Q2 + Q3, then Q4.
 - [x] **Q8. Echo between the tracks**: without a headset the mic also hears
   the others. Echo cancellation (AEC3) before Whisper, tried on the PC on
   speakers and with a headset (decisions.md section 15).
-- [ ] **Q9. Playback without echo**: the files keep the echo (only Whisper's
+- [x] **Q9. Playback without echo**: done on 22 December (decisions.md
+  section 26). Was: the files keep the echo (only Whisper's
   copy is cleaned); write a cleaned mic file too, if playback needs it.
 
 ## Speed

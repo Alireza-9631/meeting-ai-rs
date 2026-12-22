@@ -153,7 +153,7 @@ pub struct TrackInfo {
 
 /// Tracks the page can play, by key ("spk", "mic").
 pub fn tracks(s: &Session) -> Vec<(&'static str, TrackInfo)> {
-    s.audio()
+    s.playback()
         .iter()
         .filter_map(|(k, p)| {
             let mime = mime(p)?;
@@ -167,7 +167,7 @@ pub fn tracks(s: &Session) -> Vec<(&'static str, TrackInfo)> {
 /// and a position. Empty at the end of the file.
 pub fn read_chunk(s: &Session, track: &str, offset: u64) -> Option<(Vec<u8>, TrackInfo)> {
     let (_, info) = tracks(s).into_iter().find(|(k, _)| *k == track)?;
-    let mut f = fs::File::open(s.audio().get(track)?).ok()?;
+    let mut f = fs::File::open(s.playback().get(track)?).ok()?;
     f.seek(SeekFrom::Start(offset)).ok()?;
     let mut buf = Vec::with_capacity(CHUNK);
     f.take(CHUNK as u64).read_to_end(&mut buf).ok()?;

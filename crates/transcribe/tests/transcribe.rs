@@ -712,3 +712,33 @@ fn a_track_of_invented_phrases_only_is_no_speech() {
         .unwrap_err();
     assert!(e.is::<transcribe::NoSpeech>());
 }
+
+#[test]
+fn a_copy_without_the_echo_is_kept_for_the_player() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut s = meeting(tmp.path(), None, None);
+    let (pc, mic) = echoing(20);
+    let at = |n: &str| s.folder.join(format!("meeting_2026-12-20_10-00-00_{n}"));
+    let (mic_wav, clean) = (at("mic.wav"), at("mic_clean.opus"));
+    wav_of(&at("speaker.wav"), &pc);
+    wav_of(&mic_wav, &mic);
+    let run = |s: &mut Session| {
+        transcribe_session(s, &mut Fake::new(), None, &opts(), None, &Control::default(), &mut |_| {}).unwrap();
+    };
+    run(&mut s);
+    assert_eq!(s.playback().mic.as_ref(), Some(&clean));
+    assert_eq!(s.audio().mic.as_ref(), Some(&mic_wav), "the recording is still the track");
+    let heard = audio::decode_16k_mono(&clean).unwrap();
+    assert!((heard.len() as i64 - mic.len() as i64).abs() < 400, "{} {}", heard.len(), mic.len());
+    assert!(rms(&heard) < rms(&mic) / 10.0);
+    let names: Vec<_> = std::fs::read_dir(&s.folder).unwrap().map(|e| e.unwrap().file_name()).collect();
+    assert!(!names.iter().any(|n| n.to_string_lossy().ends_with(".part")), "{names:?}");
+    // the same meeting with a headset: no copy, and the old one goes
+    let voice: Vec<f32> = mic.iter().map(|x| -x * 0.5).rev().collect();
+    let quiet = vec![0.0; pc.len()];
+    wav_of(&mic_wav, &voice);
+    wav_of(&s.folder.join("meeting_2026-12-20_10-00-00_speaker.wav"), &quiet);
+    run(&mut s);
+    assert!(!clean.exists());
+    assert_eq!(s.playback().mic.as_ref(), Some(&mic_wav));
+}

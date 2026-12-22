@@ -24,6 +24,9 @@ pub struct EchoReport {
     /// Mic level before and after, in dB (RMS, full scale = 0 dB).
     pub before_db: f32,
     pub after_db: f32,
+    /// Seconds of the mic track made clearly quieter: heard as echo. Near 0
+    /// with a headset.
+    pub echo_s: f32,
 }
 
 /// The mic track with the echo of `pc` removed (both 16 kHz mono, starting
@@ -37,7 +40,7 @@ pub fn remove_echo(mic: &[f32], pc: &[f32], stop: &dyn Fn() -> bool) -> Option<(
     let warm = WARM_UP.min(mic.len());
     pass(&mut apm, &mic[..warm], pc, stop)?;
     let out = pass(&mut apm, mic, pc, stop)?;
-    let report = EchoReport { before_db: db(mic), after_db: db(&out) };
+    let report = EchoReport { before_db: db(mic), after_db: db(&out), echo_s: echo_seconds(mic, &out) };
     Some((out, report))
 }
 
@@ -72,4 +75,14 @@ fn pass(apm: &mut AudioProcessing, mic: &[f32], pc: &[f32], stop: &dyn Fn() -> b
 fn db(x: &[f32]) -> f32 {
     let ms = x.iter().map(|v| v * v).sum::<f32>() / x.len().max(1) as f32;
     10.0 * ms.max(1e-12).log10()
+}
+
+/// Tenths of a second one can hear in `mic`, and at least 6 dB lower in `out`.
+fn echo_seconds(mic: &[f32], out: &[f32]) -> f32 {
+    let n = FRAME * 10;
+    let heard = |(a, b): &(&[f32], &[f32])| {
+        let a = db(a);
+        a > -55.0 && db(b) < a - 6.0
+    };
+    mic.chunks(n).zip(out.chunks(n)).filter(heard).count() as f32 / 10.0
 }

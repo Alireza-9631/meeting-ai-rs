@@ -13,6 +13,7 @@
 //!     minutes.json      {text, truncated}
 //!     *_speaker.<ext>   track "Autres" (PC sound)
 //!     *_mic.<ext>       track "Moi" (microphone)
+//!     *_mic_clean.opus  "Moi" without the others' echo, for the player only
 //! ```
 
 pub mod card;

@@ -236,3 +236,24 @@ fn library_find_accepts_only_folder_names() {
         assert!(meetingai_core::library::find(d.path(), bad).is_none(), "{bad}");
     }
 }
+
+#[test]
+fn the_player_reads_the_mic_without_echo_and_nothing_else_does() {
+    let d = tempdir().unwrap();
+    let s = make(d.path(), Make { audio: false, ..Default::default() });
+    let mic = s.folder.join(format!("m_{TS}_mic.opus"));
+    let clean = s.folder.join(format!("m_{TS}_mic_clean.opus"));
+    // a copy without its track is nothing
+    put(&s.folder, &format!("m_{TS}_mic_clean.opus"), &"C".repeat(700));
+    assert!(!s.audio().any() && !s.playback().any());
+    put(&s.folder, &format!("m_{TS}_mic.opus"), &"S".repeat(600));
+    assert_eq!(Session::clean_mic(&mic), clean);
+    assert_eq!((s.audio().mic.as_ref(), s.size()), (Some(&mic), 600));
+    assert_eq!(s.playback().mic.as_ref(), Some(&clean));
+    let t = meetingai_core::editing::tracks(&s);
+    assert_eq!((t.len(), t[0].1.size), (1, 700));
+    assert_eq!(meetingai_core::editing::read_chunk(&s, "mic", 0).unwrap().0, "C".repeat(700).as_bytes());
+    // an empty copy does not hide the track
+    put(&s.folder, &format!("m_{TS}_mic_clean.opus"), "C");
+    assert_eq!(s.playback().mic.as_ref(), Some(&mic));
+}

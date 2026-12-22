@@ -816,6 +816,24 @@ in December). One run each; 13 GB gave 42 s for the transcription, not
 understood. The last line is why the notice asks to close the program and not
 to start again: a model already loaded gets its speed back.
 
+## 26. Playback without echo (todo Q9)
+
+Done on 22 December. On speakers, the transcription step also writes
+`<prefix>_<ts>_mic_clean.opus`: the mic track Whisper got, without the
+others' echo. The player reads it in place of the mic track
+(`Session::playback`). The recording itself is never changed, and the name
+does not end like a track, so neither app transcribes the copy.
+
+- **Only when there is echo**: the tenths of a second one can hear and that
+  came out at least 6 dB lower must be 3 % of the meeting. On copies of the
+  four meetings of 21 December: 14.4 s of 28, 8.1 of 9 and 18.9 of 23 on
+  speakers, 0.1 of 22 with the headset (no copy).
+- **No wait**: written beside Whisper's work, about 5 s for 25 min, without
+  forcing each second to the disk as the recorder does. About 11 MB an hour.
+- Meetings transcribed before this version keep their echo until they are
+  transcribed again.
+- Not checked: how it sounds, by ear.
+
 ## Still open (from the roadmap)
 
 - Minimum PC (GPU VRAM, RAM) — from the Windows numbers above (8 GB reference).
