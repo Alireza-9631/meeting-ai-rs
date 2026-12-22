@@ -19,6 +19,7 @@ use meetingai_core::config::Get;
 use meetingai_core::text::Segment;
 use serde_json::{Map, Value};
 
+pub mod clean;
 pub mod models;
 pub mod session;
 
@@ -129,6 +130,11 @@ pub enum Event {
     Line(Segment),
     Paused,
     Resumed,
+    /// What Whisper invented in a track, left out (at the end of the track).
+    Removed {
+        speaker: String,
+        removed: clean::Removed,
+    },
     /// The mic track is being cleaned of the PC sound's echo (both tracks).
     RemovingEcho,
     /// Mic level before and after, in dB.
@@ -274,11 +280,15 @@ pub fn transcribe_track(
     };
     let mut pieces = Vec::new();
     let mut sent = 0;
+    let mut removed = clean::Removed::default();
     for (start, end) in parts {
         ctl.checkpoint(on_event)?;
         let (i, j) = ((start * RATE) as usize, ((end * RATE) as usize).min(pcm.len()));
         if j > i {
-            for p in asr.transcribe(&pcm[i..j], opts)? {
+            let (heard, r) = clean::clean(asr.transcribe(&pcm[i..j], opts)?);
+            removed.invented += r.invented;
+            removed.repeats += r.repeats;
+            for p in heard {
                 pieces.push(Piece { start: start + p.start, end: (start + p.end).min(end), text: p.text });
             }
         }
@@ -292,6 +302,9 @@ pub fn transcribe_track(
         if total > 0.0 {
             on_event(Event::Progress(((done + end) / total).min(1.0)));
         }
+    }
+    if removed != clean::Removed::default() {
+        on_event(Event::Removed { speaker: speaker.to_string(), removed });
     }
     let all = lines(&pieces, opts.gap, speaker);
     for l in &all[sent.min(all.len())..] {

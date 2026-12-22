@@ -637,3 +637,78 @@ fn exports_come_from_the_python_settings() {
     assert_eq!(x.prefix, "meeting");
     assert_eq!((x.merged_txt, x.speaker_txt, x.json, x.srt), (true, true, false, true));
 }
+
+/// Says the given pieces, one second each, a list per utterance.
+struct Says(Vec<Vec<&'static str>>);
+
+impl Asr for Says {
+    fn name(&self) -> String {
+        "says".into()
+    }
+    fn transcribe(&mut self, _: &[f32], _: &Options) -> Result<Vec<Piece>> {
+        let t = self.0.remove(0);
+        Ok((0..).zip(t).map(|(i, t)| Piece { start: i as f64, end: i as f64 + 1.0, text: t.into() }).collect())
+    }
+}
+
+#[test]
+fn what_whisper_invents_is_left_out_and_counted() {
+    let mut asr = Says(vec![
+        vec!["Bonjour.", "..."],
+        vec!["Sous-titrage Société Radio-Canada"],
+        vec!["On y va.", "On y va.", "On y va.", "On y va."],
+        vec!["Merci."],
+    ]);
+    let mut vad = FakeVad(vec![(0.0, 4.0), (10.0, 14.0), (20.0, 24.0), (30.0, 34.0)]);
+    let mut events = Vec::new();
+    let out = transcribe_track(
+        &mut asr,
+        Some(&mut vad),
+        &silence(40.0),
+        "Autres",
+        &opts(),
+        &Control::default(),
+        &mut |e| events.push(e),
+        0.0,
+        40.0,
+    )
+    .unwrap();
+    let want = vec![
+        seg(0.0, 1.0, "Autres", "Bonjour."),
+        seg(20.0, 21.0, "Autres", "On y va."),
+        seg(30.0, 31.0, "Autres", "Merci."),
+    ];
+    assert_eq!(out, want);
+    // the page got the same lines, and the count came once
+    let shown: Vec<Segment> =
+        events.iter().filter_map(|e| if let Event::Line(l) = e { Some(l.clone()) } else { None }).collect();
+    assert_eq!(shown, want);
+    let counts: Vec<_> = events.iter().filter(|e| matches!(e, Event::Removed { .. })).collect();
+    let removed = transcribe::clean::Removed { invented: 2, repeats: 3 };
+    assert_eq!(counts, [&Event::Removed { speaker: "Autres".into(), removed }]);
+}
+
+#[test]
+fn the_same_answer_through_the_meeting_is_not_a_loop() {
+    let mut asr = Says(vec![vec!["Oui."]; 5]);
+    let mut vad = FakeVad((0..5).map(|i| (i as f64 * 10.0, i as f64 * 10.0 + 2.0)).collect());
+    let mut events = Vec::new();
+    let ctl = Control::default();
+    let pcm = silence(50.0);
+    let out =
+        transcribe_track(&mut asr, Some(&mut vad), &pcm, "Moi", &opts(), &ctl, &mut |e| events.push(e), 0.0, 50.0)
+            .unwrap();
+    assert_eq!(out.len(), 5);
+    assert!(!events.iter().any(|e| matches!(e, Event::Removed { .. })));
+}
+
+#[test]
+fn a_track_of_invented_phrases_only_is_no_speech() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut s = meeting(tmp.path(), Some(3.0), None);
+    let mut asr = Says(vec![vec!["Sous-titrage ST' 501"]]);
+    let mut vad = FakeVad(vec![(0.0, 1.0)]);
+    let e = transcribe_session(&mut s, &mut asr, Some(&mut vad), &opts(), None, &Control::default(), &mut |_| {})
+        .unwrap_err();
+    assert!(e.is::<transcribe::NoSpeech>());
+}

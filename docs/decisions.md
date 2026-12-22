@@ -585,6 +585,29 @@ with temporary switches for the seed and for an open `<think>` block.
   73 to 95 %. A change is judged over several seeds, not one run.
 - One meeting only, scored by the patterns of `quality/`.
 
+## 19. What Whisper invents (todo Q7)
+
+Tried on 22 December with large-v3-turbo on 60 s of generated sound without
+speech (silence, noise, hum, music, key clicks). With the VAD on, nothing
+is written. Without it (what happens when the VAD lets a noise through),
+« Sous-titrage Société Radio-Canada » on silence, « Sous-titrage ST' 501 »
+on clicks, « ... » on noise, hum and music.
+
+`transcribe::clean` runs on each utterance after Whisper. Removing real
+words is worse than leaving an invented line, so:
+- a piece is removed only when it is NOTHING BUT signs or known invented
+  phrases (a fixed list), never because it contains one: « Merci d'avoir
+  regardé le dossier » stays. A genuine « Merci d'avoir regardé cette
+  vidéo » alone in its piece is lost: accepted;
+- loops, inside one utterance only: a phrase 4 times in a row, a word 6
+  times or up to 3 pieces 4 times are written once. Numbers are never
+  touched, and « Oui. » said through the meeting stays;
+- `app.log` gets the counts, not the text.
+
+After it, the five sounds give « Aucune parole détectée » and the 25 min
+transcript is unchanged, character for character. The loops were only seen
+in tests, not from the real model.
+
 ## Still open (from the roadmap)
 
 - Minimum PC (GPU VRAM, RAM) — from the Windows numbers above (8 GB reference).

@@ -1,7 +1,7 @@
 //! M3 with the real code on a meeting folder, as the app will run it.
 //!
 //!   transcribe <meeting folder> [--model F] [--vad F] [--cpu] [--out DIR]
-//!              [--cancel-after S] [--download]
+//!              [--cancel-after S] [--download] [--no-vad]
 //!
 //! Without --model/--vad: the app's models in %LOCALAPPDATA%\MeetingAI\models\whisper,
 //! downloaded first if --download is given. Settings: the defaults of the
@@ -59,7 +59,7 @@ fn main() -> Result<()> {
     if !s.claim() {
         bail!("meeting in use");
     }
-    let opts = Options::default();
+    let opts = Options { vad: !a.iter().any(|x| x == "--no-vad"), ..Options::default() };
     let exports = flag(&a, "--out").map(|d| Exports {
         dir: PathBuf::from(d),
         prefix: "meeting".into(),
@@ -86,6 +86,7 @@ fn main() -> Result<()> {
             audio += seconds;
             eprintln!("{speaker}: {seconds:.0}s of audio");
         }
+        Event::Removed { speaker, removed } => eprintln!("{speaker}: left out {removed:?}"),
         Event::Progress(p) if p >= next => {
             eprintln!("  {:.0}% after {:.1}s", p * 100.0, t1.elapsed().as_secs_f64());
             next = (p * 10.0).floor() / 10.0 + 0.1;

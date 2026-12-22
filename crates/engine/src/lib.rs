@@ -941,6 +941,9 @@ impl Engine {
                     transcribe::Event::RemovingEcho => {
                         self.status("Suppression de l'écho dans le micro…", "accent", true)
                     }
+                    transcribe::Event::Removed { speaker, removed: r } => {
+                        log::info!("{speaker}: left out {} invented phrase(s), {} repeat(s)", r.invented, r.repeats)
+                    }
                     transcribe::Event::Progress(p) => {
                         let pc = (p * 100.0) as i64;
                         if pc != shown {

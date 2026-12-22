@@ -27,8 +27,10 @@ order: Q1, then Q2 + Q3, then Q4.
   29–52 s (decisions.md section 18). One run proves little: the same
   settings give 73 to 95 % depending on the seed, so compare Q2, Q3 and Q5
   over five seeds.
-- [ ] **Q7. Filter Whisper's invented phrases** ("Sous-titrage …", "Merci
-  d'avoir regardé") and repeated lines on silence or music.
+- [x] **Q7. Filter Whisper's invented phrases** ("Sous-titrage …", "Merci
+  d'avoir regardé") and repeated lines on silence or music: done on 22
+  December (`crates/transcribe/src/clean.rs`, decisions.md section 19).
+  Add a phrase to its list when a real meeting shows a new one.
 - [x] **Q8. Echo between the tracks**: without a headset the mic also hears
   the others. Echo cancellation (AEC3) before Whisper, tried on the PC on
   speakers and with a headset (decisions.md section 15).
