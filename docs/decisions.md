@@ -649,6 +649,32 @@ président »), and « fin de cette semaine » was not accepted.
 
 Only one meeting was measured, with a list written knowing it.
 
+## 21. A second pass for the minutes (todo Q5)
+
+Tried on 22 December on the 25 min meeting, against the minutes written in
+one call (about 8 s). Nothing is in the app yet.
+
+**Checking the minutes after writing them does little.** Asked for
+corrected minutes, the model mostly copies the draft: ten drafts went from
+185 to 190 facts of 220 and from 4 to 5 mistakes, for about 9 s more. Asked
+for a list of the problems, it invents them (the next meeting's date
+« absent » when it is there) and 3 lists of 10 never ended.
+
+**Notes on each third of the meeting, then the minutes**: worse, 79 %
+without participants and 74 % with them (five seeds each).
+
+**Two drafts with different seeds, merged by a third call**: better, about
+15 s more. Ten seeds, first draft against merged:
+
+| | One draft | Merged | Mistakes |
+|---|---|---|---|
+| nothing typed (merge rereads the transcript) | 87 % | 93 % | 8, then 7 |
+| participants typed (same merge) | 85 % | 86 % | 1, then 1 |
+| participants typed (merge of the two drafts only) | 85 % | 88 % | 1, then 0 |
+
+The two drafts do not forget the same things; a mistake made by both stays.
+Temperature is already 0.2 with a fixed seed: two runs give the same minutes.
+
 ## Still open (from the roadmap)
 
 - Minimum PC (GPU VRAM, RAM) — from the Windows numbers above (8 GB reference).

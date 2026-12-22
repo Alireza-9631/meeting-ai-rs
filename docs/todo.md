@@ -21,7 +21,9 @@ order: Q1, then Q2 + Q3, then Q4.
   Seen: Marc called both "Président" and "Secrétaire".
 - [ ] **Q4. Speakers: Intervenant 1, 2, 3, renamable (diarization)**, on
   both tracks: several people can sit around the laptop's mic. See below.
-- [ ] **Q5. Check pass after the minutes**: a second call checks each task
+- [ ] **Q5. Check pass after the minutes**: measured on 22 December, the
+  check itself does little; merging two drafts gives 1 to 6 points more for
+  about 15 s (decisions.md section 21), to be decided. First idea: a second call checks each task
   and decision against the transcript (about 10 s on the 5070 Ti).
   Temperature 0.2–0.3 so two runs give the same minutes.
 - [x] **Q6. Qwen thinking mode on 16 GB cards**: measured on 22 December,
