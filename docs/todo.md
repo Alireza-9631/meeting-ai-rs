@@ -74,7 +74,7 @@ From a comparison with other meeting apps (G2's 839 reviews of people who
 changed app, TechTarget, Zapier): the core is there, these are missing.
 
 - [x] **F1. Copy and Word export**: done on 23 December (decisions.md section
-  30). Not published yet.
+  30). Published in 0.1.8.
 - [ ] **F2. Delete a meeting** from the app, and an optional clean-up of old
   audio (off unless asked).
 - [ ] **F3. Search inside the meetings**: transcripts and minutes, not only the
