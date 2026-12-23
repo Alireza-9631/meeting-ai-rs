@@ -106,7 +106,8 @@ merging speakers on the page.
 ## Beta (from 22 December)
 
 - [x] **B1. Two people under one name** (8 min recording of 22 December): each
-  turn has its own fingerprint (decisions.md section 28). Not published yet.
+  turn has its own fingerprint (decisions.md section 28). Published in 0.1.5 on
+  23 December; still to check on a real meeting.
 - [ ] **B2. « Merci. » on a silent microphone** (same recording, 02:34):
   probably invented by Whisper, to confirm with the user. Not a phrase to remove
   everywhere: people do say it.
