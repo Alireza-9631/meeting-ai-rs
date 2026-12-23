@@ -100,7 +100,7 @@ renaming and merging speakers on the page.
 - [x] **B3. The user's own voice, and voices known from one meeting to the
   next** (decisions.md section 29). Published in 0.1.6.
 - [x] **B8. « Transcrire à nouveau »** on a finished meeting: done on 23 December
-  (end of section 29). Not published yet.
+  (end of section 29). Published in 0.1.7.
 
 To check with the installed app:
 - [x] **B4. Update to 0.1.6**: done on 23 December, from 0.1.4, no error in the log.
