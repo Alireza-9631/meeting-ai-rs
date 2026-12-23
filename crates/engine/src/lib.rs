@@ -1239,11 +1239,22 @@ impl Engine {
     /// participants were given, or its transcript corrected). The old ones
     /// stay until the new ones are done.
     pub fn rewrite(&self, id: &str) -> bool {
+        self.redo(id, 3, |s| s.transcript().is_some(), "Aucune transcription à résumer")
+    }
+
+    /// Transcribes a meeting again from its audio, then does what the run
+    /// mode says. The old transcript stays until the new one is done, and a
+    /// corrected one is kept aside.
+    pub fn transcribe_again(&self, id: &str) -> bool {
+        self.redo(id, 2, |s| s.audio().any(), "Aucun enregistrement à transcrire")
+    }
+
+    fn redo(&self, id: &str, stage: u8, can: impl Fn(&Session) -> bool, or_say: &str) -> bool {
         if !self.claim(Phase::Busy) {
             return false;
         }
-        let Some(mut s) = self.find(id).filter(|s| s.transcript().is_some()) else {
-            self.toast("Aucune transcription à résumer", "err");
+        let Some(mut s) = self.find(id).filter(can) else {
+            self.toast(or_say, "err");
             self.idle();
             return false;
         };
@@ -1252,8 +1263,8 @@ impl Engine {
             self.idle();
             return false;
         }
-        log::info!("minutes of {} again", s.id());
-        self.begin(s, 3);
+        log::info!("{} again, from stage {stage}", s.id());
+        self.begin(s, stage);
         true
     }
 

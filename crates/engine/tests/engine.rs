@@ -717,6 +717,22 @@ fn voices_are_told_apart_unless_turned_off() {
 }
 
 #[test]
+fn transcribing_again_without_the_model_keeps_the_old_text() {
+    let mut r = rig("auto");
+    r.record(0.6);
+    r.wait_event("finished", json!({}));
+    r.wait_idle();
+    let (id, before) = (r.meeting().id(), r.meeting().transcript().unwrap());
+    r.knobs.asr_fails.store(true, Ordering::SeqCst);
+    assert!(r.e.transcribe_again(&id));
+    r.wait_idle();
+    assert!(r.has("toast", json!({"kind": "err", "msg": "Modèle de transcription introuvable."})));
+    let s = r.meeting();
+    assert_eq!((s.transcript().unwrap(), s.state(), active(&s)), (before, "summarized", Value::Null));
+    assert!(s.minutes_text().is_some());
+}
+
+#[test]
 fn a_cancelled_import_stays_offered() {
     let mut r = rig("auto");
     let src = r.dir.path().join("Réunion.wav");

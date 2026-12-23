@@ -939,7 +939,11 @@ Asked by the user: be named automatically, and have someone renamed
   0.1.4 tests; 0.63 between two recordings, one of 3 s: just above the limit), the
   same person on two different microphones, two people with very similar voices.
 - Meetings transcribed before this version have no fingerprint: transcribe them
-  again before renaming.
+  again before renaming. 0.1.6 had no way to do it on a finished meeting (only
+  importing its audio file as a new one), hence « Transcrire à nouveau » on the
+  meeting's page: it asks first, the old transcript stays until the new one is
+  saved, a corrected text is kept aside (`transcript.edited….json`), and the
+  minutes follow the run mode. Names given by hand are lost, except known voices.
 
 ## Still open (from the roadmap)
 

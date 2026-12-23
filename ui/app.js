@@ -289,6 +289,8 @@
     show("sActs", E.summary);
     show("sEdit", !E.summary && !!m.summary);
     show("tEdit", !E.text && m.segments.length > 0);
+    show("tAgain", !E.text && m.has_text && Object.keys(m.tracks).length > 0);
+    $("tAgain").disabled = locked || S.phase !== "idle" || E.summary;
     show("tActs", E.text);
     show("tHint", E.text);
     $("sEdit").disabled = $("tEdit").disabled = $("mRename").disabled = $("mAbout").disabled = locked;
@@ -339,6 +341,19 @@
     const texts = [...$("mSegs").querySelectorAll(".say")].map(s => s.textContent);
     const r = await edit("save_transcript", texts, S.meeting.rev);
     if (r) { E.text = false; applyMeeting(r); toast("Transcription enregistrée"); }
+  }
+
+  function transcribeAgain() {
+    const id = S.meeting.id;
+    ask("Transcrire à nouveau ?",
+      "La nouvelle transcription remplace celle-ci, puis le compte-rendu est refait selon vos réglages. "
+      + "Les noms donnés aux intervenants sont à redonner, sauf les voix connues. "
+      + "Un texte que vous avez corrigé reste dans le dossier de la réunion.",
+      "Transcrire", "Annuler", async yes => {
+        if (!yes) return;
+        S.last = id;
+        if (await call("transcribe_again", id)) go("record");
+      });
   }
 
   // Participants et noms : pour le compte-rendu.
@@ -1097,6 +1112,7 @@
         if (r) { applyMeeting(r); toast("Réunion renommée"); }
       }));
     on("mAbout", openAbout);
+    on("tAgain", transcribeAgain);
     on("dCancel", () => $("aboutDlg").close());
     on("dSave", () => saveAbout(false));
     on("dRewrite", () => saveAbout(true));

@@ -99,12 +99,14 @@ renaming and merging speakers on the page.
   everywhere: people do say it.
 - [x] **B3. The user's own voice, and voices known from one meeting to the
   next** (decisions.md section 29). Published in 0.1.6.
+- [x] **B8. « Transcrire à nouveau »** on a finished meeting: done on 23 December
+  (end of section 29). Not published yet.
 
 To check with the installed app:
-- [ ] **B4. Update to 0.1.6** (on 23 December the installed app was still 0.1.4).
+- [x] **B4. Update to 0.1.6**: done on 23 December, from 0.1.4, no error in the log.
 - [ ] **B5. Record the user's voice** in Réglages with their own microphone.
-- [ ] **B6. Transcribe the 22 December 22:50 recording again**: the two men must
-  have different names (checks B1).
+- [ ] **B6. Transcribe the 22 December 22:50 recording again** (B8, or import its
+  `_speaker.opus`): the two men must have different names (checks B1).
 - [ ] **B7. A real meeting with several people**: log, names, minutes; then a
   second one with the same people, to see that they are recognised (checks B3).
   Also not checked: the same person on two microphones, very similar voices.

@@ -119,6 +119,40 @@ fn someone_renamed_is_recognised_in_the_next_meeting() {
     assert_eq!(r.import()["speakers"], json!(["Intervenant 1", "Intervenant 2"]));
 }
 
+/// The old meeting, transcribed again: the people named since have their
+/// name, the corrected text is kept aside, and nothing is added.
+#[test]
+fn a_finished_meeting_is_transcribed_again() {
+    let r = rig(true);
+    let a = r.import();
+    r.rename(&a, "Intervenant 1", "Nicolas", true);
+    r.rename(&a, "Intervenant 2", "Marc", false);
+    let folder = r.dir.path().join("rec").join(a["id"].as_str().unwrap());
+    let copies = || {
+        let names = std::fs::read_dir(&folder).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap());
+        names.filter(|n| n.contains("edited")).count()
+    };
+    assert_eq!(copies(), 0);
+    assert_eq!(r.call("transcribe_again", json!([a["id"]])), json!(true));
+    assert_eq!(r.call("transcribe_again", json!([a["id"]])), json!(false), "already at work");
+    assert!(r.api.engine().wait_idle(Duration::from_secs(20)));
+    let b = r.call("meeting", json!([a["id"]]));
+    assert_eq!(b["speakers"], json!(["Nicolas", "Intervenant 1"]));
+    assert_eq!((&b["status"], b["has_text"].as_bool()), (&json!("summarized"), Some(true)));
+    assert_eq!(copies(), 1, "the names given by hand");
+    assert_eq!(r.call("meetings", json!([])).as_array().unwrap().len(), 1);
+    // without its audio: refused, the text stays
+    for f in std::fs::read_dir(&folder).unwrap().map(|e| e.unwrap().path()) {
+        if f.extension().is_some_and(|x| x == "opus") {
+            std::fs::remove_file(f).unwrap();
+        }
+    }
+    assert_eq!(r.call("transcribe_again", json!([a["id"]])), json!(false));
+    assert_eq!(r.call("meeting", json!([a["id"]]))["speakers"], b["speakers"]);
+    assert_eq!(r.api.engine().phase(), engine::Phase::Idle);
+    assert_eq!(r.call("transcribe_again", json!([])), json!(false));
+}
+
 #[test]
 fn a_name_corrected_is_not_learned_twice() {
     let r = rig(true);

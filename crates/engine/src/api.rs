@@ -21,7 +21,7 @@ use crate::models::{part, Models};
 use crate::{Engine, Phase, LANGUAGES, MODES};
 
 /// The only names the page may call.
-pub const COMMANDS: [&str; 36] = [
+pub const COMMANDS: [&str; 37] = [
     "state",
     "poll",
     "start",
@@ -36,6 +36,7 @@ pub const COMMANDS: [&str; 36] = [
     "meeting",
     "about",
     "rewrite",
+    "transcribe_again",
     "resume",
     "dismiss",
     "import_audio",
@@ -241,6 +242,7 @@ impl Api {
                 e::set_about(s, arg(a, 0).ok_or(EditError::Invalid)?, arg(a, 1).ok_or(EditError::Invalid)?)
             }),
             "rewrite" => json!(arg(args, 0).is_some_and(|id| en.rewrite(id))),
+            "transcribe_again" => json!(arg(args, 0).is_some_and(|id| en.transcribe_again(id))),
             "rename" => self.edit(args, |s, a| e::set_title(s, arg(a, 0).ok_or(EditError::Invalid)?)),
             "settings" => self.settings(),
             "save_settings" => self.save_settings(args.first()),
