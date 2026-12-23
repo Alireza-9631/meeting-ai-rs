@@ -20,6 +20,8 @@ use std::time::{Duration, Instant};
 
 use anyhow::{bail, Result};
 use meetingai_core::card::{self, Memory};
+use meetingai_core::config::Get;
+use meetingai_core::editing::EditError;
 use meetingai_core::text::human_size;
 use meetingai_core::{config, library, paths, Session};
 use recorder::power::KeepAwake;
@@ -90,6 +92,10 @@ pub struct DeviceList {
     pub default_mic: Option<String>,
 }
 
+/// Choices for `audio_days`: how long the audio of a finished meeting is
+/// kept (0: always).
+pub const AUDIO_DAYS: [i64; 5] = [0, 30, 90, 180, 365];
+
 /// What the engine needs from the machine: devices and models.
 pub trait Backends: Send + Sync + 'static {
     fn devices(&self) -> Result<DeviceList>;
@@ -114,6 +120,9 @@ pub trait Backends: Send + Sync + 'static {
     fn voices(&self) -> Option<Box<dyn Voices>> {
         None
     }
+    /// Moves files or folders to the Recycle Bin. No default: a test must
+    /// never reach the real one.
+    fn recycle(&self, paths: &[PathBuf]) -> std::io::Result<()>;
     /// Loads the summary model for one set of minutes.
     fn load_llm(&self, settings: &Settings) -> Result<Box<dyn Llm>>;
     /// The summary model is there (the page shows a warning otherwise).
@@ -1269,6 +1278,65 @@ impl Engine {
         true
     }
 
+    /// Answers a question about a meeting with the summary model: event
+    /// `reply`, before idle. The meeting is only read, so it is not locked,
+    /// and nothing is saved.
+    pub fn question(&self, id: &str, question: &str) -> bool {
+        let question = question.trim().to_string();
+        if question.is_empty() || question.chars().count() > summary::ask::MAX_QUESTION || !self.claim(Phase::Busy) {
+            return false;
+        }
+        let Some(s) = self.find(id).filter(|s| s.transcript().is_some()) else {
+            self.toast("Aucune transcription à interroger", "err");
+            self.idle();
+            return false;
+        };
+        self.0.ctl.cancel.store(false, Ordering::SeqCst);
+        self.0.ctl.pause.store(false, Ordering::SeqCst);
+        let me = self.clone();
+        std::thread::spawn(move || {
+            let _awake = KeepAwake::new();
+            let t0 = Instant::now();
+            match me.reply(&s, &question) {
+                Ok(()) => {
+                    log::info!("question answered in {:.1} s", t0.elapsed().as_secs_f64());
+                    me.status("Prêt", "ok", false);
+                }
+                Err(e) if me.is_cancel(&e) => me.finish_cancel(),
+                Err(e) => {
+                    log::error!("question: {e:#}");
+                    me.status("Erreur", "err", false);
+                    me.toast(&format!("{e:#}").chars().take(160).collect::<String>(), "err");
+                }
+            }
+            me.idle();
+        });
+        true
+    }
+
+    fn reply(&self, s: &Session, question: &str) -> Result<()> {
+        let settings = self.settings();
+        self.check_card(card::SUMMARY_NEEDS, "la réponse");
+        self.status("Chargement du modèle…", "accent", true);
+        let mut llm = self.0.back.load_llm(&settings)?;
+        self.checkpoint()?;
+        self.status("Recherche de la réponse…", "accent", true);
+        let segs = meetingai_core::editing::segments(s);
+        let about = summary::About::of(s, text(&settings, "initial_prompt"));
+        let cancel = &self.0.ctl.cancel;
+        let r = summary::ask::ask(llm.as_mut(), &segs, question, &about.facts, cancel, &mut |i, n| {
+            self.status(&format!("Recherche de la réponse : partie {i} sur {n}…"), "accent", true)
+        })?;
+        // the time of each line: it stays right when lines are removed later
+        let times: Map<String, Value> = r.lines.iter().map(|n| (n.to_string(), json!(segs[n - 1].start))).collect();
+        self.emit(
+            "reply",
+            json!({"id": s.id(), "question": question, "text": about.fix_names(&r.text), "times": times,
+                   "truncated": r.truncated}),
+        );
+        Ok(())
+    }
+
     fn begin(&self, s: Session, stage: u8) {
         self.0.ctl.cancel.store(false, Ordering::SeqCst);
         self.0.ctl.pause.store(false, Ordering::SeqCst);
@@ -1293,6 +1361,49 @@ impl Engine {
             self.toast("Impossible d'enregistrer ce choix", "err");
         }
         ok
+    }
+
+    /// Moves a whole meeting to the Recycle Bin. The files exported to the
+    /// minutes folder stay, and so do the known voices.
+    pub fn delete_meeting(&self, id: &str) -> Result<(), EditError> {
+        let mut s = self.find(id).ok_or(EditError::Missing)?;
+        if !s.claim() {
+            return Err(EditError::Busy);
+        }
+        // Windows moves no folder with an open file in it
+        s.release();
+        self.0.back.recycle(std::slice::from_ref(&s.folder)).map_err(|e| {
+            log::error!("{id} not deleted: {e}");
+            EditError::Io
+        })?;
+        log::info!("{id} moved to the Recycle Bin");
+        Ok(())
+    }
+
+    /// Moves the audio of old finished meetings to the Recycle Bin, if the
+    /// user asked for it (`audio_days`). Returns the number of meetings.
+    pub fn clean_audio(&self, now: f64) -> usize {
+        let st = self.settings();
+        let days = st.i64("audio_days");
+        if days <= 0 || !AUDIO_DAYS.contains(&days) {
+            return 0;
+        }
+        let root = paths::record_dir(text(&st, "record_dir"));
+        let mut old = library::old_audio(&root, now - days as f64 * 86_400.0);
+        old.retain_mut(|(s, _)| s.claim());
+        let files: Vec<PathBuf> = old.iter().flat_map(|o| o.1.clone()).collect();
+        if files.is_empty() {
+            return 0;
+        }
+        if let Err(e) = self.0.back.recycle(&files) {
+            log::error!("old audio not deleted: {e}");
+            return 0;
+        }
+        let n = old.len();
+        log::info!("audio of {n} meeting(s) older than {days} days moved to the Recycle Bin");
+        let many = if n > 1 { format!("de {n} anciennes réunions") } else { "d'une ancienne réunion".into() };
+        self.toast(&format!("Audio {many} mis à la Corbeille"), "");
+        n
     }
 
     /// Copies an audio file into a new meeting and processes it. The path

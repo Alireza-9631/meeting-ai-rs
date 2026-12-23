@@ -85,3 +85,11 @@ test("plain text for a chat", () => {
   assert.equal(plain(md), "Décisions\n\nLe budget de\nmars\n\n3. a\n  - b\n  - c\n4. d\n\n1. x\n  1. y\n2. z\n  1. w\n\n☑ fait\n\nQui | Quoi\nZoé | plan");
   assert.equal(plain(""), "");
 });
+
+test("the page scripts can be read", () => {
+  const { readFileSync } = require("node:fs");
+  const { Script } = require("node:vm");
+  for (const f of ["app.js", "bridge.js", "markdown.js"]) {
+    new Script(readFileSync(require("node:path").join(__dirname, "..", f), "utf8"), { filename: f });
+  }
+});

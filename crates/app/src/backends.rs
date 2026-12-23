@@ -34,6 +34,9 @@ impl Real {
 }
 
 impl Backends for Real {
+    fn recycle(&self, paths: &[PathBuf]) -> std::io::Result<()> {
+        meetingai_core::trash::recycle(paths)
+    }
     #[cfg(windows)]
     fn devices(&self) -> Result<DeviceList> {
         use engine::devices::{mic_label, output_label};

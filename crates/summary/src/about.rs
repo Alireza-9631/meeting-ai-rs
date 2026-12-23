@@ -43,6 +43,8 @@ fn line(text: &str) -> String {
 pub struct About {
     /// Put between the instructions and the transcript.
     pub block: String,
+    /// The same without the rules about writing minutes, for a question.
+    pub facts: String,
     /// The participants, written above the minutes by the app itself: the
     /// user's own words, so nobody is forgotten and no role is invented.
     pub header: String,
@@ -87,13 +89,8 @@ impl About {
             header = format!("**Participants :** {people}\n\n");
         }
         let known = known.join("\n");
-        Self {
-            block: format!(
-                "Informations sur la réunion, plus sûres que la transcription automatique :\n{known}{rules}"
-            ),
-            header,
-            names: format!("{people} {words}"),
-        }
+        let facts = format!("Informations sur la réunion, plus sûres que la transcription automatique :\n{known}");
+        Self { block: format!("{facts}{rules}"), facts, header, names: format!("{people} {words}") }
     }
 
     /// Puts back a listed name the model misspelt (« Josphine »). Only long

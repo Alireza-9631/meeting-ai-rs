@@ -135,7 +135,7 @@ fn only_the_commands_can_be_called() {
     for bad in ["", "emit", "close", "config", "_e", "state ", "STATE", "import", "__proto__"] {
         assert!(r.api.call(bad, &[]).is_err(), "{bad:?} was accepted");
     }
-    assert_eq!(COMMANDS.len(), 38);
+    assert_eq!(COMMANDS.len(), 41);
     // the commands that change nothing answer without error
     for ok in ["state", "poll", "meetings", "check_llm", "restart", "refresh_devices"] {
         assert!(r.api.call(ok, &[]).is_ok(), "{ok}");
@@ -409,6 +409,89 @@ fn resume_and_dismiss_need_a_meeting() {
         assert_eq!(r.call(name, json!([7])), json!(false));
         assert_eq!(r.call(name, json!(["inconnue"])), json!(false));
     }
+}
+
+#[test]
+fn the_page_searches_what_was_said() {
+    let r = rig("auto");
+    r.record(0.5);
+    r.wait_idle();
+    let found = r.call("search", json!(["PHRASE bonj"]));
+    assert_eq!(found["words"], json!(["phrase", "bonj"]));
+    assert_eq!(found["meetings"][0]["id"], json!(r.only_meeting()));
+    assert_eq!(found["meetings"][0]["passages"][0]["text"][0], json!(["Bonj", true]));
+    assert_eq!(r.call("search", json!([""])), json!({"words": [], "meetings": []}));
+    assert_eq!(r.call("search", json!(["x".repeat(201)])), Value::Null);
+    assert_eq!(r.call("search", json!([])), Value::Null);
+}
+
+#[test]
+fn a_question_is_answered_with_the_times_of_its_lines() {
+    let r = rig("auto");
+    r.record(0.5);
+    r.wait_idle();
+    let id = r.only_meeting();
+    let folder = r.dir.path().join("rec").join(&id);
+    let read = |f: &str| std::fs::read(folder.join(f)).unwrap();
+    let before = ["session.json", "transcript.json", "minutes.json"].map(read);
+    let start = r.call("meeting", json!([id]))["segments"][0]["start"].clone();
+    r.events();
+    assert_eq!(r.call("question", json!([id, " Quel budget ? "])), json!(true));
+    assert_eq!(r.call("question", json!([id, "Et après ?"])), json!(false), "one at a time");
+    r.wait_idle();
+    let ev = r.events();
+    let replies: Vec<_> = ev.iter().filter(|e| e["name"] == "reply").collect();
+    assert_eq!(replies.len(), 1);
+    let d = &replies[0]["data"];
+    assert_eq!((&d["id"], &d["question"], &d["truncated"]), (&json!(id), &json!("Quel budget ?"), &json!(false)));
+    assert!(d["text"].as_str().unwrap().starts_with("Le budget est de **20 000 €** [1]"));
+    assert_eq!(d["times"]["1"], start);
+    assert!(d["times"].get("99").is_none());
+    let at = |n: &str| ev.iter().rposition(|e| e["name"] == n).unwrap();
+    assert!(at("reply") < at("phase"), "the page still waits when the answer comes");
+    // the meeting is only read
+    assert_eq!(["session.json", "transcript.json", "minutes.json"].map(read), before);
+    for bad in [json!([id, "  "]), json!([id, "x".repeat(501)]), json!(["nope", "Quoi ?"]), json!([id]), json!([])] {
+        assert_eq!(r.call("question", bad), json!(false));
+        assert_eq!(r.e().phase(), Phase::Idle);
+    }
+}
+
+#[test]
+fn a_question_can_be_cancelled() {
+    let r = rig_slow(100);
+    let id = r.only_meeting();
+    r.events();
+    assert_eq!(r.call("question", json!([id, "Quel budget ?"])), json!(true));
+    std::thread::sleep(Duration::from_millis(300));
+    let t = Instant::now();
+    r.call("cancel", json!([]));
+    r.wait_idle();
+    assert!(t.elapsed() < Duration::from_secs(1));
+    assert!(!r.events().iter().any(|e| e["name"] == "reply"));
+    // nothing is due on the meeting
+    let m = r.call("meeting", json!([id]));
+    assert_eq!(m["status"], json!("transcribed"), "{m}");
+    // and the next question is not cancelled too
+    assert_eq!(r.call("question", json!([id, "Quel budget ?"])), json!(true));
+    r.wait_idle();
+    assert!(r.events().iter().any(|e| e["name"] == "reply"));
+}
+
+/// A transcribed meeting, and a model that writes a word every `ms`.
+fn rig_slow(ms: u64) -> Rig {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = config::defaults();
+    s.insert("record_dir".into(), json!(dir.path().join("rec").to_string_lossy()));
+    let mut m = meetingai_core::Session::create(&dir.path().join("rec"), "a", "2026-12-01_10-00-00").unwrap();
+    m.save_transcript("Moi: oui", &json!([{"start": 0, "end": 1, "speaker": "Moi", "text": "oui"}]));
+    m.update([("state", json!("transcribed")), ("active", Value::Null)]);
+    drop(m);
+    let demo = Demo { word_ms: ms, ..Demo::default() };
+    let llm = demo.llm_ready.clone();
+    let win = Arc::new(Window::default());
+    let api = Api::new(Engine::new(Box::new(demo), s, None), Box::new(Shared(win.clone())), "9.9.9");
+    Rig { api: Arc::new(api), win, llm, dir }
 }
 
 #[test]

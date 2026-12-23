@@ -43,6 +43,9 @@ impl Stream for Playing {
 struct Files(Real, Vec<f32>);
 
 impl Backends for Files {
+    fn recycle(&self, _: &[PathBuf]) -> std::io::Result<()> {
+        Err(std::io::ErrorKind::Unsupported.into())
+    }
     fn devices(&self) -> Result<DeviceList> {
         let d = |n: &str| DeviceInfo { label: n.into(), name: n.into() };
         Ok(DeviceList {

@@ -133,12 +133,46 @@
 
   async function loadMeetings() {
     const list = await call("meetings");
-    if (list) { S.meetings = list; drawMeetings(); }
+    if (list) { S.meetings = list; R.q = null; searchSoon(0); drawMeetings(); }
+  }
+  // Recherche dans les paroles et les comptes-rendus : R est la dernière
+  // réponse, pour la recherche R.q.
+  const R = { q: null, words: [], by: new Map(), timer: 0 };
+  function searchSoon(ms) {
+    clearTimeout(R.timer);
+    const q = $("q").value.trim();
+    if (q.length > 1 && q !== R.q) R.timer = setTimeout(async () => {
+      const r = await call("search", q) || { words: [], meetings: [] };
+      if (q !== $("q").value.trim()) return;       // la suite a été tapée
+      Object.assign(R, { q, words: r.words, by: new Map(r.meetings.map(m => [m.id, m])) });
+      drawMeetings();
+    }, ms);
+  }
+  function drawHits(m, hit) {
+    const ul = el("ul", "hits");
+    for (const p of hit.passages) {
+      const b = el("button", "hit");
+      b.append(el("b", "", p.line === null ? "Compte-rendu : " : mmss(p.start) + " " + p.speaker + " : "),
+        ...p.text.map(([t, on]) => on ? el("mark", "", t) : t));
+      b.addEventListener("click", () => openMeeting(m.id, p.line));
+      const li = el("li");
+      li.append(b);
+      ul.append(li);
+    }
+    if (hit.more) ul.append(el("li", "sub", hit.more + (hit.more > 1 ? " autres passages" : " autre passage")));
+    return ul;
   }
   function drawMeetings() {
     const plain = s => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
-    const q = plain($("q").value.trim());
-    const found = S.meetings.filter(m => plain(nameOf(m) + " " + details(m)).includes(q));
+    const typed = $("q").value.trim();
+    const q = plain(typed);
+    const known = typed === R.q;                  // la réponse est là
+    const inside = m => {
+      const hit = known && R.by.get(m.id);
+      const head = plain(nameOf(m) + " " + when(m.ts));
+      return hit && R.words.every((w, i) => hit.has[i] || head.includes(w)) ? hit : null;
+    };
+    const found = S.meetings.filter(m => plain(nameOf(m) + " " + details(m)).includes(q) || inside(m));
     const n = S.meetings.length;
     setText("count", n ? n + (n > 1 ? " réunions" : " réunion") : "");
     show("q", n > 0);
@@ -167,12 +201,14 @@
           }));
         li.append(r, x);
       }
+      const hit = inside(m);
+      if (hit && (hit.passages.length || hit.more)) li.append(drawHits(m, hit));
       return li;
     });
     $("list").replaceChildren(...rows);
-    show("empty", !found.length);
+    show("empty", !found.length && (known || q.length < 2));
     setText("emptyTitle", n ? "Aucun résultat" : "Enregistrez votre première réunion");
-    setText("emptyText", n ? "Essayez un autre titre ou une autre date."
+    setText("emptyText", n ? "Essayez d'autres mots."
       : "Ou importez un fichier audio. Tout reste sur votre PC.");
   }
   async function resume(id) {
@@ -184,6 +220,7 @@
   const ERR = {
     busy: "Cette réunion est en cours de traitement. Réessayez quand il sera terminé.",
     word: "Document non enregistré. S'il est ouvert dans Word, fermez-le puis réessayez.",
+    trash: "La réunion n'a pas pu être supprimée. Fermez ses fichiers s'ils sont ouverts, puis réessayez.",
     stale: "La réunion a changé entre-temps : la page a été rechargée.",
     invalid: "Ce texte n'est pas accepté.",
     missing: "Cette réunion est introuvable.",
@@ -197,12 +234,15 @@
   };
   const busy = m => !m || m.status === "working" || m.status === "recording";
 
-  async function openMeeting(id) {
+  // line : la ligne de la transcription à montrer
+  async function openMeeting(id, line) {
     const m = await call("meeting", id);
     if (!m) { toast("Cette réunion est introuvable.", "err"); return loadMeetings(); }
     if (!S.meeting || S.meeting.id !== m.id) E.text = E.summary = false;
     applyMeeting(m);
     if (S.page !== "meeting") go("meeting");
+    const row = Number.isInteger(line) && $("mSegs").children[line];
+    if (row) { row.classList.add("found"); row.scrollIntoView({ block: "center" }); }
   }
   function applyMeeting(m) {
     S.meeting = m;
@@ -216,11 +256,85 @@
       $("mSummary").classList.toggle("none", !m.summary);
     }
     if (!E.text) drawTranscript();
+    drawReplies();
     drawSpeakers();
     drawMoments();
     drawNext();
     drawEditing();
     loadAudio(m);
+  }
+  // Questions sur la réunion ouverte. Les réponses restent tant que l'appli
+  // est ouverte ; rien n'est enregistré.
+  const Q = { wait: null, by: new Map() };
+  async function sendQuestion() {
+    const id = S.meeting.id, q = $("qText").value.trim();
+    if (!q || S.phase !== "idle" || Q.wait) return;
+    Q.wait = { id, q };
+    S.last = id;
+    drawReplies();
+    if (await call("question", id, q)) return;
+    Q.wait = null;
+    drawReplies();
+  }
+  function gotReply(d) {
+    Q.by.set(d.id, [d, ...(Q.by.get(d.id) || [])]);
+    if (S.meeting && S.meeting.id === d.id && $("qText").value.trim() === d.question) $("qText").value = "";
+    drawReplies();
+  }
+  // la ligne dite à cet instant, même si d'autres ont été retirées depuis
+  function showAt(t) {
+    const segs = S.meeting.segments || [];
+    let i = segs.findIndex(g => g.start > t + 0.05);
+    i = (i < 0 ? segs.length : i) - 1;
+    const row = $("mSegs").children[Math.max(0, i)];
+    if (!row) return;
+    for (const r of document.querySelectorAll(".seg.found")) r.classList.remove("found");
+    row.classList.add("found");
+    row.scrollIntoView({ block: "center", behavior: "smooth" });
+  }
+  // [12] dans la réponse devient un lien vers la ligne, affiché par son heure
+  function linkLines(box, times) {
+    const walk = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    while (walk.nextNode()) nodes.push(walk.currentNode);
+    for (const n of nodes) {
+      const parts = n.data.split(/\[(\d+)\]/);
+      if (parts.length < 2) continue;
+      n.replaceWith(...parts.map((p, i) => {
+        if (i % 2 === 0) return p;
+        if (!(p in times)) return "[" + p + "]";
+        const b = el("button", "at", mmss(times[p]));
+        b.setAttribute("aria-label", "Voir la transcription à " + mmss(times[p]));
+        b.addEventListener("click", () => showAt(times[p]));
+        return b;
+      }));
+    }
+  }
+  function drawReplies() {
+    const m = S.meeting;
+    if (!m) return;
+    const mine = Q.wait && Q.wait.id === m.id;
+    show("qForm", m.segments.length > 0);
+    $("qSend").disabled = S.phase !== "idle" || !!Q.wait;
+    $("qText").readOnly = !!mine;
+    show("qStop", !!mine);
+    show("qWait", !!mine);
+    if (!mine) show("qCard", false);
+    if (mine) setText("qWait", $("workText").textContent);
+    $("qList").replaceChildren(...(Q.by.get(m.id) || []).map(d => {
+      const box = el("article", "reply");
+      const bar = el("div", "bar");
+      const x = el("button", "link", "Retirer");
+      x.setAttribute("aria-label", "Retirer la réponse : " + d.question);
+      x.addEventListener("click", () => { Q.by.set(d.id, Q.by.get(d.id).filter(o => o !== d)); drawReplies(); });
+      bar.append(el("b", "", d.question), x);
+      const t = el("div", "text md");
+      t.append(Markdown.render(d.text));
+      linkLines(t, d.times);
+      box.append(bar, t);
+      if (d.truncated) box.append(el("p", "sub small", "Réponse peut-être incomplète."));
+      return box;
+    }));
   }
   function fill(id, text, none) {
     $(id).textContent = text || none;
@@ -297,7 +411,7 @@
     $("tAgain").disabled = locked || S.phase !== "idle" || E.summary;
     show("tActs", E.text);
     show("tHint", E.text);
-    $("sEdit").disabled = $("tEdit").disabled = $("mRename").disabled = $("mAbout").disabled = locked;
+    $("sEdit").disabled = $("tEdit").disabled = $("mRename").disabled = $("mAbout").disabled = $("mDelete").disabled = locked;
     $("mSegs").classList.toggle("editing", E.text);
     for (const s of $("mSegs").querySelectorAll(".say")) {
       if (E.text) s.contentEditable = "plaintext-only";
@@ -384,6 +498,26 @@
     const m = S.meeting;
     const r = await edit("export_word", nameOf(m), when(m.ts), Markdown.parse(m.summary));
     if (r) toast("Enregistré : " + r.file);
+  }
+
+  function deleteMeeting() {
+    const m = S.meeting;
+    ask("Supprimer « " + nameOf(m) + " » ?",
+      "L'audio, la transcription et le compte-rendu vont dans la Corbeille de Windows. "
+      + "Les fichiers déjà exportés dans le dossier des comptes-rendus restent, ainsi que les voix connues.",
+      "Supprimer", "Garder", async yes => {
+        if (!yes) return;
+        dropAudio();
+        const r = await call("delete_meeting", m.id);
+        if (r === true) {
+          E.text = E.summary = false;
+          toast("Réunion mise à la Corbeille");
+          go("home", true);
+        } else {
+          toast(ERR[r] || ERR.io, "err");
+          loadAudio(m);
+        }
+      });
   }
 
   function transcribeAgain() {
@@ -595,6 +729,8 @@
       for (const k of ["mic", "spk"]) show("l-" + k, false);
       go("record");
     }
+    if (phase === "idle") Q.wait = null;
+    drawReplies();
     if (phase === "idle" && before !== "idle") finished();
     if (S.page === "home") loadMeetings();
     drawNext();
@@ -629,6 +765,7 @@
     setText("status", t);
     $("dot").className = "dot " + s.kind;
     setText("workText", t);
+    setText("qWait", t);
   }
   function drawStage(stage, state) {
     S.stages[stage] = state;
@@ -689,7 +826,7 @@
     $("sAutostop").max = set.limits.autostop;
     SET.saved = { name_me: set.name_me, name_others: set.name_others, prompt: set.prompt, words: set.words,
                   autostop_min: set.autostop_min, warn_same_device: set.warn_same_device,
-                  transcribe_ahead: set.transcribe_ahead,
+                  transcribe_ahead: set.transcribe_ahead, audio_days: set.audio_days,
                   separate_voices: set.separate_voices,
                   remember_voices: set.remember_voices,
                   language: st.language, mode: st.mode };
@@ -705,6 +842,7 @@
     $("sPrompt").value = v.prompt;
     $("sWords").value = v.words;
     $("sAutostop").value = String(v.autostop_min);
+    $("sAudioDays").value = String(v.audio_days);
     $("sWarn").checked = v.warn_same_device;
     $("sAhead").checked = v.transcribe_ahead;
     $("sVoices").checked = v.separate_voices;
@@ -720,6 +858,7 @@
              prompt: $("sPrompt").value.trim(),
              words: $("sWords").value.split("\n").map(l => l.trim().replace(/\s+/g, " ")).filter(Boolean).join(" ; "),
              autostop_min: /^\d+$/.test(n) ? Number(n) : NaN,
+             audio_days: Number($("sAudioDays").value),
              warn_same_device: $("sWarn").checked,
              transcribe_ahead: $("sAhead").checked,
              separate_voices: $("sVoices").checked,
@@ -741,6 +880,7 @@
                    words: ["sWords", "La liste de noms et de mots est trop longue."],
                    autostop_min: ["sAutostop", "L'arrêt automatique est un nombre de minutes entre 0 et {a}."],
                    language: ["sLanguage", "Langue inconnue."], mode: ["sMode", "Choix inconnu."],
+                   audio_days: ["sAudioDays", "Choix inconnu."],
                    warn_same_device: ["sWarn", "Valeur invalide."],
                    transcribe_ahead: ["sAhead", "Valeur invalide."],
                    separate_voices: ["sVoices", "Valeur invalide."],
@@ -1033,7 +1173,8 @@
     // les succès sont déjà dits par l'état ; seuls les problèmes interrompent
     toast: d => { if (d.kind === "err" || d.kind === "warn") toast(d.msg, d.kind); },
     gate: d => showGate(d.question),
-    card: d => { setText("cardText", d.text || ""); show("card", !!d.text); },
+    reply: gotReply,
+    card: d => { for (const c of ["card", "qCard"]) { setText(c + "Text", d.text || ""); show(c, !!d.text); } },
     conflict: d => { show("conflict", d.same); show("wConflict", d.same); },
     devices: d => {
       options("speaker", d.speakers, d.speaker, devices(d.speakers));
@@ -1156,6 +1297,9 @@
       }));
     on("mAbout", openAbout);
     on("tAgain", transcribeAgain);
+    $("qForm").addEventListener("submit", e => { e.preventDefault(); sendQuestion(); });
+    on("qStop", () => call("cancel"));
+    on("mDelete", deleteMeeting);
     on("sCopy", copySummary);
     on("tCopy", copyText);
     on("mWord", exportWord);
@@ -1211,7 +1355,7 @@
     on("wTryStop", () => call("cancel"));
     on("wDone", () => { toast("Tout est prêt"); go("home"); });
     on("sWizard", () => { W.step = 2; go("welcome"); });
-    $("q").addEventListener("input", drawMeetings);
+    $("q").addEventListener("input", () => { searchSoon(200); drawMeetings(); });
     // un fichier déposé ne doit pas remplacer la page
     for (const n of ["dragover", "drop"])
       document.addEventListener(n, e => e.preventDefault());

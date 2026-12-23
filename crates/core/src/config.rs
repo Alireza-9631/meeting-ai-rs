@@ -46,7 +46,7 @@ pub fn defaults() -> Map<String, Value> {
         "quality_preset": "🪶  Ultra-léger — Opus 16 kHz mono",
         "codec": "opus", "target_sr": "16000", "force_mono": true,
         "gain_mic": 1.0, "gain_spk": 1.0, "drift_pad_sec": 0.10,
-        "autostop_min": 0, "keep_raw_audio": true, "warn_same_device": true,
+        "autostop_min": 0, "audio_days": 0, "keep_raw_audio": true, "warn_same_device": true,
         "model_size": "small", "language": "fr", "compute_device": "auto",
         "compute_type": "float16", "beam_size": 2, "vad_filter": true,
         "vad_silence_ms": 500, "vad_threshold": 0.50, "gap_split_sec": 1.5,

@@ -338,6 +338,7 @@ fn failure_is_offered_again_but_cancel_is_not() {
 #[test]
 fn what_is_known_goes_to_every_part_and_above_the_minutes() {
     let about = summary::About {
+        facts: String::new(),
         block: "CONNU".into(),
         header: "**Participants :** Joséphine\n\n".into(),
         names: "Joséphine".into(),

@@ -200,6 +200,21 @@ dialog::backdrop{background:#0007}
 #aboutDlg{max-width:620px}
 #aboutDlg textarea{background:var(--bg)}
 #aboutDlg .actions{flex-wrap:wrap}
+.row{flex-wrap:wrap}.row .open{flex:1 1 0}
+.hits{list-style:none;flex:0 0 100%;margin:0 0 10px;padding:0 0 0 38px;box-sizing:border-box}
+.hit{display:block;width:100%;text-align:left;border:0;background:none;color:var(--muted);padding:5px 8px;border-radius:6px;cursor:pointer;overflow-wrap:anywhere}
+.hit:hover{background:var(--hover)}
+.hit b{font-weight:600}
+.hit mark,.hits mark{background:var(--accent-soft);color:var(--accent-text);border-radius:3px}
+.hits .sub{padding:2px 8px}
+.seg.found{outline:2px solid var(--accent)}
+.askbar{display:flex;gap:10px;margin:0 0 14px}
+.askbar input{flex:1;min-width:0;min-height:40px;padding:7px 12px;border:1px solid var(--line);border-radius:8px;background:var(--panel);font:inherit;color:inherit}
+.reply{border:1px solid var(--line);border-radius:10px;padding:12px 16px;margin:0 0 14px;background:var(--panel)}
+.reply .bar{margin:0}.reply .bar b{flex:1;overflow-wrap:anywhere}
+.reply .at{border:0;background:var(--accent-soft);color:var(--accent-text);border-radius:6px;padding:0 6px;margin:0 2px;font-size:13px;font-variant-numeric:tabular-nums;cursor:pointer}
+.reply .at:hover{text-decoration:underline}
+.topline{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
 .voices{list-style:none;margin:8px 0;padding:0;max-width:620px}
 .voices li{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
 .voices li .sub{flex:1;margin:0}

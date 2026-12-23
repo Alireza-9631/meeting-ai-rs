@@ -19,10 +19,10 @@ use transcribe::voices::book;
 
 use crate::models::{part, Models};
 use crate::word;
-use crate::{Engine, Phase, LANGUAGES, MODES};
+use crate::{Engine, Phase, AUDIO_DAYS, LANGUAGES, MODES};
 
 /// The only names the page may call.
-pub const COMMANDS: [&str; 38] = [
+pub const COMMANDS: [&str; 41] = [
     "state",
     "poll",
     "start",
@@ -34,11 +34,14 @@ pub const COMMANDS: [&str; 38] = [
     "set_option",
     "refresh_devices",
     "meetings",
+    "search",
     "meeting",
     "about",
     "rewrite",
+    "question",
     "transcribe_again",
     "export_word",
+    "delete_meeting",
     "resume",
     "dismiss",
     "import_audio",
@@ -231,6 +234,9 @@ impl Api {
                 Value::Null
             }
             "meetings" => serde_json::to_value(library::meetings(&en.root())).unwrap_or(json!([])),
+            "search" => arg(args, 0)
+                .filter(|q| q.chars().count() <= 200)
+                .map_or(Value::Null, |q| json!(meetingai_core::search::search(&en.root(), q))),
             "meeting" => arg(args, 0).map_or(Value::Null, |id| self.meeting(id)),
             "resume" => json!(arg(args, 0).is_some_and(|id| en.resume(id))),
             "dismiss" => json!(arg(args, 0).is_some_and(|id| en.dismiss(id))),
@@ -259,6 +265,13 @@ impl Api {
                 e::set_about(s, arg(a, 0).ok_or(EditError::Invalid)?, arg(a, 1).ok_or(EditError::Invalid)?)
             }),
             "rewrite" => json!(arg(args, 0).is_some_and(|id| en.rewrite(id))),
+            "question" => json!(matches!((arg(args, 0), arg(args, 1)), (Some(id), Some(q)) if en.question(id, q))),
+            "delete_meeting" => match arg(args, 0).map(|id| en.delete_meeting(id)) {
+                Some(Ok(())) => json!(true),
+                Some(Err(EditError::Busy)) => json!("busy"),
+                Some(Err(EditError::Io)) => json!("trash"),
+                _ => json!("missing"),
+            },
             "export_word" => self.export_word(args),
             "transcribe_again" => json!(arg(args, 0).is_some_and(|id| en.transcribe_again(id))),
             "rename" => self.edit(args, |s, a| e::set_title(s, arg(a, 0).ok_or(EditError::Invalid)?)),
@@ -446,6 +459,7 @@ impl Api {
             "record_dir": paths::record_dir(st.str("record_dir")).to_string_lossy(),
             "output_dir": paths::output_dir(st.str("output_dir")).to_string_lossy(),
             "autostop_min": st.i64("autostop_min"),
+            "audio_days": st.i64("audio_days"),
             "warn_same_device": st.bool("warn_same_device"),
             "transcribe_ahead": st.bool("transcribe_ahead"),
             "separate_voices": st.bool("separate_voices"),
@@ -476,6 +490,7 @@ impl Api {
                 "autostop_min" => {
                     v.as_i64().filter(|m| (0..=AUTOSTOP_MAX).contains(m)).map(|m| ("autostop_min", json!(m)))
                 }
+                "audio_days" => v.as_i64().filter(|d| AUDIO_DAYS.contains(d)).map(|d| ("audio_days", json!(d))),
                 "warn_same_device" => v.as_bool().map(|b| ("warn_same_device", json!(b))),
                 "transcribe_ahead" => v.as_bool().map(|b| ("transcribe_ahead", json!(b))),
                 "separate_voices" => v.as_bool().map(|b| ("separate_voices", json!(b))),

@@ -1,11 +1,11 @@
 //! Library: the meetings on disk.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::session::{sessions, Session};
+use crate::session::{sessions, Session, AUDIO_EXT};
 
 /// One meeting as the home page shows it (same keys as the Python app).
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -57,6 +57,29 @@ pub fn meetings(root: &Path) -> Vec<Meeting> {
         .collect();
     out.sort_by(|a, b| b.ts.cmp(&a.ts));
     out
+}
+
+/// The audio files of the meetings created before `before` (Unix time) that
+/// need them no more: transcribed, nothing left to do on them.
+pub fn old_audio(root: &Path, before: f64) -> Vec<(Session, Vec<PathBuf>)> {
+    let old = |s: &Session| s.created().is_some_and(|c| c < before);
+    let done = |s: &Session| {
+        matches!(s.state(), "transcribed" | "summarized") && s.active().is_none() && s.transcript().is_some()
+    };
+    sessions(root)
+        .into_iter()
+        .filter(|s| old(s) && done(s))
+        .filter_map(|s| {
+            let is_audio = |p: &PathBuf| {
+                let ext = p.extension().map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default();
+                p.is_file() && AUDIO_EXT.contains(&ext.as_str())
+            };
+            let mut files: Vec<PathBuf> =
+                std::fs::read_dir(&s.folder).ok()?.filter_map(|e| Some(e.ok()?.path())).filter(is_audio).collect();
+            files.sort();
+            (!files.is_empty()).then_some((s, files))
+        })
+        .collect()
 }
 
 /// Session by id. The id must be the name of a folder in `root`: no path

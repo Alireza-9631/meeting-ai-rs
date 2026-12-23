@@ -121,7 +121,11 @@ fn main() {
             }
             app.manage(Arc::new(api));
             app.manage(Installed(updates));
-            std::thread::spawn(move || engine.refresh_devices());
+            std::thread::spawn(move || {
+                engine.refresh_devices();
+                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+                engine.clean_audio(now.map_or(0.0, |d| d.as_secs_f64()));
+            });
             Ok(())
         })
         .on_window_event(|window, event| {

@@ -194,6 +194,7 @@ fn main() {
         card_free,
         word_ms: std::env::var("MEETINGAI_DEMO_WORD_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(60),
         llm_file: Some(llm_file),
+        bin: Some(dir.path().join("Corbeille")),
         ..Default::default()
     };
     demo.voices.store(true, std::sync::atomic::Ordering::SeqCst);

@@ -25,7 +25,9 @@ pub mod library;
 pub mod lock;
 pub mod logs;
 pub mod paths;
+pub mod search;
 pub mod session;
 pub mod text;
+pub mod trash;
 
 pub use session::Session;

@@ -115,6 +115,9 @@ impl Backends for Fakes {
     fn voices(&self) -> Option<Box<dyn Voices>> {
         self.knobs.voices.load(Ordering::SeqCst).then(|| Box::new(TwoPeople) as _)
     }
+    fn recycle(&self, _: &[PathBuf]) -> std::io::Result<()> {
+        panic!("nothing is deleted here")
+    }
     fn load_llm(&self, _s: &Settings) -> Result<Box<dyn Llm>> {
         self.knobs.llm_loads.fetch_add(1, Ordering::SeqCst);
         Ok(Box::new(FakeLlm(self.knobs.clone())))

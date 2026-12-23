@@ -31,6 +31,8 @@ pub struct Demo {
     pub deaf: Arc<AtomicBool>,
     /// The voice models are there (see [`DemoVoices`]).
     pub voices: Arc<AtomicBool>,
+    /// The Recycle Bin: a folder (None: it refuses).
+    pub bin: Option<std::path::PathBuf>,
 }
 
 impl Default for Demo {
@@ -44,6 +46,7 @@ impl Default for Demo {
             card_free: None,
             deaf: Arc::new(AtomicBool::new(false)),
             voices: Arc::new(AtomicBool::new(false)),
+            bin: None,
         }
     }
 }
@@ -81,6 +84,11 @@ impl Backends for Demo {
     }
     fn voices(&self) -> Option<Box<dyn Voices>> {
         self.voices.load(Ordering::SeqCst).then(|| Box::new(DemoVoices) as _)
+    }
+    fn recycle(&self, paths: &[std::path::PathBuf]) -> std::io::Result<()> {
+        let bin = self.bin.as_ref().ok_or(std::io::ErrorKind::PermissionDenied)?;
+        std::fs::create_dir_all(bin)?;
+        paths.iter().try_for_each(|p| std::fs::rename(p, bin.join(p.file_name().unwrap())))
     }
     fn load_llm(&self, _s: &Settings) -> Result<Box<dyn Llm>> {
         Ok(Box::new(DemoLlm(self.word_ms)))
@@ -148,7 +156,7 @@ impl Llm for DemoLlm {
     }
     fn generate(
         &mut self,
-        _p: &str,
+        prompt: &str,
         _max: usize,
         cancel: &AtomicBool,
         on_text: &mut dyn FnMut(&str),
@@ -159,6 +167,11 @@ impl Llm for DemoLlm {
                      | Envoyer le compte-rendu | Marc | vendredi |\n| Réserver la salle | Julie | non précisé |\n\n\
                      ## Points ouverts\n1. Choisir le prestataire\n   - deux devis reçus\n2. Revoir le planning\n\n\
                      > Prochaine réunion : jeudi 10 h.";
+        let words = if prompt.contains("Question :") {
+            "Le budget est de **20 000 €** [1] :\n- validé par tous [1, 2]\n- à revoir en mars [99]."
+        } else {
+            words
+        };
         for w in words.split_inclusive(' ') {
             if cancel.load(Ordering::SeqCst) {
                 return Ok(Generation { text, stop: Stop::Cancelled });

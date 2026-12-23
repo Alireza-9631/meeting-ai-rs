@@ -961,6 +961,55 @@ Asked by the user: be named automatically, and have someone renamed
 - Opened in the real Word on this PC: styles, numbers, table and accents right.
 - « Transcrire à nouveau » became « Retranscrire » on the button, for lack of room.
 
+## 31. Deleting (todo F2, 23 December)
+
+- **« Supprimer la réunion »** moves the whole folder to the Windows Recycle Bin,
+  after a question. Never while someone works on it. The files exported to the
+  minutes folder and the known voices stay, and the question says so.
+- **Old audio** (`audio_days`, « Audio des réunions terminées »): never by
+  default, or after 30, 90, 180 or 365 days. At the start of the app, the audio
+  of meetings that have a transcript and nothing left to do goes to the Recycle
+  Bin; the text stays. Any other number in `config.json` does nothing. Without
+  audio the page has no player and no « Retranscrire ».
+- `core::trash` uses Windows' own `SHFileOperationW`; with no Recycle Bin (a
+  network drive) Windows is asked to warn before it destroys anything (not
+  tried). It is a backend with no default, so a test cannot reach the real one;
+  one test for the real one is run by hand (`--ignored`), done on this PC.
+
+## 32. Search inside the meetings (todo F3, 23 December)
+
+- The search box of the home page also looks in the transcripts and the minutes
+  (`core::search`). Capitals and accents do not count, a word may be only begun,
+  and every word must be somewhere in the meeting: text, speaker, title or date.
+- Up to three passages per meeting, those with the most of the words, and the
+  number of others. A click opens the meeting at that line, outlined.
+- No index: the files are read at each search, 0.2 s after the last key. 200
+  meetings of 1,000 lines take 0.6 s on this PC (release build, files already in
+  the Windows cache).
+
+## 33. Questions about a meeting (todo F4, 23 December)
+
+- « Poser une question sur cette réunion » on the meeting page (`summary::ask`),
+  with the summary model. It gets the transcript with numbered lines, must use
+  nothing else, and puts the number of each line it used: `[12]`. The app drops
+  numbers that do not exist; the page shows the others as times that lead to the
+  line. A number proves that the line exists, not that it supports the answer.
+- A meeting too long for one call is read in parts; the notes of the useful parts
+  make the answer. Nothing useful: « La réunion n'en parle pas. »
+- One question at a time, each on its own (no follow-up), cancellable. The
+  meeting is only read. Answers stay until the app closes and are not saved.
+- The model is loaded for each question and unloaded after: Whisper needs the
+  memory of the card.
+- Tried with the real model on a copy of the 22 December meeting (169 lines), 5
+  questions: every line cited exists, and a price never mentioned was not
+  invented. Two mistakes: a repeated phrase taken for a recognition error, and
+  words of Intervenant 4 given to Intervenant 2 (the link leads to the right line).
+- Speed on the RTX 5070 Ti, card free: 1.0 to 2.2 s an answer, plus 2.6 s to load
+  the model. The same meeting ten times over (1,690 lines, two parts): 10 s, and
+  a fact put once at line 1,501 was found. While a game held 11 of the 16 GB,
+  47 s passed before the first word: the notice about the card is shown.
+  `cargo run --release -p summary --example ask` measures it again.
+
 ## Still open (from the roadmap)
 
 - Minimum PC (GPU VRAM, RAM) — from the Windows numbers above (8 GB reference).

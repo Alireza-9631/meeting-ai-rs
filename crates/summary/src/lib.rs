@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use anyhow::{bail, Result};
 
 pub mod about;
+pub mod ask;
 mod session;
 
 pub mod remote;

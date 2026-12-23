@@ -1,9 +1,10 @@
 # To do — speed and quality (19 December 2026)
 
 From the M0 run on the desktop (25 min meeting: transcription 20.8 s,
-minutes 9.6 s). State on 23 December: everything here is done and published
-(0.1.6) except S3, measured and not worth building. What is left is in the
-beta, at the end.
+minutes 9.6 s). State on 23 December: Quality and Speed are done and
+published (0.1.6), except S3, measured and not worth building. Everyday use:
+F1 is published (0.1.8); F2, F3 and F4 are written and tested, to publish as
+0.1.9. What is left to do is in the beta, at the end.
 
 ## Quality
 
@@ -75,12 +76,14 @@ changed app, TechTarget, Zapier): the core is there, these are missing.
 
 - [x] **F1. Copy and Word export**: done on 23 December (decisions.md section
   30). Published in 0.1.8.
-- [ ] **F2. Delete a meeting** from the app, and an optional clean-up of old
-  audio (off unless asked).
-- [ ] **F3. Search inside the meetings**: transcripts and minutes, not only the
-  title and date.
-- [ ] **F4. Ask questions about a meeting**, with links to the passages, using
-  the summary model already installed.
+- [x] **F2. Delete a meeting** from the app, and an optional clean-up of old
+  audio (off unless asked): done on 23 December (decisions.md section 31). For
+  0.1.9.
+- [x] **F3. Search inside the meetings**: transcripts and minutes, not only the
+  title and date: done on 23 December (decisions.md section 32). For 0.1.9.
+- [x] **F4. Ask questions about a meeting**, with links to the passages, using
+  the summary model already installed: done on 23 December (decisions.md
+  section 33). For 0.1.9.
 
 Later, maybe: a list of all actions, calendar link, translated minutes.
 
@@ -120,9 +123,17 @@ renaming and merging speakers on the page.
 
 To check with the installed app:
 - [x] **B4. Update to 0.1.6**: done on 23 December, from 0.1.4, no error in the log.
+- [x] **B9. Update to 0.1.8**: done on 23 December, from 0.1.6, no error in the
+  log.
 - [ ] **B5. Record the user's voice** in Réglages with their own microphone.
 - [ ] **B6. Transcribe the 22 December 22:50 recording again** (B8, or import its
   `_speaker.opus`): the two men must have different names (checks B1).
 - [ ] **B7. A real meeting with several people**: log, names, minutes; then a
   second one with the same people, to see that they are recognised (checks B3).
   Also not checked: the same person on two microphones, very similar voices.
+- [ ] **B10. Copy and Word export (F1)**: paste into an e-mail or Word, and save
+  with « Exporter en Word ».
+- [x] **B11. Speed of an answer (F4)** with the graphics card free: measured on 23
+  December, 1 to 2 s and 2.6 s to load the model (39 to 86 s while a game held
+  most of the card). No need to keep the model loaded.
+- [ ] **B12. With 0.1.9: delete, search and ask on real meetings** (F2, F3, F4).

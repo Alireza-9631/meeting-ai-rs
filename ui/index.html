@@ -52,7 +52,7 @@
       <div class="grow"><strong id="updTitle"></strong><p>Elle sera installée au prochain démarrage. Vos réunions sont conservées.</p></div>
       <button class="btn" id="restart">Redémarrer maintenant</button>
     </div>
-    <input type="search" id="q" placeholder="Rechercher par titre ou date" aria-label="Rechercher une réunion">
+    <input type="search" id="q" placeholder="Rechercher dans vos réunions : titre, date, paroles, compte-rendu" maxlength="200" aria-label="Rechercher dans vos réunions">
     <ul class="list" id="list"></ul>
     <div class="empty" id="empty" hidden><h2 id="emptyTitle"></h2><p id="emptyText"></p></div>
   </section>
@@ -109,7 +109,7 @@
   </section>
 
   <section id="meeting" class="page" aria-labelledby="mTitle" hidden>
-    <button class="link back" data-go="home"><svg><use href="#i-back"/></svg>Vos réunions</button>
+    <div class="topline"><button class="link back" data-go="home"><svg><use href="#i-back"/></svg>Vos réunions</button><button class="link" id="mDelete">Supprimer la réunion</button></div>
     <header class="head">
       <div class="grow"><h1 id="mTitle"></h1><p class="sub" id="mSub"></p></div>
       <button class="btn" id="mAbout">Participants</button>
@@ -129,6 +129,14 @@
     </div>
     <p class="sub" id="pLoad" role="status" hidden>Chargement de l'audio…</p>
     <div class="chips" id="mMoments" hidden></div>
+    <form class="askbar" id="qForm" hidden>
+      <input type="text" id="qText" maxlength="500" autocomplete="off" placeholder="Poser une question sur cette réunion" aria-label="Poser une question sur cette réunion">
+      <button class="btn" id="qSend">Demander</button>
+      <button class="btn" id="qStop" type="button" hidden>Annuler</button>
+    </form>
+    <p class="notice" id="qCard" role="alert" hidden><svg><use href="#i-alert"/></svg><span id="qCardText"></span></p>
+    <p class="sub" id="qWait" role="status" hidden></p>
+    <div id="qList" aria-live="polite"></div>
     <div class="cols">
       <article>
         <div class="bar"><h2>Compte-rendu</h2><button class="link" id="sCopy" aria-label="Copier le compte-rendu">Copier</button><button class="link" id="sEdit">Modifier</button></div>
@@ -224,6 +232,11 @@
         <span></span><label class="check"><input type="checkbox" id="sVoices">Distinguer les voix (Intervenant 1, Intervenant 2…), à renommer dans la réunion</label>
         <span></span><label class="check"><input type="checkbox" id="sRemember">Reconnaître les voix déjà nommées dans les prochaines réunions</label>
       </div>
+      <div class="form">
+        <label for="sAudioDays">Audio des réunions terminées</label>
+        <select id="sAudioDays"><option value="0">Toujours garder</option><option value="30">Supprimer après 30 jours</option><option value="90">Supprimer après 90 jours</option><option value="180">Supprimer après 6 mois</option><option value="365">Supprimer après 1 an</option></select>
+      </div>
+      <p class="sub small">La transcription et le compte-rendu restent. L'audio va dans la Corbeille de Windows au démarrage de l'appli. Sans audio, plus d'écoute ni de nouvelle transcription.</p>
       <p class="sub small">Les périphériques se choisissent sur la page Enregistrer.</p>
 
       <h2 class="sect">Transcription</h2>
