@@ -1,8 +1,9 @@
 # To do — speed and quality (19 December 2026)
 
 From the M0 run on the desktop (25 min meeting: transcription 20.8 s,
-minutes 9.6 s). Speed is already good, so quality comes first. Suggested
-order: Q1, then Q2 + Q3, then Q4.
+minutes 9.6 s). State on 23 December: everything here is done and published
+(0.1.6) except S3, measured and not worth building. What is left is in the
+beta, at the end.
 
 ## Quality
 
@@ -20,9 +21,9 @@ order: Q1, then Q2 + Q3, then Q4.
   on 22 December, no more mistakes about people in five seeds (section 20).
   Seen: Marc called both "Président" and "Secrétaire".
 - [x] **Q4. Speakers: Intervenant 1, 2, 3, renamable (diarization)**: done on
-  22 December (decisions.md section 27). Later: the user's own voice, and voices
-  known from one meeting to the next. On
-  both tracks: several people can sit around the laptop's mic. See below.
+  22 December (decisions.md sections 27 and 28), on
+  both tracks: several people can sit around the laptop's mic. The user's own
+  voice and voices known from one meeting to the next: B3. See below.
 - [x] **Q5. Check pass after the minutes**: done on 22 December, as two drafts
   merged, on a graphics card only: 1 to 3 points more, fewer mistakes, 13 to
   25 s more (decisions.md section 21). The
@@ -70,47 +71,40 @@ order: Q1, then Q2 + Q3, then Q4.
 ## Q4 — how speaker separation works
 
 1. **Segmentation**: a small model finds where someone speaks and where the
-   voice changes (pyannote segmentation-3.0).
-2. **Voice fingerprint**: for each piece, a speaker-embedding model turns
-   the timbre into a vector (WeSpeaker ResNet34 or 3D-Speaker CAM++).
-3. **Clustering**: close vectors are the same person → Intervenant 1, 2, 3.
-   The number of speakers is found by a threshold, or given by the user.
-4. **Alignment**: each Whisper line gets the speaker who talks most during
-   its time span.
+   voice changes (pyannote segmentation 3.0).
+2. **Voice fingerprint**: for each turn, a second model turns the timbre into
+   a vector (WeSpeaker ResNet34-LM).
+3. **Joining**: close fingerprints are the same person over the whole track →
+   Intervenant 1, 2, 3. A threshold finds the number of people.
+4. **Names**: a voice close enough to one already known takes its name (B3).
+5. **Lines**: each Whisper line gets the speaker who talks most during it.
 
-In our app, BOTH tracks are separated, each on its own:
-- "Moi" (microphone) can be several people sitting around the laptop, not
-  only the user. Its speakers are numbered like the others, and can be
-  shown as "dans la salle" on the page.
+Both run on the processor through `sherpa-onnx`, in `meetingai-voices.exe`.
+Each track is separated on its own, after the echo is taken out of the mic:
+- "Moi" (microphone) can be several people around the laptop, not only the
+  user: they are numbered like the others, with "(salle)" when there is also
+  someone on the call.
 - "Autres" (PC sound) are the people on the call.
-- The same voice cannot be on both tracks, except through echo: without a
-  headset the mic hears the call from the laptop speakers. A mic speaker
-  whose fingerprint matches an "Autres" speaker is echo and is dropped
-  (this also covers Q8).
-- Optional: the user records a few seconds of their voice once, and is then
-  named automatically among the mic speakers.
-- Voices far from the laptop's mic are quieter: expect more mistakes there
-  than on the call audio.
 
-Later, a voice renamed "Nicolas" can be recognised in the next meetings,
-with its fingerprint stored on the PC only.
+Limits: people talking at the same time, very similar voices, very short
+replies, poor audio, voices far from the mic. Expect some mistakes, hence
+renaming and merging speakers on the page.
 
-Rust options (to measure): `sherpa-onnx` 2.0 (official Rust wrapper,
-offline diarization, CPU or CUDA), `pyannote-rs`, `speakrs`. Check each
-model's licence before shipping.
-
-Limits: people talking at the same time, very similar voices, turns shorter
-than about 1 s, poor audio. Expect some mistakes, hence renaming and
-merging speakers on the page.
-
-## Beta (from 22 December)
+## Beta (from 22 December, two weeks of real meetings)
 
 - [x] **B1. Two people under one name** (8 min recording of 22 December): each
-  turn has its own fingerprint (decisions.md section 28). Published in 0.1.5 on
-  23 December; still to check on a real meeting.
+  turn has its own fingerprint (decisions.md section 28). Published in 0.1.5.
 - [ ] **B2. « Merci. » on a silent microphone** (same recording, 02:34):
   probably invented by Whisper, to confirm with the user. Not a phrase to remove
   everywhere: people do say it.
 - [x] **B3. The user's own voice, and voices known from one meeting to the
-  next**: done on 23 December (decisions.md section 29). Published in 0.1.6; the
-  user's voice is still to try with their microphone.
+  next** (decisions.md section 29). Published in 0.1.6.
+
+To check with the installed app:
+- [ ] **B4. Update to 0.1.6** (on 23 December the installed app was still 0.1.4).
+- [ ] **B5. Record the user's voice** in Réglages with their own microphone.
+- [ ] **B6. Transcribe the 22 December 22:50 recording again**: the two men must
+  have different names (checks B1).
+- [ ] **B7. A real meeting with several people**: log, names, minutes; then a
+  second one with the same people, to see that they are recognised (checks B3).
+  Also not checked: the same person on two microphones, very similar voices.
