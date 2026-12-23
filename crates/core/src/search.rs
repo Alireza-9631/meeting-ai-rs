@@ -44,7 +44,7 @@ pub struct Results {
 }
 
 /// A character without capitals or accents (none for a loose accent).
-fn fold(c: char, out: &mut Vec<char>) {
+pub(crate) fn fold(c: char, out: &mut Vec<char>) {
     for c in c.to_lowercase() {
         match c {
             '\u{300}'..='\u{36f}' => {}

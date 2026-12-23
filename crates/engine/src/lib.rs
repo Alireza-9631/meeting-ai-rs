@@ -1291,27 +1291,69 @@ impl Engine {
             self.idle();
             return false;
         };
+        self.answer_with("question", move |me| me.reply(&s, &question));
+        true
+    }
+
+    /// Makes a text from the minutes (an e-mail, a translation…): event
+    /// `reply` too, titled by its kind. Nothing is saved.
+    pub fn compose(&self, id: &str, kind: &str) -> bool {
+        let Some(kind) = summary::compose::Kind::of(kind) else { return false };
+        if !self.claim(Phase::Busy) {
+            return false;
+        }
+        let Some(s) = self.find(id).filter(|s| s.minutes_text().is_some()) else {
+            self.toast("Aucun compte-rendu à utiliser", "err");
+            self.idle();
+            return false;
+        };
+        self.answer_with("text from the minutes", move |me| me.write_text(&s, kind));
+        true
+    }
+
+    /// Runs `work` with the phase already taken, then goes back to idle.
+    fn answer_with(&self, what: &'static str, work: impl FnOnce(&Self) -> Result<()> + Send + 'static) {
         self.0.ctl.cancel.store(false, Ordering::SeqCst);
         self.0.ctl.pause.store(false, Ordering::SeqCst);
         let me = self.clone();
         std::thread::spawn(move || {
             let _awake = KeepAwake::new();
             let t0 = Instant::now();
-            match me.reply(&s, &question) {
+            match work(&me) {
                 Ok(()) => {
-                    log::info!("question answered in {:.1} s", t0.elapsed().as_secs_f64());
+                    log::info!("{what}: done in {:.1} s", t0.elapsed().as_secs_f64());
                     me.status("Prêt", "ok", false);
                 }
                 Err(e) if me.is_cancel(&e) => me.finish_cancel(),
                 Err(e) => {
-                    log::error!("question: {e:#}");
+                    log::error!("{what}: {e:#}");
                     me.status("Erreur", "err", false);
                     me.toast(&format!("{e:#}").chars().take(160).collect::<String>(), "err");
                 }
             }
             me.idle();
         });
-        true
+    }
+
+    fn write_text(&self, s: &Session, kind: summary::compose::Kind) -> Result<()> {
+        let settings = self.settings();
+        self.check_card(card::SUMMARY_NEEDS, "le texte");
+        self.status("Chargement du modèle…", "accent", true);
+        let mut llm = self.0.back.load_llm(&settings)?;
+        self.checkpoint()?;
+        self.status("Rédaction du texte…", "accent", true);
+        let about = summary::About::of(s, text(&settings, "initial_prompt"));
+        let minutes = s.minutes_text().unwrap_or_default();
+        let cancel = &self.0.ctl.cancel;
+        let r = summary::compose::compose(llm.as_mut(), kind, &minutes, &about.facts, cancel, &mut |i, n| {
+            self.status(&format!("Rédaction du texte : partie {i} sur {n}…"), "accent", true)
+        })?;
+        self.emit(
+            "reply",
+            json!({"id": s.id(), "question": kind.title(), "text": about.fix_names(&r.text), "times": {}, "made": true,
+                   "truncated": r.truncated}),
+        );
+        Ok(())
     }
 
     fn reply(&self, s: &Session, question: &str) -> Result<()> {

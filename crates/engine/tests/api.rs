@@ -135,7 +135,7 @@ fn only_the_commands_can_be_called() {
     for bad in ["", "emit", "close", "config", "_e", "state ", "STATE", "import", "__proto__"] {
         assert!(r.api.call(bad, &[]).is_err(), "{bad:?} was accepted");
     }
-    assert_eq!(COMMANDS.len(), 41);
+    assert_eq!(COMMANDS.len(), 44);
     // the commands that change nothing answer without error
     for ok in ["state", "poll", "meetings", "check_llm", "restart", "refresh_devices"] {
         assert!(r.api.call(ok, &[]).is_ok(), "{ok}");
@@ -412,6 +412,25 @@ fn resume_and_dismiss_need_a_meeting() {
 }
 
 #[test]
+fn the_page_lists_and_ticks_the_actions() {
+    let r = rig("manual");
+    assert_eq!(r.call("actions", json!([])), json!([]));
+    let root = r.api.engine().root();
+    let mut s = meetingai_core::Session::create(&root, "m", "2026-12-01_10-00-00").unwrap();
+    assert!(s.save_minutes("## Actions\n- Payer", false));
+    s.release();
+    let done = || r.call("actions", json!([]))[0]["actions"][0]["done"].clone();
+    assert_eq!(done(), json!(false));
+    assert_eq!(r.call("tick", json!([s.id(), "payer", true])), json!("ok"));
+    assert_eq!(done(), json!(true));
+    assert_eq!(r.call("tick", json!([s.id(), "autre", true])), json!("stale"));
+    assert_eq!(r.call("tick", json!(["../m", "payer", true])), json!("missing"));
+    // only a real yes or no
+    assert_eq!(r.call("tick", json!([s.id(), "payer", "false"])), json!("invalid"));
+    assert_eq!(done(), json!(true));
+}
+
+#[test]
 fn the_page_searches_what_was_said() {
     let r = rig("auto");
     r.record(0.5);
@@ -455,6 +474,34 @@ fn a_question_is_answered_with_the_times_of_its_lines() {
         assert_eq!(r.call("question", bad), json!(false));
         assert_eq!(r.e().phase(), Phase::Idle);
     }
+}
+
+#[test]
+fn a_text_is_made_from_the_minutes_and_nothing_is_saved() {
+    let r = rig("auto");
+    r.record(0.5);
+    r.wait_idle();
+    let id = r.only_meeting();
+    let folder = r.dir.path().join("rec").join(&id);
+    let read = |f: &str| std::fs::read(folder.join(f)).unwrap();
+    let before = ["session.json", "transcript.json", "minutes.json"].map(read);
+    r.events();
+    assert_eq!(r.call("compose", json!([id, "mail"])), json!(true));
+    assert_eq!(r.call("compose", json!([id, "en"])), json!(false), "one at a time");
+    r.wait_idle();
+    let ev = r.events();
+    let d = &ev.iter().find(|e| e["name"] == "reply").expect("a text")["data"];
+    assert_eq!((&d["id"], &d["question"], &d["times"]), (&json!(id), &json!("E-mail de suivi"), &json!({})));
+    assert!(!d["text"].as_str().unwrap().is_empty());
+    assert_eq!(["session.json", "transcript.json", "minutes.json"].map(read), before);
+    for bad in [json!([id, "fr"]), json!(["nope", "mail"]), json!([id]), json!([])] {
+        assert_eq!(r.call("compose", bad), json!(false));
+        assert_eq!(r.e().phase(), Phase::Idle);
+    }
+    // no minutes: refused, and the engine is free again
+    std::fs::remove_file(folder.join("minutes.json")).unwrap();
+    assert_eq!(r.call("compose", json!([id, "mail"])), json!(false));
+    assert_eq!(r.e().phase(), Phase::Idle);
 }
 
 #[test]

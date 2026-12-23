@@ -15,6 +15,7 @@ use anyhow::{bail, Result};
 
 pub mod about;
 pub mod ask;
+pub mod compose;
 mod session;
 
 pub mod remote;

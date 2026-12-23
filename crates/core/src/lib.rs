@@ -11,11 +11,13 @@
 //!     session.lock      OS lock, released even after a crash
 //!     transcript.json   {text, segments}
 //!     minutes.json      {text, truncated}
+//!     actions.json      what was ticked in the list of actions (this app only)
 //!     *_speaker.<ext>   track "Autres" (PC sound)
 //!     *_mic.<ext>       track "Moi" (microphone)
 //!     *_mic_clean.opus  "Moi" without the others' echo, for the player only
 //! ```
 
+pub mod actions;
 pub mod card;
 pub mod config;
 pub mod disk;

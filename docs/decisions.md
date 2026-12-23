@@ -1010,6 +1010,36 @@ Asked by the user: be named automatically, and have someone renamed
   47 s passed before the first word: the notice about the card is shown.
   `cargo run --release -p summary --example ask` measures it again.
 
+## 34. The actions of every meeting (todo F5, 23 December)
+
+- A page « Actions » lists the tasks of all the minutes, by meeting, with the
+  person and the deadline; a box to tick, a choice by state and by person, and
+  « Copier la liste ».
+- Read by `core::actions` in the minutes, without a model: a table or a list
+  under a heading about tasks or actions, or any table with such a column. So a
+  task corrected in the minutes is corrected in the list. Minutes written in
+  another form (« Résumé court ») give none.
+- Ticks are in `actions.json` in the meeting's folder: `session.json` and
+  `minutes.json`, shared with the Python app, do not change. The key is the words
+  of the task: minutes written again keep the ticks of the tasks with the same
+  words, and lose the others.
+- Tried on the user's real minutes (only read): the 6 tasks of two meetings
+  found, « Aucune tâche… » of a third left out.
+
+## 35. Texts made from the minutes (todo F6, 23 December)
+
+- « Préparer… » beside the minutes: follow-up e-mail, short summary, or the
+  minutes in English, Spanish or German (`summary::compose`, the summary model).
+  Only the minutes are given, so what the user corrected is what gets sent. The
+  app sends nothing: the text is copied. Shown like an answer, not saved.
+- Long minutes are translated in parts; a mail or a summary of minutes too long
+  is refused rather than cut.
+- Real model, minutes of 22 December (4,500 characters), after loading: mail
+  4 s, summary 2 s, translations 9 to 11 s; figures, people and deadlines kept.
+  Mistake seen: « intérimaires » became "interns" in English. Hence « Relisez
+  avant d'envoyer » under each text.
+  `cargo run --release -p summary --example compose` does it again.
+
 ## Still open (from the roadmap)
 
 - Minimum PC (GPU VRAM, RAM) — from the Windows numbers above (8 GB reference).

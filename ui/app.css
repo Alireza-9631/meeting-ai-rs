@@ -219,3 +219,11 @@ dialog::backdrop{background:#0007}
 .voices li{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
 .voices li .sub{flex:1;margin:0}
 #vMeterRow{margin:12px 0}
+.filters{display:flex;gap:10px;margin:0 0 18px;flex-wrap:wrap}.filters select{width:auto;max-width:100%}
+.acts{margin:0 0 26px}.acts h2{margin:0 0 4px}.acts h2 .link{padding:4px 0;color:var(--text);font-weight:600;text-align:left}
+.act{display:flex;gap:12px;align-items:flex-start;padding:10px 8px;border-bottom:1px solid var(--line);cursor:pointer}
+.act:hover{background:var(--hover)}
+.act input{flex:none;width:18px;height:18px;margin:2px 0 0;accent-color:var(--accent)}
+.act .what,.act .sub{display:block;overflow-wrap:anywhere}.act .sub{font-size:14px}
+.act.done .what{color:var(--muted);text-decoration:line-through}
+.bar .make{width:112px;min-height:32px;padding:2px 8px;font-size:14px}

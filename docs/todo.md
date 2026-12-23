@@ -84,7 +84,19 @@ changed app, TechTarget, Zapier): the core is there, these are missing.
   the summary model already installed: done on 23 December (decisions.md
   section 33). Published in 0.1.9.
 
-Later, maybe: a list of all actions, calendar link, translated minutes.
+From 23 December the user wants the app as rich as possible before trying it at
+work after the holidays:
+
+- [x] **F5. Actions of every meeting** on one page, to tick: done on 23 December
+  (decisions.md section 34). Not published.
+- [x] **F6. Follow-up e-mail, short summary, translated minutes**: done on 23
+  December (decisions.md section 35). Not published.
+- [ ] **F7. Ask a question to all the meetings**, not only one.
+- [ ] **F8. Notes typed during the recording**, given to the minutes.
+- [ ] **F9. The user's own templates of minutes**, chosen for each meeting.
+- [ ] **F10. Folders or labels** to sort the meetings (by client, by project).
+
+Later, maybe: calendar link.
 
 ## Q4 — how speaker separation works
 
@@ -109,6 +121,9 @@ replies, poor audio, voices far from the mic. Expect some mistakes, hence
 renaming and merging speakers on the page.
 
 ## Beta (from 22 December, two weeks of real meetings)
+
+The user cannot test before going back to work after the holidays: the checks
+below wait until then, and the two weeks of real meetings start then.
 
 - [x] **B1. Two people under one name** (8 min recording of 22 December): each
   turn has its own fingerprint (decisions.md section 28). Published in 0.1.5.

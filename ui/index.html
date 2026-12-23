@@ -20,6 +20,7 @@
   <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
   <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/></symbol>
   <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 12l3 3 5-6"/></symbol>
   <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6h6l2 2h10v11H3z"/></symbol>
 </svg>
 
@@ -28,6 +29,7 @@
   <nav aria-label="Navigation">
     <button class="nav" data-go="home"><svg><use href="#i-home"/></svg>Accueil</button>
     <button class="nav" data-go="record"><svg><use href="#i-mic"/></svg>Enregistrer<span class="live" id="navLive" hidden aria-label="enregistrement en cours"></span></button>
+    <button class="nav" data-go="actions"><svg><use href="#i-check"/></svg>Actions</button>
     <button class="nav" data-go="settings"><svg><use href="#i-gear"/></svg>Réglages</button>
   </nav>
   <div class="foot">
@@ -55,6 +57,19 @@
     <input type="search" id="q" placeholder="Rechercher dans vos réunions : titre, date, paroles, compte-rendu" maxlength="200" aria-label="Rechercher dans vos réunions">
     <ul class="list" id="list"></ul>
     <div class="empty" id="empty" hidden><h2 id="emptyTitle"></h2><p id="emptyText"></p></div>
+  </section>
+
+  <section id="actions" class="page" aria-labelledby="actTitle" hidden>
+    <header class="head">
+      <div class="grow"><h1 id="actTitle">Actions</h1><p class="sub" id="actCount" role="status"></p></div>
+      <button class="btn" id="actCopy">Copier la liste</button>
+    </header>
+    <div class="filters" id="actFilters">
+      <select id="actShow" aria-label="Actions à montrer"><option value="todo">À faire</option><option value="done">Faites</option><option value="all">Toutes</option></select>
+      <select id="actWho" aria-label="Responsable"></select>
+    </div>
+    <div id="actList"></div>
+    <div class="empty" id="actEmpty" hidden><h2 id="actEmptyTitle"></h2><p id="actEmptyText"></p></div>
   </section>
 
   <section id="record" class="page" aria-labelledby="recHead" hidden>
@@ -139,7 +154,7 @@
     <div id="qList" aria-live="polite"></div>
     <div class="cols">
       <article>
-        <div class="bar"><h2>Compte-rendu</h2><button class="link" id="sCopy" aria-label="Copier le compte-rendu">Copier</button><button class="link" id="sEdit">Modifier</button></div>
+        <div class="bar"><h2>Compte-rendu</h2><select class="make" id="sMake" aria-label="Préparer un texte à partir du compte-rendu" hidden><option value="">Préparer…</option><option value="mail">E-mail de suivi</option><option value="short">Résumé court</option><option value="en">Version anglaise</option><option value="es">Version espagnole</option><option value="de">Version allemande</option></select><button class="link" id="sCopy" aria-label="Copier le compte-rendu">Copier</button><button class="link" id="sEdit">Modifier</button></div>
         <div class="text md" id="mSummary"></div>
         <textarea id="sArea" aria-label="Compte-rendu" spellcheck="true" hidden></textarea>
         <div class="actions" id="sActs" hidden><button class="btn primary" id="sSave">Enregistrer</button><button class="btn" id="sCancel">Annuler</button></div>

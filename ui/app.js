@@ -96,13 +96,14 @@
       pauseAudio();
     }
     S.page = page;
-    for (const p of ["home", "record", "meeting", "settings", "welcome"]) show(p, p === page);
+    for (const p of ["home", "record", "actions", "meeting", "settings", "welcome"]) show(p, p === page);
     for (const b of document.querySelectorAll(".nav")) {
       if (b.dataset.go === page) b.setAttribute("aria-current", "page");
       else b.removeAttribute("aria-current");
     }
     document.querySelector("main").scrollTop = 0;
     if (page === "home") loadMeetings();
+    if (page === "actions") loadActions();
     if (page === "settings") openSettings();
     if (page === "welcome") wizStep(W.step);
   }
@@ -216,6 +217,97 @@
     else loadMeetings();
   }
 
+  // ------------------------------------------------------------- actions
+  // Lues dans les comptes-rendus ; seule la coche est enregistrée.
+  const A = { list: [] };
+  const NOBODY = "\n";                               // jamais un nom
+  async function loadActions() {
+    const list = await call("actions");
+    if (!list) return;
+    A.list = list;
+    const names = [...new Set(list.flatMap(m => m.actions.map(a => a.who)).filter(Boolean))]
+      .sort((a, b) => a.localeCompare(b, "fr"));
+    const was = $("actWho").value;
+    const all = [["", "Tous les responsables"], ...names.map(n => [n, n])];
+    if (list.some(m => m.actions.some(a => !a.who))) all.push([NOBODY, "Sans responsable"]);
+    $("actWho").replaceChildren(...all.map(([v, t]) => { const o = el("option", "", t); o.value = v; return o; }));
+    $("actWho").value = all.some(o => o[0] === was) ? was : "";
+    drawActions();
+  }
+  function shownActions() {
+    const show = $("actShow").value, who = $("actWho").value;
+    return A.list.map(m => ({ m, actions: m.actions.filter(a =>
+      (show === "all" || a.done === (show === "done")) &&
+      (!who || a.who === (who === NOBODY ? "" : who))) })).filter(g => g.actions.length);
+  }
+  // deux réunions du même jour : l'heure les distingue
+  const fullName = m => m.title || "Réunion du " + when(m.ts);
+  const extra = a => [a.who, a.due].filter(Boolean).join(" · ");
+  function drawActions() {
+    const every = A.list.flatMap(m => m.actions);
+    const left = every.filter(a => !a.done).length;
+    setText("actCount", every.length ? left + " à faire sur " + every.length : "");
+    show("actFilters", every.length > 0);
+    const groups = shownActions();
+    $("actCopy").disabled = !groups.length;
+    $("actList").replaceChildren(...groups.map(({ m, actions }) => {
+      const box = el("section", "acts");
+      const open = el("button", "link", fullName(m));
+      open.addEventListener("click", () => openMeeting(m.id));
+      const head = el("h2");
+      head.append(open);
+      const ul = el("ul", "list");
+      ul.append(...actions.map(a => {
+        const row = el("label", "act" + (a.done ? " done" : ""));
+        const c = el("input");
+        c.type = "checkbox";
+        c.checked = a.done;
+        c.addEventListener("change", () => tickAction(m, a, c, row));
+        const t = el("span", "grow");
+        t.append(el("span", "what", a.text));
+        if (extra(a)) t.append(el("span", "sub", extra(a)));
+        row.append(c, t);
+        const li = el("li");
+        li.append(row);
+        return li;
+      }));
+      box.append(head, ul);
+      return box;
+    }));
+    show("actEmpty", !groups.length);
+    setText("actEmptyTitle", every.length ? "Rien dans cette liste" : "Aucune action pour l'instant");
+    setText("actEmptyText", every.length ? "Changez les choix ci-dessus."
+      : "Les tâches notées dans vos comptes-rendus apparaîtront ici.");
+  }
+  // La ligne reste en place jusqu'au prochain affichage : un clic de travers
+  // se corrige sur le moment.
+  async function tickAction(m, a, box, row) {
+    const done = box.checked;
+    box.disabled = true;
+    const r = await call("tick", m.id, a.key, done);
+    box.disabled = false;
+    if (r !== "ok") {
+      box.checked = !done;
+      if (r) toast(ERR[r] || ERR.io, "err");
+      return r === "stale" || r === "missing" ? loadActions() : undefined;
+    }
+    a.done = done;
+    row.classList.toggle("done", done);
+    const every = A.list.flatMap(x => x.actions);
+    setText("actCount", every.filter(x => !x.done).length + " à faire sur " + every.length);
+  }
+  function copyActions() {
+    const all = document.createDocumentFragment();
+    const text = [];
+    for (const { m, actions } of shownActions()) {
+      const ul = el("ul");
+      ul.append(...actions.map(a => el("li", "", (a.done ? "☑ " : "☐ ") + a.text + (extra(a) ? " (" + extra(a) + ")" : ""))));
+      all.append(el("h3", "", fullName(m)), ul);
+      text.push(fullName(m) + "\n" + [...ul.children].map(l => l.textContent).join("\n"));
+    }
+    copy("Actions", all, text.join("\n\n"), "Liste copiée");
+  }
+
   // ------------------------------------------------------------- réunion
   const ERR = {
     busy: "Cette réunion est en cours de traitement. Réessayez quand il sera terminé.",
@@ -276,6 +368,18 @@
     Q.wait = null;
     drawReplies();
   }
+  // Un texte tiré du compte-rendu (e-mail, traduction…), montré comme une réponse.
+  async function makeText(kind) {
+    const id = S.meeting.id;
+    if (!kind || S.phase !== "idle" || Q.wait) return;
+    Q.wait = { id };
+    S.last = id;
+    drawReplies();
+    $("qWait").scrollIntoView({ block: "center" });
+    if (await call("compose", id, kind)) return;
+    Q.wait = null;
+    drawReplies();
+  }
   function gotReply(d) {
     Q.by.set(d.id, [d, ...(Q.by.get(d.id) || [])]);
     if (S.meeting && S.meeting.id === d.id && $("qText").value.trim() === d.question) $("qText").value = "";
@@ -316,6 +420,7 @@
     const mine = Q.wait && Q.wait.id === m.id;
     show("qForm", m.segments.length > 0);
     $("qSend").disabled = S.phase !== "idle" || !!Q.wait;
+    $("sMake").disabled = $("qSend").disabled;
     $("qText").readOnly = !!mine;
     show("qStop", !!mine);
     show("qWait", !!mine);
@@ -327,12 +432,16 @@
       const x = el("button", "link", "Retirer");
       x.setAttribute("aria-label", "Retirer la réponse : " + d.question);
       x.addEventListener("click", () => { Q.by.set(d.id, Q.by.get(d.id).filter(o => o !== d)); drawReplies(); });
-      bar.append(el("b", "", d.question), x);
+      const c = el("button", "link", "Copier");
+      c.setAttribute("aria-label", "Copier : " + d.question);
+      c.addEventListener("click", () => copyReply(d));
+      bar.append(el("b", "", d.question), c, x);
       const t = el("div", "text md");
       t.append(Markdown.render(d.text));
       linkLines(t, d.times);
       box.append(bar, t);
       if (d.truncated) box.append(el("p", "sub small", "Réponse peut-être incomplète."));
+      if (d.made) box.append(el("p", "sub small", "Relisez avant d'envoyer : une erreur est toujours possible."));
       return box;
     }));
   }
@@ -405,6 +514,7 @@
     show("sEdit", !E.summary && !!m.summary);
     show("tEdit", !E.text && m.segments.length > 0);
     show("sCopy", !E.summary && !!m.summary);
+    show("sMake", !E.summary && !!m.summary);
     show("tCopy", !E.text && m.segments.length > 0);
     show("mWord", !E.summary && !E.text && (!!m.summary || m.segments.length > 0));
     show("tAgain", !E.text && m.has_text && Object.keys(m.tracks).length > 0);
@@ -465,13 +575,14 @@
   // l'événement « copy » : sans autorisation à demander.
   function copy(title, nodes, text, done) {
     const box = el("div");
-    box.append(el("h2", "", title), nodes);
+    if (title) box.append(el("h2", "", title));
+    box.append(nodes);
     for (const t of box.querySelectorAll("table")) { t.border = "1"; t.style.borderCollapse = "collapse"; }
     let ok = false;
     const put = e => {
       e.preventDefault();
       e.stopImmediatePropagation();
-      e.clipboardData.setData("text/plain", title + "\n\n" + text);
+      e.clipboardData.setData("text/plain", (title && title + "\n\n") + text);
       e.clipboardData.setData("text/html", box.innerHTML);
       ok = true;
     };
@@ -482,6 +593,11 @@
   function copySummary() {
     const m = S.meeting;
     copy(nameOf(m), Markdown.render(m.summary), Markdown.plain(m.summary), "Compte-rendu copié");
+  }
+  // Sans titre au-dessus : le texte part tel quel dans un e-mail.
+  function copyReply(d) {
+    const text = d.text.replace(/\s*\[(\d+)\]/g, (all, n) => n in d.times ? "" : all);
+    copy("", Markdown.render(text), Markdown.plain(text), "Texte copié");
   }
   function copyText() {
     const m = S.meeting;
@@ -743,6 +859,7 @@
       const id = S.last || (last && last.id);
       if (id && S.meetings.some(m => m.id === id)) openMeeting(id); else go("home");
     } else if (S.page === "meeting" && S.meeting) openMeeting(S.meeting.id);
+    else if (S.page === "actions") loadActions();
     else loadMeetings();
     S.last = null;
   }
@@ -1296,6 +1413,9 @@
         if (r) { applyMeeting(r); toast("Réunion renommée"); }
       }));
     on("mAbout", openAbout);
+    on("actCopy", copyActions);
+    $("sMake").addEventListener("change", () => { const k = $("sMake").value; $("sMake").value = ""; makeText(k); });
+    for (const id of ["actShow", "actWho"]) $(id).addEventListener("change", drawActions);
     on("tAgain", transcribeAgain);
     $("qForm").addEventListener("submit", e => { e.preventDefault(); sendQuestion(); });
     on("qStop", () => call("cancel"));

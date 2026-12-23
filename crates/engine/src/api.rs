@@ -13,7 +13,7 @@ use std::time::Instant;
 use base64::Engine as _;
 use meetingai_core::config::{Get, PROMPT_PRESETS};
 use meetingai_core::editing::{self as e, EditError, MeetingView};
-use meetingai_core::{library, paths, Session};
+use meetingai_core::{actions, library, paths, Session};
 use serde_json::{json, Value};
 use transcribe::voices::book;
 
@@ -22,7 +22,7 @@ use crate::word;
 use crate::{Engine, Phase, AUDIO_DAYS, LANGUAGES, MODES};
 
 /// The only names the page may call.
-pub const COMMANDS: [&str; 41] = [
+pub const COMMANDS: [&str; 44] = [
     "state",
     "poll",
     "start",
@@ -35,10 +35,13 @@ pub const COMMANDS: [&str; 41] = [
     "refresh_devices",
     "meetings",
     "search",
+    "actions",
+    "tick",
     "meeting",
     "about",
     "rewrite",
     "question",
+    "compose",
     "transcribe_again",
     "export_word",
     "delete_meeting",
@@ -237,6 +240,14 @@ impl Api {
             "search" => arg(args, 0)
                 .filter(|q| q.chars().count() <= 200)
                 .map_or(Value::Null, |q| json!(meetingai_core::search::search(&en.root(), q))),
+            "actions" => json!(actions::all(&en.root())),
+            // `[meeting, key, done]`: "ok" or an error code
+            "tick" => match (arg(args, 0), arg(args, 1), args.get(2).and_then(Value::as_bool)) {
+                (Some(id), Some(key), Some(done)) => {
+                    json!(actions::tick(&en.root(), id, key, done).map_or_else(|e| e.code(), |()| "ok"))
+                }
+                _ => json!("invalid"),
+            },
             "meeting" => arg(args, 0).map_or(Value::Null, |id| self.meeting(id)),
             "resume" => json!(arg(args, 0).is_some_and(|id| en.resume(id))),
             "dismiss" => json!(arg(args, 0).is_some_and(|id| en.dismiss(id))),
@@ -266,6 +277,7 @@ impl Api {
             }),
             "rewrite" => json!(arg(args, 0).is_some_and(|id| en.rewrite(id))),
             "question" => json!(matches!((arg(args, 0), arg(args, 1)), (Some(id), Some(q)) if en.question(id, q))),
+            "compose" => json!(matches!((arg(args, 0), arg(args, 1)), (Some(id), Some(k)) if en.compose(id, k))),
             "delete_meeting" => match arg(args, 0).map(|id| en.delete_meeting(id)) {
                 Some(Ok(())) => json!(true),
                 Some(Err(EditError::Busy)) => json!("busy"),
