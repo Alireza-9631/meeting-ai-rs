@@ -13,6 +13,7 @@ use meetingai_core::card::Memory;
 use recorder::device::Tone;
 use recorder::{Clock, Device, RealClock};
 use summary::{Generation, Llm, Stop};
+use transcribe::voices::{Block, Group, Listen, Voices};
 use transcribe::{Asr, Piece};
 
 pub struct Demo {
@@ -28,6 +29,8 @@ pub struct Demo {
     pub card_free: Option<u64>,
     /// Whisper hears no words.
     pub deaf: Arc<AtomicBool>,
+    /// The voice models are there (see [`DemoVoices`]).
+    pub voices: Arc<AtomicBool>,
 }
 
 impl Default for Demo {
@@ -40,6 +43,7 @@ impl Default for Demo {
             llm_file: None,
             card_free: None,
             deaf: Arc::new(AtomicBool::new(false)),
+            voices: Arc::new(AtomicBool::new(false)),
         }
     }
 }
@@ -75,6 +79,9 @@ impl Backends for Demo {
     fn load_asr(&self, _s: &Settings, _warn: &mut dyn FnMut(String)) -> Result<engine::AsrPair> {
         Ok((Box::new(DemoAsr(0, self.deaf.load(Ordering::SeqCst))), None))
     }
+    fn voices(&self) -> Option<Box<dyn Voices>> {
+        self.voices.load(Ordering::SeqCst).then(|| Box::new(DemoVoices) as _)
+    }
     fn load_llm(&self, _s: &Settings) -> Result<Box<dyn Llm>> {
         Ok(Box::new(DemoLlm(self.word_ms)))
     }
@@ -83,6 +90,31 @@ impl Backends for Demo {
             Some(f) => f.is_file(),
             None => self.llm_ready.load(Ordering::SeqCst),
         }
+    }
+}
+
+/// The demo microphone (a quiet tone) is one person, always the same. Any
+/// other sound is two: one until 28 s, another after.
+pub struct DemoVoices;
+
+impl Voices for DemoVoices {
+    fn open(&self) -> Result<Box<dyn Listen>> {
+        Ok(Box::new(Self))
+    }
+}
+
+impl Listen for DemoVoices {
+    fn listen(&mut self, pcm: &[f32], _: &dyn Fn() -> bool) -> Result<Block> {
+        let end = pcm.len() as f64 / 16_000.0;
+        let person = |p: usize| Group { seconds: 12.0, print: (0..3).map(|i| f32::from(u8::from(i == p))).collect() };
+        let peak = pcm.iter().fold(0f32, |m, x| m.max(x.abs()));
+        Ok(if peak < 0.25 {
+            Block { groups: vec![person(0)], turns: vec![(0.0, end, 0)] }
+        } else if end <= 28.0 {
+            Block { groups: vec![person(1)], turns: vec![(0.0, end, 0)] }
+        } else {
+            Block { groups: vec![person(1), person(2)], turns: vec![(0.0, 28.0, 0), (28.0, end, 1)] }
+        })
     }
 }
 

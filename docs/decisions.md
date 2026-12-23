@@ -907,6 +907,40 @@ from 0.6 to 0.5, which cut one more turn between two people).
 - The settings were chosen on these two recordings: a real meeting with several
   people is still to be checked.
 
+## 29. Voices known from one meeting to the next (23 December)
+
+Asked by the user: be named automatically, and have someone renamed
+« Nicolas » recognised next time.
+
+- **How it learns.** Each meeting folder keeps the fingerprints of its voices
+  (`voices.json`, about 8 KB a voice). Renaming someone copies theirs to the
+  voice book (`voices.json` next to `config.json`), unless the box
+  « Reconnaître cette voix… » is unticked. Correcting a name moves the voice to
+  the right person. The five latest recordings of a person are kept, and a voice
+  is compared with the closest. A recognised voice teaches nothing by itself, so
+  a mistake does not spread. Names that say nothing (« Intervenant 7 »,
+  « Autres ») are not learned.
+- **The user** reads aloud for 16 s in Réglages (« Enregistrer ma voix »); the
+  recording is deleted, the fingerprint kept. Alone at the microphone is « Moi »
+  as before, whoever it sounds like; the recording serves when several people
+  are around it, and in an imported file.
+- **A wrong name is worse than « Intervenant 2 »**: a name needs 5 s of speech,
+  0.6 alike, and the next best person 0.1 further. One person is one voice.
+- **Measured** on the recordings of this PC: the same person in two recordings
+  0.71 to 0.87 (8 s or more), two people 0.5 at most on clean speech. Learning the
+  voices of one recording and looking for them in others: 4 of 4 people found, 23
+  other voices all left unnamed. With Whisper, Francis, named in the recording of
+  22 December, is named in that of 21 December.
+- **Privacy.** A voice fingerprint is personal data: it stays on this PC, the page
+  says to tell the people concerned, each voice can be deleted, and turning
+  `remember_voices` off keeps no fingerprint of new meetings. Deleting a voice
+  leaves the fingerprints in the folders of past meetings.
+- **Not checked:** the user's own voice (their microphone was almost silent in the
+  0.1.4 tests; 0.63 between two recordings, one of 3 s: just above the limit), the
+  same person on two different microphones, two people with very similar voices.
+- Meetings transcribed before this version have no fingerprint: transcribe them
+  again before renaming.
+
 ## Still open (from the roadmap)
 
 - Minimum PC (GPU VRAM, RAM) — from the Windows numbers above (8 GB reference).

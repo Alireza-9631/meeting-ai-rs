@@ -200,3 +200,7 @@ dialog::backdrop{background:#0007}
 #aboutDlg{max-width:620px}
 #aboutDlg textarea{background:var(--bg)}
 #aboutDlg .actions{flex-wrap:wrap}
+.voices{list-style:none;margin:8px 0;padding:0;max-width:620px}
+.voices li{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+.voices li .sub{flex:1;margin:0}
+#vMeterRow{margin:12px 0}

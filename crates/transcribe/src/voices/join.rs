@@ -34,13 +34,19 @@ pub fn unit(mut v: Vec<f32>) -> Vec<f32> {
     v
 }
 
-fn alike(a: &[f32], b: &[f32]) -> f32 {
+/// How alike two fingerprints are: 1 the same, 0 nothing in common.
+pub fn alike(a: &[f32], b: &[f32]) -> f32 {
     a.iter().zip(b).map(|(x, y)| x * y).sum()
 }
 
 /// The voice of each group, numbered from 0 in no special order. Groups come
 /// in the order they are heard.
 pub fn join(groups: &[Group]) -> Vec<usize> {
+    voices(groups).0
+}
+
+/// The same, and each voice as a whole: its speech and its fingerprint.
+pub fn voices(groups: &[Group]) -> (Vec<usize>, Vec<Group>) {
     struct Voice {
         members: Vec<usize>,
         seconds: f32,
@@ -109,7 +115,13 @@ pub fn join(groups: &[Group]) -> Vec<usize> {
     for (v, x) in voices.iter().enumerate() {
         x.members.iter().for_each(|&i| out[i] = v);
     }
-    out
+    let mut all: Vec<Group> = voices.into_iter().map(|v| Group { seconds: 0.0, print: v.print }).collect();
+    for (g, &v) in groups.iter().zip(&out) {
+        if let Some(a) = all.get_mut(v) {
+            a.seconds += g.seconds;
+        }
+    }
+    (out, all)
 }
 
 #[cfg(test)]

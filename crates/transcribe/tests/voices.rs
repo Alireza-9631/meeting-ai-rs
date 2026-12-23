@@ -12,7 +12,7 @@ use meetingai_core::{config, Session};
 use serde_json::json;
 use transcribe::ahead::{serve, Ahead, Load};
 use transcribe::session::Exports;
-use transcribe::voices::{turns, Block, Group, Known, Listen, Voices, Work};
+use transcribe::voices::{alone, book, turns, Block, Book, Group, Known, Listen, Voices, Work};
 use transcribe::{
     transcribe_session, transcribe_voices, Asr, Cancelled, Control, Event, Options, Piece, Saved, Vad, RATE,
 };
@@ -137,7 +137,7 @@ fn opts() -> Options {
 
 fn go(s: &mut Session, f: &'static &'static Fake, x: Option<&Exports>, ctl: &Control) -> (Result<Saved>, Vec<Event>) {
     let mut ev = Vec::new();
-    let w = Work { voices: f, known: &Known::new(), threads: 3 };
+    let w = Work { voices: f, known: &Known::new(), threads: 3, book: None };
     let r = transcribe_voices(s, &mut Text, Some(&mut Loud), Some(&w), &opts(), x, ctl, &mut |e| ev.push(e));
     (r, ev)
 }
@@ -151,7 +151,7 @@ fn people_keep_their_number_over_all_blocks() {
     // one or two people in each block of a minute, not the same
     let pcm = talk(&[(1, 30.0), (0, 90.0), (2, 60.0), (1, 60.0), (0, 40.0)]);
     let f = fake();
-    let w = Work { voices: f, known: &Known::new(), threads: 3 };
+    let w = Work { voices: f, known: &Known::new(), threads: 3, book: None };
     let t = turns(&w, &[&pcm], &|| false).unwrap().remove(0);
     assert_eq!(f.blocks.load(Ordering::SeqCst), 5);
     let v: Vec<usize> = t.iter().map(|t| t.voice).collect();
@@ -237,6 +237,73 @@ fn cancel_stops_the_voices_too() {
     assert!(s.transcript().is_none());
 }
 
+fn person_print(p: usize) -> Group {
+    Group { seconds: 20.0, print: (0..10).map(|i| f32::from(u8::from(i == p))).collect() }
+}
+
+fn with_book(s: &mut Session, book: Option<&Book>) -> Saved {
+    let w = Work { voices: fake(), known: &Known::new(), threads: 3, book };
+    transcribe_voices(s, &mut Text, Some(&mut Loud), Some(&w), &opts(), None, &Control::default(), &mut |_| {}).unwrap()
+}
+
+#[test]
+fn people_already_known_have_their_name() {
+    let mut b = Book::default();
+    b.learn("Nicolas", false, "before", &person_print(0));
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = meeting(dir.path(), Some(&talk(&[(2, 10.0), (0, 10.0), (3, 10.0)])), None);
+    let r = with_book(&mut s, Some(&b));
+    // the others are numbered without a gap
+    assert_eq!(said(&r), ["Intervenant 1: p2", "Nicolas: p0", "Intervenant 2: p3"]);
+    let kept = book::heard(&s.folder);
+    assert_eq!(kept.keys().collect::<Vec<_>>(), ["Intervenant 1", "Intervenant 2", "Nicolas"]);
+    assert!((kept["Nicolas"].seconds - 10.0).abs() < 0.5 && kept["Nicolas"].print[0] > 0.99);
+    // no book: nobody is named, and the fingerprints go
+    let r = with_book(&mut s, None);
+    assert_eq!(said(&r), ["Intervenant 1: p2", "Intervenant 2: p0", "Intervenant 3: p3"]);
+    assert!(!s.folder.join(book::FILE).exists());
+}
+
+#[test]
+fn alone_on_the_call_someone_known_has_their_name() {
+    // the names only: the echo removal changes the level of these tones
+    let names = |r: &Saved| r.segments.iter().map(|g| g.speaker.clone()).collect::<BTreeSet<_>>();
+    let want = |n: &[&str]| n.iter().map(|x| x.to_string()).collect::<BTreeSet<_>>();
+    let mut b = Book::default();
+    b.learn("Nicolas", false, "before", &person_print(0));
+    b.learn("Marc", false, "before", &person_print(1));
+    b.learn("Moi", true, "", &person_print(2));
+    let dir = tempfile::tempdir().unwrap();
+    // alone at the microphone is the user, even if they sound like Marc
+    let (far, near) = (talk(&[(0, 12.0), (9, 14.0)]), talk(&[(9, 13.0), (1, 12.0), (9, 1.0)]));
+    let mut s = meeting(dir.path(), Some(&far), Some(&near));
+    assert_eq!(names(&with_book(&mut s, Some(&b))), want(&["Nicolas", "Moi"]));
+    // so nobody on the call is the user
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = meeting(dir.path(), Some(&talk(&[(2, 12.0), (9, 14.0)])), Some(&near));
+    assert_eq!(names(&with_book(&mut s, Some(&b))), want(&["Autres", "Moi"]));
+    // several around the microphone: the user is one of them
+    let dir = tempfile::tempdir().unwrap();
+    let room = talk(&[(9, 13.0), (2, 12.0), (3, 12.0)]);
+    let mut s = meeting(dir.path(), Some(&talk(&[(0, 12.0), (9, 25.0)])), Some(&room));
+    assert_eq!(names(&with_book(&mut s, Some(&b))), want(&["Nicolas", "Moi", "Intervenant 1 (salle)"]));
+}
+
+#[test]
+fn the_user_records_their_voice_alone() {
+    let take = |mic: Option<&[f32]>| {
+        let dir = tempfile::tempdir().unwrap();
+        let s = meeting(dir.path(), Some(&talk(&[(9, 16.0)])), mic);
+        let w = Work { voices: fake(), known: &Known::new(), threads: 2, book: None };
+        alone(&w, &s, &Control::default()).unwrap()
+    };
+    let v = take(Some(&talk(&[(1, 14.0), (9, 2.0)]))).unwrap();
+    assert!(v.print[1] > 0.99 && v.seconds > 13.0);
+    assert_eq!(take(Some(&talk(&[(1, 3.0), (9, 13.0)]))), None, "hardly spoke");
+    assert_eq!(take(Some(&talk(&[(1, 9.0), (3, 7.0)]))), None, "two people");
+    assert_eq!(take(None), None);
+}
+
 /// Whisper fails: no need to listen to the rest.
 #[test]
 fn whisper_failing_ends_the_voices() {
@@ -269,7 +336,7 @@ fn whisper_failing_ends_the_voices() {
     let dir = tempfile::tempdir().unwrap();
     let mut s = meeting(dir.path(), Some(&talk(&[(2, 1200.0)])), None);
     let f = fake();
-    let w = Work { voices: &Slow(f), known: &Known::new(), threads: 1 };
+    let w = Work { voices: &Slow(f), known: &Known::new(), threads: 1, book: None };
     let ctl = Control::default();
     let r = transcribe_voices(&mut s, &mut Broken(f), None, Some(&w), &opts(), None, &ctl, &mut |_| {});
     assert_eq!(r.unwrap_err().to_string(), "panne");
@@ -320,7 +387,7 @@ fn during_the_recording(wanted: bool) {
     assert_eq!(f.blocks.load(Ordering::SeqCst), n, "the last block may still change");
     assert_eq!(heard.voices.len(), n);
     let g = fake();
-    let w = Work { voices: g, known: &heard.voices, threads: 3 };
+    let w = Work { voices: g, known: &heard.voices, threads: 3, book: None };
     let ctl = Control::default();
     let with = transcribe_voices(&mut s, &mut Text, Some(&mut Loud), Some(&w), &opts(), None, &ctl, &mut |_| {});
     assert_eq!(g.blocks.load(Ordering::SeqCst), 5 - n);
@@ -369,8 +436,9 @@ fn plays_the_program() {
 fn the_program_answers_like_the_models() {
     let pcm = talk(&[(1, 30.0), (0, 90.0), (2, 60.0), (1, 60.0), (0, 40.0), (2, 200.0)]);
     let known = Known::new();
-    let far = turns(&Work { voices: &program("works"), known: &known, threads: 2 }, &[&pcm], &|| false).unwrap();
-    let near = turns(&Work { voices: fake(), known: &known, threads: 2 }, &[&pcm], &|| false).unwrap();
+    let far =
+        turns(&Work { voices: &program("works"), known: &known, threads: 2, book: None }, &[&pcm], &|| false).unwrap();
+    let near = turns(&Work { voices: fake(), known: &known, threads: 2, book: None }, &[&pcm], &|| false).unwrap();
     assert_eq!(far, near);
     assert_eq!(near[0].len(), 6 + 4, "cut where a block ends");
 }
@@ -379,7 +447,7 @@ fn the_program_answers_like_the_models() {
 fn a_program_that_fails_says_so() {
     let pcm = talk(&[(1, 5.0)]);
     let go = |how| {
-        let w = Work { voices: &program(how), known: &Known::new(), threads: 1 };
+        let w = Work { voices: &program(how), known: &Known::new(), threads: 1, book: None };
         turns(&w, &[&pcm], &|| false).unwrap_err().to_string()
     };
     assert_eq!(go("fails"), "modèle cassé");
@@ -390,7 +458,7 @@ fn a_program_that_fails_says_so() {
 fn cancel_does_not_wait_for_the_program() {
     let pcm = talk(&[(1, 5.0)]);
     let t = Instant::now();
-    let w = Work { voices: &program("sleeps"), known: &Known::new(), threads: 1 };
+    let w = Work { voices: &program("sleeps"), known: &Known::new(), threads: 1, book: None };
     let e = turns(&w, &[&pcm], &|| t.elapsed() > Duration::from_millis(500)).unwrap_err();
     assert!(e.is::<Cancelled>(), "{e:#}");
     assert!(t.elapsed() < Duration::from_secs(10));

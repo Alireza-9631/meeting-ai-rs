@@ -111,3 +111,6 @@ merging speakers on the page.
 - [ ] **B2. « Merci. » on a silent microphone** (same recording, 02:34):
   probably invented by Whisper, to confirm with the user. Not a phrase to remove
   everywhere: people do say it.
+- [x] **B3. The user's own voice, and voices known from one meeting to the
+  next**: done on 23 December (decisions.md section 29). Not published yet; the
+  user's voice is still to try with their microphone.

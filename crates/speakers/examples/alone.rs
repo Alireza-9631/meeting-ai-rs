@@ -12,7 +12,7 @@ use transcribe::voices::{threads, turns, Known, Work};
 fn main() -> anyhow::Result<()> {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let models = speakers::Models::in_dir(Path::new(&a[0])).expect("the two models");
-    let w = Work { voices: &models, known: &Known::new(), threads: threads() };
+    let w = Work { voices: &models, known: &Known::new(), threads: threads(), book: None };
     let pcm = audio::decode_16k_mono(Path::new(&a[1]))?;
     let truth: serde_json::Value = serde_json::from_slice(&std::fs::read(&a[2])?)?;
     let (mut one, mut all) = (0, 0);

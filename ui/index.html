@@ -221,6 +221,7 @@
         <span></span><label class="check"><input type="checkbox" id="sWarn">Prévenir si la sortie et le micro sont le même casque</label>
         <span></span><label class="check"><input type="checkbox" id="sAhead">Transcrire dès l'enregistrement, pour moins attendre à la fin</label>
         <span></span><label class="check"><input type="checkbox" id="sVoices">Distinguer les voix (Intervenant 1, Intervenant 2…), à renommer dans la réunion</label>
+        <span></span><label class="check"><input type="checkbox" id="sRemember">Reconnaître les voix déjà nommées dans les prochaines réunions</label>
       </div>
       <p class="sub small">Les périphériques se choisissent sur la page Enregistrer.</p>
 
@@ -246,6 +247,13 @@
       <div class="actions"><button class="btn primary" id="setSave" type="submit">Enregistrer les réglages</button><button class="btn" id="setUndo" type="button">Annuler les modifications</button></div>
     </form>
 
+    <h2 class="sect">Voix connues</h2>
+    <p class="sub small">Une empreinte de la voix, gardée sur ce PC seulement, sert à nommer la personne dans les prochaines réunions. Prévenez les personnes concernées. Supprimer une voix d'ici ne change pas les réunions déjà transcrites.</p>
+    <ul class="voices" id="vList"></ul>
+    <div class="track" id="vMeterRow" hidden><span class="name">Micro</span><div class="meter" id="vMeter"></div></div>
+    <p class="sub" id="vHint" role="status"></p>
+    <div class="actions"><button class="btn" id="vMe">Enregistrer ma voix</button><button class="btn" id="vStop" hidden>Arrêter</button></div>
+
     <h2 class="sect">Dossiers</h2>
     <div class="form folders">
       <span>Enregistrements</span><div class="inline"><code id="sRecDir"></code><button class="btn" id="sRecPick"><svg><use href="#i-folder"/></svg>Changer…</button></div>
@@ -261,7 +269,7 @@
 <div class="toasts" id="toasts" aria-live="polite"></div>
 <dialog id="ask"><h2 id="askTitle"></h2><p id="askText"></p><div class="actions end"><button class="btn" id="askNo"></button><button class="btn primary" id="askYes"></button></div></dialog>
 <dialog id="aboutDlg" aria-labelledby="aboutTitle"><h2 id="aboutTitle">Participants et noms</h2><label for="dPeople">Participants, avec leur rôle</label><textarea id="dPeople" rows="4" maxlength="1000"></textarea><label for="dWords">Autres noms et mots à bien écrire</label><textarea id="dWords" rows="3" maxlength="1000"></textarea><p class="sub" id="dHint">Ils servent au prochain compte-rendu. La transcription ne change pas.</p><div class="actions end"><button class="btn" id="dCancel">Annuler</button><button class="btn" id="dRewrite">Enregistrer et refaire le compte-rendu</button><button class="btn primary" id="dSave">Enregistrer</button></div></dialog>
-<dialog id="nameDlg" aria-labelledby="nameTitle"><h2 id="nameTitle"></h2><label class="sub" for="nameInput" id="nameLabel"></label><input type="text" id="nameInput" autocomplete="off" spellcheck="false"><p class="sub" id="nameHint"></p><div class="actions end"><button class="btn" id="nameNo">Annuler</button><button class="btn primary" id="nameYes">Renommer</button></div></dialog>
+<dialog id="nameDlg" aria-labelledby="nameTitle"><h2 id="nameTitle"></h2><label class="sub" for="nameInput" id="nameLabel"></label><input type="text" id="nameInput" autocomplete="off" spellcheck="false"><p class="sub" id="nameHint"></p><label class="check" id="nameKeepRow" hidden><input type="checkbox" id="nameKeep">Reconnaître cette voix dans les prochaines réunions</label><div class="actions end"><button class="btn" id="nameNo">Annuler</button><button class="btn primary" id="nameYes">Renommer</button></div></dialog>
 <script src="bridge.js"></script>
 <script src="markdown.js"></script>
 <script src="app.js"></script>

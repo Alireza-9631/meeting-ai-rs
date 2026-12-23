@@ -14,7 +14,7 @@ use transcribe::voices::{threads, turns, Known, Turn, Work};
 fn main() -> anyhow::Result<()> {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let models = speakers::Models::in_dir(Path::new(&a[0])).expect("the two models");
-    let w = Work { voices: &models, known: &Known::new(), threads: threads() };
+    let w = Work { voices: &models, known: &Known::new(), threads: threads(), book: None };
     let mut found: Vec<Turn> = Vec::new();
     for f in &a[1..] {
         if f.ends_with(".json") {

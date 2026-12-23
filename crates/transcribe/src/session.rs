@@ -11,7 +11,7 @@ use meetingai_core::text::{render_segments, srt_time, Segment};
 use meetingai_core::Session;
 use serde_json::{json, Value};
 
-use crate::voices::{name_lines, turns, Names, Work};
+use crate::voices::{book, name_lines, people, Names, People, Work};
 use crate::{merge, track_pieces, Asr, Cancelled, Control, Event, NoSpeech, Options, Vad, RATE};
 
 /// A hand-edited transcript is copied to `transcript.edited.json` (then
@@ -95,7 +95,7 @@ pub fn transcribe_voices(
     }
     s.update([("active", json!("asr"))]);
     let r = run(&tracks, asr, vad, voices, opts, ctl, on_event);
-    let (spk, mic) = match r {
+    let (spk, mic, voices) = match r {
         Ok(v) => v,
         Err(e) => {
             if e.is::<Cancelled>() {
@@ -114,6 +114,10 @@ pub fn transcribe_voices(
     if !s.save_transcript(&text, &serde_json::to_value(&merged)?) {
         bail!("Transcription non enregistrée dans le dossier de la réunion.");
     }
+    // the names in the transcript are new: so are their voices
+    if let Err(e) = book::keep_heard(&s.folder, &voices) {
+        log::warn!("voices of the meeting not kept: {e}");
+    }
     s.update([("active", Value::Null)]);
     let mut files = Vec::new();
     if let Some(x) = exports {
@@ -122,7 +126,8 @@ pub fn transcribe_voices(
     Ok(Saved { text, segments: merged, counts, exports: files, kept_edit })
 }
 
-type Tracks = (Vec<Segment>, Vec<Segment>);
+/// The lines of both tracks (Autres, Moi), and the voices to keep.
+type Tracks = (Vec<Segment>, Vec<Segment>, book::Heard);
 
 fn run(
     tracks: &meetingai_core::session::Tracks,
@@ -152,7 +157,7 @@ fn run(
         let (pcm, stop) = (&pcm, || ctl.cancelled() || over.load(Ordering::SeqCst));
         let who = voices.map(|w| {
             let tracks: Vec<&[f32]> = pcm.iter().map(|(_, p)| p.as_slice()).collect();
-            threads.spawn(move || turns(w, &tracks, &stop))
+            threads.spawn(move || people(w, &tracks, &stop))
         });
         // for the player, while Whisper works
         if let (Some(file), Some((_, p))) = (&tracks.mic, pcm.iter().find(|t| t.0 == "mic")) {
@@ -192,22 +197,52 @@ fn run(
             }
             None => Vec::new(),
         };
-        who.resize(heard.len(), Vec::new());
-        let (mut spk, mut mic, mut people) = (Vec::new(), Vec::new(), 0);
-        for ((key, speaker, pieces), turns) in heard.into_iter().zip(who) {
+        who.resize(heard.len(), People::default());
+        let book = voices.and_then(|w| w.book);
+        let known = recognised(book, &who, &heard, &opts.name_me);
+        let (mut spk, mut mic, mut numbered) = (Vec::new(), Vec::new(), 0);
+        let mut keep = book::Heard::new();
+        for (((key, speaker, pieces), who), known) in heard.into_iter().zip(who).zip(known) {
             // people around the mic, when there are others on the PC too
             let suffix = if key == "mic" && !spk.is_empty() { ROOM } else { "" };
-            let names = Names { alone: speaker, suffix };
-            let (lines, n) = name_lines(&pieces, &turns, opts.gap, &names, people + 1);
-            people += n;
+            let names = Names { alone: speaker, suffix, known: &known };
+            let named = name_lines(&pieces, &who.turns, opts.gap, &names, numbered + 1);
+            numbered += named.numbered;
+            if book.is_some() {
+                let voice = |(n, v): (String, usize)| Some((n, who.voices.get(v)?.clone()));
+                keep.extend(named.names.into_iter().filter_map(voice));
+            }
             if key == "spk" {
-                spk = lines;
+                spk = named.lines;
             } else {
-                mic = lines;
+                mic = named.lines;
             }
         }
-        Ok((spk, mic))
+        Ok((spk, mic, keep))
     })
+}
+
+/// The name of each voice of each track, if it is someone known. Alone at
+/// the microphone is the user, whoever it sounds like.
+fn recognised(
+    book: Option<&book::Book>,
+    who: &[People],
+    heard: &[(&str, &String, Vec<crate::Piece>)],
+    me: &str,
+) -> Vec<Vec<Option<String>>> {
+    let Some(book) = book else { return vec![Vec::new(); who.len()] };
+    let mine = |i: usize| heard[i].0 == "mic" && who[i].voices.len() == 1 && !heard[i].2.is_empty();
+    let user = (0..who.len()).find(|&i| mine(i));
+    let tracks: Vec<&[crate::voices::Group]> =
+        (0..who.len()).map(|i| if Some(i) == user { &[][..] } else { &who[i].voices[..] }).collect();
+    let mut out = book.recognise(&tracks, me);
+    if user.is_some() {
+        // they are on their own track already
+        out.iter_mut().flatten().filter(|n| n.as_deref() == Some(me)).for_each(|n| *n = None);
+    }
+    let n = out.iter().flatten().flatten().count();
+    log::info!("voices recognised: {n}, among {} people known", book.people().count());
+    out
 }
 
 /// « Intervenant 3 (salle) »: one of several people around the microphone.

@@ -27,7 +27,7 @@ use recorder::{same_headset, Clock, Device, RealClock, Recorder, StartError, Sto
 use serde_json::{json, Map, Value};
 use summary::Llm;
 use transcribe::ahead::{Ahead, Heard, Recall};
-use transcribe::voices::{self, Voices};
+use transcribe::voices::{self, Book, Voices};
 use transcribe::{Asr, Control, Vad};
 
 pub mod api;
@@ -157,6 +157,8 @@ struct Inner {
     ctl: Control,
     answer: Mutex<Option<bool>>,
     answered: Condvar,
+    /// One change of the voice book at a time.
+    book: Mutex<()>,
 }
 
 /// The engine; clones share it.
@@ -201,6 +203,7 @@ impl Engine {
             ctl: Control::default(),
             answer: Mutex::new(None),
             answered: Condvar::new(),
+            book: Mutex::new(()),
         }))
     }
 
@@ -291,6 +294,38 @@ impl Engine {
             return false;
         }
         true
+    }
+
+    // ---------------------------------------------------- voices known
+
+    /// The people whose voice is known (`transcribe::voices::book`).
+    pub fn voice_book(&self) -> Book {
+        self.0.config_path.as_deref().map_or_else(Book::default, |c| Book::load(&voices::book::beside(c)))
+    }
+
+    /// Changes the voice book; None if it could not be saved.
+    pub fn change_voices<T>(&self, change: impl FnOnce(&mut Book) -> T) -> Option<T> {
+        let path = voices::book::beside(self.0.config_path.as_deref()?);
+        let _one = self.0.book.lock().unwrap_or_else(|e| e.into_inner());
+        let mut b = Book::load(&path);
+        let before = b.clone();
+        let r = change(&mut b);
+        if b == before {
+            return Some(r);
+        }
+        match b.save(&path) {
+            Ok(()) => Some(r),
+            Err(e) => {
+                log::error!("voice book not saved: {e}");
+                None
+            }
+        }
+    }
+
+    /// Voices are recognised from one meeting to the next.
+    pub fn remembers(&self) -> bool {
+        let st = self.st();
+        flag(&st.settings, "separate_voices") && flag(&st.settings, "remember_voices")
     }
 
     // --------------------------------------------------------- reading
@@ -657,14 +692,80 @@ impl Engine {
         true
     }
 
-    fn trial_run(
+    /// Records the user alone for `length` in a folder made in `tmp`, takes
+    /// the fingerprint of their voice for the voice book, then deletes the
+    /// recording. Events: `me_level`, then `me_done`. False if it could not
+    /// start.
+    pub fn learn_me(&self, length: Duration, tmp: &Path) -> bool {
+        if !self.remembers() || !self.claim(Phase::Busy) {
+            return false;
+        }
+        let Some((spk, mic, settings)) = self.chosen_devices() else {
+            self.idle();
+            return false;
+        };
+        self.0.ctl.cancel.store(false, Ordering::SeqCst);
+        self.0.ctl.pause.store(false, Ordering::SeqCst);
+        self.status("Enregistrement de votre voix…", "accent", true);
+        let (me, tmp) = (self.clone(), tmp.to_path_buf());
+        std::thread::spawn(move || {
+            let dir = tmp.join(format!("meetingai-voix-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            let done = match me.learn_me_run(&dir, &spk, mic.as_deref(), &settings, length) {
+                Ok(()) => json!({"ok": true}),
+                Err(e) if me.is_cancel(&e) => json!({"ok": false, "cancelled": true}),
+                Err(e) => {
+                    log::error!("own voice: {e:#}");
+                    json!({"ok": false, "error": format!("{e:#}")})
+                }
+            };
+            if let Err(e) = std::fs::remove_dir_all(&dir) {
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    log::warn!("voice recording not removed: {e}");
+                }
+            }
+            me.emit("me_done", done);
+            me.status("Prêt", "ok", false);
+            me.idle();
+        });
+        true
+    }
+
+    fn learn_me_run(
         &self,
         dir: &Path,
         spk: &str,
         mic: Option<&str>,
         settings: &Settings,
         length: Duration,
-    ) -> Result<Value> {
+    ) -> Result<()> {
+        if mic.is_none() {
+            bail!("Aucun micro : branchez-en un pour enregistrer votre voix.");
+        }
+        let Some(models) = self.0.back.voices() else { bail!("Les modèles de voix sont absents.") };
+        let (s, _) = self.record_for(dir, spk, mic, settings, length, "me_level")?;
+        self.status("Reconnaissance de votre voix…", "accent", true);
+        let known = voices::Known::new();
+        let w = voices::Work { voices: models.as_ref(), known: &known, threads: voices::threads(), book: None };
+        let Some(voice) = voices::alone(&w, &s, &self.0.ctl)? else {
+            bail!("Votre voix n'a pas été assez entendue, ou pas seule. Recommencez en parlant sans arrêt, au calme.");
+        };
+        let name = text(settings, "name_me").to_string();
+        self.change_voices(|b| b.learn(&name, true, "", &voice))
+            .ok_or_else(|| anyhow::anyhow!("Votre voix n'a pas pu être gardée."))
+    }
+
+    /// Records for `length` in `dir`, with an event for the levels about 10
+    /// times a second; returns the recording and the peaks (Autres, Moi).
+    fn record_for(
+        &self,
+        dir: &Path,
+        spk: &str,
+        mic: Option<&str>,
+        settings: &Settings,
+        length: Duration,
+        event: &str,
+    ) -> Result<(Session, [f32; 2])> {
         let (out, inp) = self.0.back.open(spk, mic);
         let has_mic = inp.is_some();
         let cfg = recorder::Config::from_settings(settings);
@@ -676,14 +777,27 @@ impl Engine {
             std::thread::sleep(Duration::from_millis(100));
             let [s, m] = rec.levels();
             peak = [peak[0].max(s), peak[1].max(m)];
-            self.emit("trial_level", json!({"others": s, "me": has_mic.then_some(m)}));
+            self.emit(event, json!({"others": s, "me": has_mic.then_some(m)}));
         }
         let outcome = rec.stop(None, false)?;
         self.checkpoint()?;
         if !outcome.ok {
             bail!("Aucun son enregistré.");
         }
-        let mut s = Session::load(&outcome.folder).ok_or_else(|| anyhow::anyhow!("essai illisible"))?;
+        let s = Session::load(&outcome.folder).ok_or_else(|| anyhow::anyhow!("enregistrement illisible"))?;
+        Ok((s, peak))
+    }
+
+    fn trial_run(
+        &self,
+        dir: &Path,
+        spk: &str,
+        mic: Option<&str>,
+        settings: &Settings,
+        length: Duration,
+    ) -> Result<Value> {
+        let has_mic = mic.is_some();
+        let (mut s, peak) = self.record_for(dir, spk, mic, settings, length, "trial_level")?;
         self.status("Essai : transcription…", "accent", true);
         let (mut asr, mut vad) = self.0.back.load_asr(settings, &mut |m| self.toast(&m, "warn"))?;
         let opts = transcribe::Options::from_config(settings);
@@ -993,8 +1107,13 @@ impl Engine {
             let opts = transcribe::Options::from_config(settings);
             let known = heard.voices.clone();
             let voices = self.0.back.voices().filter(|_| opts.voices);
-            let voices =
-                voices.as_deref().map(|v| voices::Work { voices: v, known: &known, threads: voices::threads() });
+            let book = self.remembers().then(|| self.voice_book());
+            let voices = voices.as_deref().map(|v| voices::Work {
+                voices: v,
+                known: &known,
+                threads: voices::threads(),
+                book: book.as_ref(),
+            });
             let mut recall = Recall::new(asr.as_mut(), heard);
             let exports = transcribe::session::Exports::from_config(settings);
             let mut shown = -1i64;

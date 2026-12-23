@@ -15,12 +15,13 @@ use meetingai_core::config::{Get, PROMPT_PRESETS};
 use meetingai_core::editing::{self as e, EditError, MeetingView};
 use meetingai_core::{library, paths, Session};
 use serde_json::{json, Value};
+use transcribe::voices::book;
 
 use crate::models::{part, Models};
 use crate::{Engine, Phase, LANGUAGES, MODES};
 
 /// The only names the page may call.
-pub const COMMANDS: [&str; 33] = [
+pub const COMMANDS: [&str; 36] = [
     "state",
     "poll",
     "start",
@@ -54,6 +55,9 @@ pub const COMMANDS: [&str; 33] = [
     "cancel_download",
     "delete_model",
     "trial",
+    "voices",
+    "forget_voice",
+    "learn_me",
 ];
 
 /// The longest name for « Moi » / « Autres », and the longest prompt.
@@ -65,6 +69,8 @@ pub const WORDS_MAX: usize = 2000;
 pub const AUTOSTOP_MAX: i64 = 720;
 /// The device test of the first-launch assistant.
 pub const TRIAL: std::time::Duration = std::time::Duration::from_secs(8);
+/// The recording of the user's own voice lasts this many trials.
+const OWN_VOICE: u32 = 2;
 
 /// The window's side.
 pub trait Host: Send + Sync {
@@ -207,7 +213,7 @@ impl Api {
                 Value::Null
             }
             "meetings" => serde_json::to_value(library::meetings(&en.root())).unwrap_or(json!([])),
-            "meeting" => arg(args, 0).and_then(|id| e::view(&en.root(), id)).map_or(Value::Null, |v| json!(v)),
+            "meeting" => arg(args, 0).map_or(Value::Null, |id| self.meeting(id)),
             "resume" => json!(arg(args, 0).is_some_and(|id| en.resume(id))),
             "dismiss" => json!(arg(args, 0).is_some_and(|id| en.dismiss(id))),
             "import_audio" => json!(self.import_audio()),
@@ -230,10 +236,7 @@ impl Api {
             }),
             "save_summary" => self
                 .edit(args, |s, a| e::save_minutes(s, arg(a, 0).ok_or(EditError::Invalid)?, arg(a, 1).unwrap_or(""))),
-            "rename_speaker" => self.edit(args, |s, a| {
-                let (old, new) = (arg(a, 0).ok_or(EditError::Invalid)?, arg(a, 1).ok_or(EditError::Invalid)?);
-                e::rename_speaker(s, old, new, arg(a, 2).unwrap_or(""))
-            }),
+            "rename_speaker" => self.rename_speaker(args),
             "about" => self.edit(args, |s, a| {
                 e::set_about(s, arg(a, 0).ok_or(EditError::Invalid)?, arg(a, 1).ok_or(EditError::Invalid)?)
             }),
@@ -247,6 +250,16 @@ impl Api {
             "cancel_download" => json!(self.cancel_download()),
             "delete_model" => self.delete_model(arg(args, 0)),
             "trial" => json!(self.trial()),
+            "voices" => json!(en
+                .voice_book()
+                .people()
+                .map(|(name, me, n)| json!({"name": name, "me": me, "recordings": n}))
+                .collect::<Vec<_>>()),
+            "forget_voice" => {
+                let me = args.get(1) == Some(&Value::Bool(true));
+                json!(arg(args, 0).is_some_and(|n| en.change_voices(|b| b.forget(n, me)) == Some(true)))
+            }
+            "learn_me" => json!(self.learn_me()),
             _ => unreachable!("every command is handled"),
         })
     }
@@ -309,7 +322,60 @@ impl Api {
     /// A change under the meeting's lock ("busy" while the engine works on it).
     fn edit(&self, args: &[Value], change: impl FnOnce(&mut Session, &[Value]) -> e::Result<()>) -> Value {
         let Some(id) = arg(args, 0) else { return json!("missing") };
-        answer(e::edit(&self.engine.root(), id, |s| change(s, &args[1..])))
+        match answer(e::edit(&self.engine.root(), id, |s| change(s, &args[1..]))) {
+            Value::Object(_) => self.meeting(id),
+            code => code,
+        }
+    }
+
+    /// The meeting page. `voices`: the speakers whose voice can be
+    /// remembered when they are renamed.
+    fn meeting(&self, id: &str) -> Value {
+        let Some(view) = e::view(&self.engine.root(), id) else { return Value::Null };
+        let mut v = json!(view);
+        let folder = library::find(&self.engine.root(), id).filter(|_| self.engine.remembers()).map(|s| s.folder);
+        let heard = folder.map(|f| book::heard(&f)).unwrap_or_default();
+        v["voices"] = json!(heard.iter().filter(|h| h.1.seconds >= book::ENOUGH).map(|h| h.0).collect::<Vec<_>>());
+        v
+    }
+
+    /// `[meeting, old, new, revision, remember]`: with `remember`, the voice
+    /// is that person's in the next meetings too.
+    fn rename_speaker(&self, args: &[Value]) -> Value {
+        let remember = args.get(4) == Some(&Value::Bool(true));
+        self.edit(args, |s, a| {
+            let (old, new) = (arg(a, 0).ok_or(EditError::Invalid)?, arg(a, 1).ok_or(EditError::Invalid)?);
+            e::rename_speaker(s, old, new, arg(a, 2).unwrap_or(""))?;
+            // as the transcript has it: one line, trimmed
+            let new = new.split_whitespace().collect::<Vec<_>>().join(" ");
+            if new != old {
+                self.voice_renamed(s, old, &new, remember);
+            }
+            Ok(())
+        })
+    }
+
+    /// The transcript is renamed: what follows never fails the command.
+    fn voice_renamed(&self, s: &Session, old: &str, new: &str, remember: bool) {
+        let voice = book::rename_heard(&s.folder, old, new).unwrap_or_else(|e| {
+            log::warn!("voice not renamed: {e}");
+            None
+        });
+        if !self.engine.remembers() {
+            return;
+        }
+        let st = self.engine.settings();
+        let me = |n: &str| n == st.str("name_me");
+        // a name that says nothing of who it is
+        let nobody = new == st.str("name_others") || new.starts_with("Intervenant ");
+        let voice = voice.filter(|v| remember && !nobody && v.seconds >= book::ENOUGH);
+        self.engine.change_voices(|b| {
+            b.unlearn(old, me(old), &s.id());
+            b.unlearn(new, me(new), &s.id());
+            if let Some(v) = &voice {
+                b.learn(new, me(new), &s.id(), v);
+            }
+        });
     }
 
     // ------------------------------------------------------------ settings
@@ -329,6 +395,7 @@ impl Api {
             "warn_same_device": st.bool("warn_same_device"),
             "transcribe_ahead": st.bool("transcribe_ahead"),
             "separate_voices": st.bool("separate_voices"),
+            "remember_voices": st.bool("remember_voices"),
             "limits": {"name": NAME_MAX, "prompt": PROMPT_MAX, "words": WORDS_MAX, "autostop": AUTOSTOP_MAX},
         })
     }
@@ -358,6 +425,7 @@ impl Api {
                 "warn_same_device" => v.as_bool().map(|b| ("warn_same_device", json!(b))),
                 "transcribe_ahead" => v.as_bool().map(|b| ("transcribe_ahead", json!(b))),
                 "separate_voices" => v.as_bool().map(|b| ("separate_voices", json!(b))),
+                "remember_voices" => v.as_bool().map(|b| ("remember_voices", json!(b))),
                 _ => None,
             };
             match checked {
@@ -509,6 +577,11 @@ impl Api {
     fn trial(&self) -> bool {
         let d = self.download.lock().unwrap_or_else(|e| e.into_inner());
         d.is_none() && self.engine.trial(self.trial.0, &self.trial.1)
+    }
+
+    /// Records the user's voice for the voice book.
+    fn learn_me(&self) -> bool {
+        self.engine.learn_me(self.trial.0 * OWN_VOICE, &self.trial.1)
     }
 
     /// Deletes a model set (and any piece of a download): true, or an error

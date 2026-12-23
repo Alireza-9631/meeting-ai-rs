@@ -88,7 +88,14 @@ fn main() -> Result<()> {
     // --voices <folder of meetingai-voices>: also who speaks
     let models = flag(&a, "--voices").and_then(|d| voices::remote::Remote::in_app(&PathBuf::from(d)));
     let known = voices::Known::new();
-    let w = models.as_ref().map(|m| voices::Work { voices: m, known: &known, threads: voices::threads() });
+    // --book <voices.json>: the people already known
+    let book = flag(&a, "--book").map(|b| voices::Book::load(&PathBuf::from(b)));
+    let w = models.as_ref().map(|m| voices::Work {
+        voices: m,
+        known: &known,
+        threads: voices::threads(),
+        book: book.as_ref(),
+    });
     let r =
         transcribe_voices(
             &mut s,

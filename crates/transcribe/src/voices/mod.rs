@@ -20,9 +20,11 @@ use sha2::{Digest, Sha256};
 
 use crate::{lines, Cancelled, Piece, RATE};
 
+pub mod book;
 pub mod join;
 pub mod remote;
 
+pub use book::Book;
 pub use join::Group;
 
 /// Seconds in a block; a last block shorter than half of it goes with the
@@ -57,6 +59,9 @@ pub struct Work<'a> {
     pub known: &'a Known,
     /// Blocks worked on at the same time.
     pub threads: usize,
+    /// The people already known. None: no one is recognised, and the
+    /// meeting does not keep its fingerprints.
+    pub book: Option<&'a Book>,
 }
 
 /// Half of this PC's threads: about its real cores.
@@ -127,9 +132,22 @@ pub(crate) fn listen(
     })
 }
 
+/// The people of one track.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct People {
+    pub turns: Vec<Turn>,
+    /// Each voice, by the number its turns have.
+    pub voices: Vec<Group>,
+}
+
 /// Who speaks when in each track; the voices of two tracks are not compared.
 /// `stop` is asked now and then.
 pub fn turns(w: &Work<'_>, tracks: &[&[f32]], stop: &(dyn Fn() -> bool + Sync)) -> Result<Vec<Vec<Turn>>> {
+    Ok(people(w, tracks, stop)?.into_iter().map(|p| p.turns).collect())
+}
+
+/// The same, with the voices themselves.
+pub fn people(w: &Work<'_>, tracks: &[&[f32]], stop: &(dyn Fn() -> bool + Sync)) -> Result<Vec<People>> {
     let t = std::time::Instant::now();
     // the blocks of all tracks together, so that no thread waits
     let mut at = Vec::new();
@@ -155,14 +173,12 @@ pub fn turns(w: &Work<'_>, tracks: &[&[f32]], stop: &(dyn Fn() -> bool + Sync)) 
         turns.extend(b.turns.into_iter().map(|(s, e, g)| (from + s, from + e, first + g)));
     }
     let mut out = Vec::new();
-    let mut people = Vec::new();
     for (groups, turns) in found {
-        let voice = join::join(&groups);
-        people.push(voice.iter().max().map_or(0, |v| v + 1));
-        out.push(
-            turns.into_iter().filter_map(|(start, end, g)| Some(Turn { start, end, voice: *voice.get(g)? })).collect(),
-        );
+        let (voice, voices) = join::voices(&groups);
+        let turns = turns.into_iter().filter_map(|(start, end, g)| Some(Turn { start, end, voice: *voice.get(g)? }));
+        out.push(People { turns: turns.collect(), voices });
     }
+    let people: Vec<usize> = out.iter().map(|p| p.voices.len()).collect();
     log::info!(
         "voices per track: {people:?}, {:.1} s of work, {} of {} blocks heard during the recording",
         t.elapsed().as_secs_f64(),
@@ -170,6 +186,22 @@ pub fn turns(w: &Work<'_>, tracks: &[&[f32]], stop: &(dyn Fn() -> bool + Sync)) 
         at.len()
     );
     Ok(out)
+}
+
+/// The user's voice, from a short recording (a meeting folder) where they
+/// speak alone into the microphone. None: not enough speech, or not one
+/// person's.
+pub fn alone(w: &Work<'_>, s: &meetingai_core::Session, ctl: &crate::Control) -> Result<Option<Group>> {
+    let mut pcm = Vec::new();
+    for (key, path) in s.audio().iter() {
+        pcm.push((key, audio::decode_16k_mono(path)?));
+    }
+    crate::session::remove_echo(&mut pcm, ctl, &mut |_| {})?;
+    let Some((_, mic)) = pcm.iter().find(|t| t.0 == "mic") else { return Ok(None) };
+    let voices = people(w, &[mic], &|| ctl.cancelled())?.remove(0).voices;
+    let all: f32 = voices.iter().map(|v| v.seconds).sum();
+    log::info!("own voice: {} voice(s), {all:.1} s of speech", voices.len());
+    Ok(voices.into_iter().find(|v| v.seconds >= book::ENOUGH && v.seconds >= 0.8 * all))
 }
 
 /// The voice of each piece of text: the one that speaks most during it,
@@ -199,17 +231,22 @@ pub(crate) struct Names<'a> {
     pub alone: &'a str,
     /// Added to « Intervenant 3 »: which track it is.
     pub suffix: &'a str,
+    /// The voices recognised, by number.
+    pub known: &'a [Option<String>],
 }
 
-/// The lines of a track, cut where the voice changes. Voices are numbered
-/// in the order they are first heard, from `first`; returns how many.
-pub(crate) fn name_lines(
-    pieces: &[Piece],
-    turns: &[Turn],
-    gap: f64,
-    names: &Names<'_>,
-    first: usize,
-) -> (Vec<Segment>, usize) {
+/// The lines of a track.
+pub(crate) struct Named {
+    pub lines: Vec<Segment>,
+    /// How many « Intervenant » there are.
+    pub numbered: usize,
+    /// Each name used, and its voice.
+    pub names: Vec<(String, usize)>,
+}
+
+/// The lines of a track, cut where the voice changes. Voices not recognised
+/// are numbered in the order they are first heard, from `first`.
+pub(crate) fn name_lines(pieces: &[Piece], turns: &[Turn], gap: f64, names: &Names<'_>, first: usize) -> Named {
     let pieces: Vec<Piece> = pieces.iter().filter(|p| !p.text.trim().is_empty()).cloned().collect();
     let who = whose(&pieces, turns);
     let mut order: Vec<usize> = Vec::new();
@@ -218,17 +255,32 @@ pub(crate) fn name_lines(
             order.push(*w);
         }
     }
+    let known = |v: usize| names.known.get(v).cloned().flatten();
     if order.len() < 2 {
-        return (lines(&pieces, gap, names.alone), 0);
+        let v = order.first().copied();
+        let name = v.and_then(known).unwrap_or_else(|| names.alone.to_string());
+        let lines = lines(&pieces, gap, &name);
+        return Named { lines, numbered: 0, names: v.map(|v| (name, v)).into_iter().collect() };
     }
+    let mut numbered = 0;
+    let called: Vec<(String, usize)> = order
+        .iter()
+        .map(|&v| {
+            let name = known(v).unwrap_or_else(|| {
+                numbered += 1;
+                format!("Intervenant {}{}", first + numbered - 1, names.suffix)
+            });
+            (name, v)
+        })
+        .collect();
     let mut out = Vec::new();
     let mut i = 0;
     for run in who.chunk_by(|a, b| a == b) {
-        let n = first + order.iter().position(|v| *v == run[0]).unwrap_or(0);
-        out.extend(lines(&pieces[i..i + run.len()], gap, &format!("Intervenant {n}{}", names.suffix)));
+        let name = called.iter().find(|c| c.1 == run[0]).map_or(names.alone, |c| &c.0);
+        out.extend(lines(&pieces[i..i + run.len()], gap, name));
         i += run.len();
     }
-    (out, order.len())
+    Named { lines: out, numbered, names: called }
 }
 
 // ------------------------------------------------ from the helper to the app

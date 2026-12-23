@@ -191,6 +191,7 @@ fn main() {
         llm_file: Some(llm_file),
         ..Default::default()
     };
+    demo.voices.store(true, std::sync::atomic::Ordering::SeqCst);
     // MEETINGAI_DEMO_NO_MIC=1: a PC without a microphone
     if std::env::var_os("MEETINGAI_DEMO_NO_MIC").is_some() {
         demo.has_mic.store(false, std::sync::atomic::Ordering::SeqCst);

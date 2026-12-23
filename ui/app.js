@@ -261,10 +261,10 @@
       b.addEventListener("click", () => askName("Renommer l'intervenant",
         "Nom affiché dans la transcription", n, 40,
         "Remplace « " + n + " » partout. Un nom déjà présent réunit les deux.",
-        async v => {
-          const r = await edit("rename_speaker", n, v, S.meeting.rev);
+        async (v, keep) => {
+          const r = await edit("rename_speaker", n, v, S.meeting.rev, keep);
           if (r) { applyMeeting(r); toast("Intervenant renommé"); }
-        }));
+        }, (m.voices || []).includes(n)));
       return b;
     }));
   }
@@ -362,7 +362,10 @@
   }
 
   // Petite fenêtre pour un nom (réunion, intervenant).
-  function askName(title, label, value, max, hint, then) {
+  // voice : proposer aussi de reconnaître la voix plus tard
+  function askName(title, label, value, max, hint, then, voice) {
+    show("nameKeepRow", !!voice);
+    $("nameKeep").checked = !!voice;
     setText("nameTitle", title);
     setText("nameLabel", label);
     setText("nameHint", hint);
@@ -376,7 +379,7 @@
     const then = S.named;
     S.named = null;
     if ($("nameDlg").open) $("nameDlg").close();
-    if (ok && then) then($("nameInput").value);
+    if (ok && then) then($("nameInput").value, $("nameKeep").checked);
   }
 
   // -------------------------------------------------------------- lecteur
@@ -615,6 +618,7 @@
   async function openSettings() {
     const [st, set, models] = await Promise.all([call("state"), call("settings"), call("models")]);
     if (!st || !set) return;
+    drawVoices();
     SET.presets = set.presets;
     SET.limits = set.limits;
     options("sLanguage", st.languages, st.language, tongue);
@@ -629,6 +633,7 @@
                   autostop_min: set.autostop_min, warn_same_device: set.warn_same_device,
                   transcribe_ahead: set.transcribe_ahead,
                   separate_voices: set.separate_voices,
+                  remember_voices: set.remember_voices,
                   language: st.language, mode: st.mode };
     fillSettings(SET.saved);
     setText("sRecDir", set.record_dir);
@@ -645,6 +650,7 @@
     $("sWarn").checked = v.warn_same_device;
     $("sAhead").checked = v.transcribe_ahead;
     $("sVoices").checked = v.separate_voices;
+    $("sRemember").checked = v.remember_voices;
     $("sLanguage").value = v.language;
     $("sMode").value = v.mode;
     syncPreset();
@@ -659,6 +665,7 @@
              warn_same_device: $("sWarn").checked,
              transcribe_ahead: $("sAhead").checked,
              separate_voices: $("sVoices").checked,
+             remember_voices: $("sRemember").checked,
              language: $("sLanguage").value, mode: $("sMode").value };
   }
   function setDirty() {
@@ -678,7 +685,8 @@
                    language: ["sLanguage", "Langue inconnue."], mode: ["sMode", "Choix inconnu."],
                    warn_same_device: ["sWarn", "Valeur invalide."],
                    transcribe_ahead: ["sAhead", "Valeur invalide."],
-                   separate_voices: ["sVoices", "Valeur invalide."] };
+                   separate_voices: ["sVoices", "Valeur invalide."],
+                   remember_voices: ["sRemember", "Valeur invalide."] };
   function setError(key) {
     for (const k of Object.keys(FIELDS)) $(FIELDS[k][0]).classList.toggle("bad", k === key);
     if (!key) { show("setErr", false); return; }
@@ -709,6 +717,7 @@
     SET.saved = v;
     fillSettings(v);
     toast("Réglages enregistrés");
+    drawVoiceButtons();
     // la page Enregistrer montre aussi la langue et le choix d'après réunion
     options("language", [...$("sLanguage").options].map(o => o.value), v.language, tongue);
     $("mode").value = v.mode;
@@ -719,6 +728,56 @@
     for (const n of $("setForm").querySelectorAll("input, select, textarea, button")) n.disabled = busy;
     for (const id of ["sRecPick", "sOutPick"]) $(id).disabled = busy;
     drawModelButtons();
+    drawVoiceButtons();
+  }
+
+  // voix connues
+  const VO = { on: false, hist: [], known: false };
+  async function drawVoices() {
+    const list = await call("voices");
+    if (!list) return;
+    VO.known = list.some(v => v.me);
+    $("vList").replaceChildren(...list.map(v => {
+      const name = v.me ? SET.saved ? SET.saved.name_me : v.name : v.name;
+      const b = el("button", "link", "Supprimer");
+      b.setAttribute("aria-label", "Supprimer la voix de " + name);
+      b.addEventListener("click", () => ask("Supprimer la voix de « " + name + " » ?",
+        "Cette personne ne sera plus reconnue dans les prochaines réunions.", "Supprimer", "Garder",
+        async yes => {
+          if (!yes) return;
+          if (await call("forget_voice", v.name, v.me)) toast("Voix supprimée");
+          drawVoices();
+        }));
+      const li = el("li");
+      li.append(el("strong", "", name), el("span", "sub", v.me ? "votre voix"
+        : v.recordings > 1 ? v.recordings + " réunions" : "1 réunion"), b);
+      return li;
+    }));
+    if (!list.length) $("vList").append(el("li", "sub", "Aucune pour l'instant. Renommez un intervenant dans une réunion, ou enregistrez votre voix."));
+    drawVoiceButtons();
+  }
+  function drawVoiceButtons() {
+    const on = SET.saved && SET.saved.separate_voices && SET.saved.remember_voices;
+    $("vMe").disabled = S.phase !== "idle" || !on;
+    show("vMe", !VO.on);
+    show("vStop", VO.on);
+    show("vMeterRow", VO.on);
+    setText("vMe", VO.known ? "Enregistrer ma voix à nouveau" : "Enregistrer ma voix");
+    setText("vHint", VO.on ? "Parlez normalement, seul, sans vous arrêter, pendant 16 secondes : lisez un texte à voix haute, par exemple."
+      : on ? "" : "La reconnaissance des voix est désactivée dans les réglages ci-dessus.");
+  }
+  async function recordMe() {
+    VO.on = true;
+    VO.hist = [];
+    drawMeter("vMeter", VO.hist, 0);
+    drawVoiceButtons();
+    if (!await call("learn_me")) { VO.on = false; drawVoiceButtons(); }
+  }
+  function meDone(d) {
+    VO.on = false;
+    if (d.ok) toast("Votre voix sera reconnue");
+    else if (!d.cancelled) toast(d.error || "Votre voix n'a pas été enregistrée.", "err");
+    drawVoices();
   }
   async function pickFolder(which, out) {
     const p = await call("pick_folder", which);
@@ -940,6 +999,8 @@
     device_refused: () => { if (S.page === "welcome") show("wConflict", true); else go("record"); },
     trial_level: trialLevel,
     trial_done: trialDone,
+    me_level: d => drawMeter("vMeter", VO.hist, d.me || 0),
+    me_done: meDone,
     confirm_close: d => ask(
       d.phase === "recording" ? "Un enregistrement est en cours" : "Un traitement est en cours",
       "Si vous fermez, le travail s'arrête. Vous pourrez le reprendre à la prochaine ouverture.",
@@ -988,7 +1049,7 @@
   }
 
   function wire() {
-    for (const id of ["m-mic", "m-spk", "wm-mic", "wm-spk"])
+    for (const id of ["m-mic", "m-spk", "wm-mic", "wm-spk", "vMeter"])
       for (let i = 0; i < BARS; i++) $(id).append(el("i"));
     for (const b of document.querySelectorAll("[data-go]"))
       b.addEventListener("click", () => go(b.dataset.go));
@@ -1039,6 +1100,8 @@
     on("dCancel", () => $("aboutDlg").close());
     on("dSave", () => saveAbout(false));
     on("dRewrite", () => saveAbout(true));
+    on("vMe", recordMe);
+    on("vStop", () => call("cancel"));
     on("nameYes", () => named(true));
     on("nameNo", () => named(false));
     $("nameInput").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); named(true); } });
