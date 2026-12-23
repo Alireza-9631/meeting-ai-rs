@@ -96,7 +96,8 @@ arrière, lanceur, installateur, licences ; installation 0.1.0, mise à jour
 empreinte de voix par prise de parole, section 28) publiée le 23 décembre ; 0.1.6
 (voix connues d'une réunion à l'autre, section 29) publiée le 23 décembre ; 0.1.7 (bouton
 « Transcrire à nouveau ») publiée le 23 décembre ; 0.1.8 (copier,
-export Word, section 30) publiée le 23 décembre. Signature du code
+export Word, section 30) publiée le 23 décembre ; 0.1.9 (supprimer,
+chercher et questionner les réunions, sections 31 à 33) publiée le 23 décembre. Signature du code
 non faite (certificat payant). Idées : `docs/todo.md`.
 
 M0 fait sur le PC DE BUREAU (19 décembre, réunion de 25 min en français) :

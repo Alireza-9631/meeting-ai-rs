@@ -3,8 +3,7 @@
 From the M0 run on the desktop (25 min meeting: transcription 20.8 s,
 minutes 9.6 s). State on 23 December: Quality and Speed are done and
 published (0.1.6), except S3, measured and not worth building. Everyday use:
-F1 is published (0.1.8); F2, F3 and F4 are written and tested, to publish as
-0.1.9. What is left to do is in the beta, at the end.
+F1 is published in 0.1.8, F2, F3 and F4 in 0.1.9. What is left to do is in the beta, at the end.
 
 ## Quality
 
@@ -77,13 +76,13 @@ changed app, TechTarget, Zapier): the core is there, these are missing.
 - [x] **F1. Copy and Word export**: done on 23 December (decisions.md section
   30). Published in 0.1.8.
 - [x] **F2. Delete a meeting** from the app, and an optional clean-up of old
-  audio (off unless asked): done on 23 December (decisions.md section 31). For
-  0.1.9.
+  audio (off unless asked): done on 23 December (decisions.md section 31).
+  Published in 0.1.9.
 - [x] **F3. Search inside the meetings**: transcripts and minutes, not only the
-  title and date: done on 23 December (decisions.md section 32). For 0.1.9.
+  title and date: done on 23 December (decisions.md section 32). Published in 0.1.9.
 - [x] **F4. Ask questions about a meeting**, with links to the passages, using
   the summary model already installed: done on 23 December (decisions.md
-  section 33). For 0.1.9.
+  section 33). Published in 0.1.9.
 
 Later, maybe: a list of all actions, calendar link, translated minutes.
 
