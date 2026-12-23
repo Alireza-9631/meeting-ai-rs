@@ -97,7 +97,10 @@ empreinte de voix par prise de parole, section 28) publiée le 23 décembre ; 0.
 (voix connues d'une réunion à l'autre, section 29) publiée le 23 décembre ; 0.1.7 (bouton
 « Transcrire à nouveau ») publiée le 23 décembre ; 0.1.8 (copier,
 export Word, section 30) publiée le 23 décembre ; 0.1.9 (supprimer,
-chercher et questionner les réunions, sections 31 à 33) publiée le 23 décembre. Signature du code
+chercher et questionner les réunions, sections 31 à 33) publiée le 23 décembre ; 0.2.0
+(actions, textes tirés du compte-rendu, question à toutes les réunions, notes,
+modèles, dossiers, sections 34 à 37) publiée le 23 décembre. L'utilisateur
+l'essaiera en réunion après les vacances. Signature du code
 non faite (certificat payant). Idées : `docs/todo.md`.
 
 M0 fait sur le PC DE BUREAU (19 décembre, réunion de 25 min en français) :

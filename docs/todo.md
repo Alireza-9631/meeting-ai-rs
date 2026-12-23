@@ -3,7 +3,7 @@
 From the M0 run on the desktop (25 min meeting: transcription 20.8 s,
 minutes 9.6 s). State on 23 December: Quality and Speed are done and
 published (0.1.6), except S3, measured and not worth building. Everyday use:
-F1 is published in 0.1.8, F2, F3 and F4 in 0.1.9. What is left to do is in the beta, at the end.
+F1 is published in 0.1.8, F2, F3 and F4 in 0.1.9, F5 to F10 in 0.2.0. What is left to do is in the beta, at the end.
 
 ## Quality
 
@@ -88,15 +88,15 @@ From 23 December the user wants the app as rich as possible before trying it at
 work after the holidays:
 
 - [x] **F5. Actions of every meeting** on one page, to tick: done on 23 December
-  (decisions.md section 34). Not published.
+  (decisions.md section 34). Published in 0.2.0.
 - [x] **F6. Follow-up e-mail, short summary, translated minutes**: done on 23
-  December (decisions.md section 35). Not published.
+  December (decisions.md section 35). Published in 0.2.0.
 - [x] **F7. Ask a question to all the meetings**, not only one.
 - [x] **F8. Notes typed during the recording**, given to the minutes.
 - [x] **F9. The user's own templates of minutes**, chosen for each meeting.
 - [x] **F10. Folders or labels** to sort the meetings (by client, by project).
 
-F7 to F10: done on 23 December (decisions.md sections 36 and 37). Not published.
+F7 to F10: done on 23 December (decisions.md sections 36 and 37). Published in 0.2.0.
 
 Later, maybe: calendar link.
 
