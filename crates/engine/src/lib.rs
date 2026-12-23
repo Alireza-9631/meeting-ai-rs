@@ -378,6 +378,7 @@ impl Engine {
             "mode": mode_key(&st.settings), "language": text(&st.settings, "language"),
             "languages": LANGUAGES, "conflict": conflict,
             "marks": if recording { st.marks } else { 0 }, "lost": lost,
+            "notes": st.recorder.as_ref().filter(|_| recording).map(|r| r.notes()).unwrap_or_default(),
         })
     }
 
@@ -412,6 +413,9 @@ impl Engine {
 
     fn save_config(&self) {
         let Some(path) = &self.0.config_path else { return };
+        // two changes at once: one file after the other, the latest settings last
+        static ONE: Mutex<()> = Mutex::new(());
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
         let settings = self.settings();
         if let Err(e) = config::save(path, &settings) {
             log::error!("settings not saved: {e}");
@@ -536,11 +540,15 @@ impl Engine {
     /// Starts a recording of a meeting whose participants, and names to
     /// spell right, are already known (both already checked).
     pub fn start_with(&self, participants: &str, words: &str) -> bool {
+        self.start_about(&[("participants", participants), ("words", words)])
+    }
+
+    /// The same with any field of the meeting; the empty ones are left out.
+    pub fn start_about(&self, fields: &[(&'static str, &str)]) -> bool {
         if !self.claim(Phase::Starting) {
             return false;
         }
-        let fields = [("participants", participants), ("words", words)];
-        let fields = fields.into_iter().filter(|f| !f.1.is_empty()).map(|(k, v)| (k, json!(v))).collect();
+        let fields = fields.iter().filter(|f| !f.1.is_empty()).map(|(k, v)| (*k, json!(v))).collect();
         let ok = self.start_inner(fields);
         if !ok {
             self.idle();
@@ -949,6 +957,12 @@ impl Engine {
         Some(at)
     }
 
+    /// Keeps what the user types during the recording (checked text).
+    pub fn note(&self, text: &str) -> bool {
+        let st = self.st();
+        st.phase == Phase::Recording && st.recorder.as_ref().is_some_and(|r| r.note(text))
+    }
+
     pub fn pause(&self) {
         let (now, recording) = {
             let st = self.st();
@@ -1295,6 +1309,50 @@ impl Engine {
         true
     }
 
+    /// The same to all the meetings, or those with this label (empty: all):
+    /// event `reply_all`.
+    pub fn question_all(&self, question: &str, label: &str) -> bool {
+        let question = question.trim().to_string();
+        if question.is_empty() || question.chars().count() > summary::ask::MAX_QUESTION || !self.claim(Phase::Busy) {
+            return false;
+        }
+        let label = label.to_string();
+        self.answer_with("question to all", move |me| me.reply_all(&question, &label));
+        true
+    }
+
+    fn reply_all(&self, question: &str, label: &str) -> Result<()> {
+        self.status("Lecture des réunions…", "accent", true);
+        let mut sessions = meetingai_core::session::sessions(&self.root());
+        sessions.retain(|s| label.is_empty() || s.label() == label);
+        sessions.sort_by(|a, b| b.ts().cmp(a.ts()));
+        let list: Vec<_> = sessions.iter().filter_map(summary::across::Source::of).collect();
+        if list.is_empty() {
+            anyhow::bail!("Aucune réunion à interroger.");
+        }
+        self.checkpoint()?;
+        self.check_card(card::SUMMARY_NEEDS, "la réponse");
+        self.status("Chargement du modèle…", "accent", true);
+        let mut llm = self.0.back.load_llm(&self.settings())?;
+        self.checkpoint()?;
+        self.status("Recherche de la réponse…", "accent", true);
+        let r = summary::across::ask_all(llm.as_mut(), &list, question, &self.0.ctl.cancel)?;
+        let cited: Map<String, Value> = r
+            .cited
+            .iter()
+            .map(|c| {
+                let (m, n) = (&list[c.meeting], c.number.to_string());
+                (n, json!({"id": m.id, "line": c.line, "start": c.line.map(|l| m.segs[l].start)}))
+            })
+            .collect();
+        self.emit(
+            "reply_all",
+            json!({"question": question, "label": label, "text": r.text, "cited": cited, "read": r.read,
+                   "of": list.len(), "truncated": r.truncated}),
+        );
+        Ok(())
+    }
+
     /// Makes a text from the minutes (an e-mail, a translation…): event
     /// `reply` too, titled by its kind. Nothing is saved.
     pub fn compose(&self, id: &str, kind: &str) -> bool {
@@ -1366,9 +1424,14 @@ impl Engine {
         let segs = meetingai_core::editing::segments(s);
         let about = summary::About::of(s, text(&settings, "initial_prompt"));
         let cancel = &self.0.ctl.cancel;
-        let r = summary::ask::ask(llm.as_mut(), &segs, question, &about.facts, cancel, &mut |i, n| {
-            self.status(&format!("Recherche de la réponse : partie {i} sur {n}…"), "accent", true)
-        })?;
+        let r = summary::ask::ask(
+            llm.as_mut(),
+            &segs,
+            question,
+            &format!("{}{}", about.facts, about.notes),
+            cancel,
+            &mut |i, n| self.status(&format!("Recherche de la réponse : partie {i} sur {n}…"), "accent", true),
+        )?;
         // the time of each line: it stays right when lines are removed later
         let times: Map<String, Value> = r.lines.iter().map(|n| (n.to_string(), json!(segs[n - 1].start))).collect();
         self.emit(

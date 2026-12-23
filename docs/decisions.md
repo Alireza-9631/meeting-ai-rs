@@ -1040,6 +1040,38 @@ Asked by the user: be named automatically, and have someone renamed
   avant d'envoyer » under each text.
   `cargo run --release -p summary --example compose` does it again.
 
+## 36. A question to all the meetings (todo F7, 23 December)
+
+- On the home page, to every meeting or to those of the folder chosen
+  (`summary::across`). They do not fit in one call (16,384 tokens at most, for
+  speed): the meetings that share words with the question come first, a rare word
+  counting more, then the latest. Each gives its minutes (a third of the room at
+  most) and up to 24 lines around those words.
+- Each piece has a number, shown as a link to the meeting and the moment. The
+  answer says how many meetings were read when not all were: with many meetings
+  it can miss one that says it in other words.
+- Real model, the 7 meetings of this PC: 0.7 to 2.2 s an answer after loading,
+  sources right, a price never mentioned not invented.
+
+## 37. Notes, templates and folders (todo F8 to F10, 23 December)
+
+- Extra fields of `session.json`, like the participants: `notes`, `template`,
+  `template_text`, `label`. All changed in « Détails » on the meeting page.
+- **Notes** typed during the recording are saved 0.7 s after the last key and
+  before the end, and given to the final minutes, not to each part of a long
+  meeting. Given as plain lines, « Livraison par Morel » and « Zoé prévient
+  jeudi » became a delivery on Thursday in 2 draws of 3; each in quotes, in 0 of 5
+  (one sentence ambiguous).
+- **Templates**: the instruction in Réglages can be kept under a name and chosen
+  for each meeting. The meeting keeps the text: changing or deleting the template
+  does not change it. In `config.json` as `templates`, unknown to the Python app,
+  which keeps unknown keys.
+- **Folders** (« Dossier ») are a name typed on the meeting, nothing moves on the
+  disk; the home page filters on it.
+- Found on the way: two settings saved at the same instant used the same
+  temporary file, and one failed (« Réglages non enregistrés »). Now one after
+  the other.
+
 ## Still open (from the roadmap)
 
 - Minimum PC (GPU VRAM, RAM) — from the Windows numbers above (8 GB reference).

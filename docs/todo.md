@@ -91,10 +91,12 @@ work after the holidays:
   (decisions.md section 34). Not published.
 - [x] **F6. Follow-up e-mail, short summary, translated minutes**: done on 23
   December (decisions.md section 35). Not published.
-- [ ] **F7. Ask a question to all the meetings**, not only one.
-- [ ] **F8. Notes typed during the recording**, given to the minutes.
-- [ ] **F9. The user's own templates of minutes**, chosen for each meeting.
-- [ ] **F10. Folders or labels** to sort the meetings (by client, by project).
+- [x] **F7. Ask a question to all the meetings**, not only one.
+- [x] **F8. Notes typed during the recording**, given to the minutes.
+- [x] **F9. The user's own templates of minutes**, chosen for each meeting.
+- [x] **F10. Folders or labels** to sort the meetings (by client, by project).
+
+F7 to F10: done on 23 December (decisions.md sections 36 and 37). Not published.
 
 Later, maybe: calendar link.
 
@@ -151,3 +153,5 @@ To check with the installed app:
   December, 1 to 2 s and 2.6 s to load the model (39 to 86 s while a game held
   most of the card). No need to keep the model loaded.
 - [ ] **B12. With 0.1.9: delete, search and ask on real meetings** (F2, F3, F4).
+- [ ] **B13. After the holidays: actions, texts, questions to all, notes, templates
+  and folders on real meetings** (F5 to F10).

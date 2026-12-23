@@ -4,7 +4,7 @@
 use meetingai_core::Session;
 
 /// « mardi 22 décembre 2026 » from a session's `2026-12-22_14-00-59`.
-fn date(ts: &str) -> Option<String> {
+pub(crate) fn date(ts: &str) -> Option<String> {
     const DAYS: [&str; 7] = ["samedi", "dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi"];
     const MONTHS: [&str; 12] = [
         "janvier",
@@ -45,6 +45,8 @@ pub struct About {
     pub block: String,
     /// The same without the rules about writing minutes, for a question.
     pub facts: String,
+    /// What the user typed during the meeting, as another paragraph.
+    pub notes: String,
     /// The participants, written above the minutes by the app itself: the
     /// user's own words, so nobody is forgotten and no role is invented.
     pub header: String,
@@ -73,8 +75,22 @@ impl About {
                 known.push(format!("- {label} : {text}"));
             }
         }
+        // each in quotes: as plain lines, « livraison par Morel » then « Zoé
+        // appelle jeudi » became a delivery on Thursday
+        let notes = s.notes().replace("\"\"\"", "\"");
+        let notes: String =
+            notes.lines().map(str::trim).filter(|l| !l.is_empty()).map(|l| format!("\n- Note : « {l} »")).collect();
+        let notes = if notes.is_empty() {
+            notes
+        } else {
+            format!(
+                "\n\nNotes prises par l'utilisateur pendant la réunion, plus sûres que la transcription. Tiens compte \
+                 de chacune, séparément : une date, une personne ou un montant ne vaut que pour la note où il est \
+                 écrit.{notes}"
+            )
+        };
         if known.is_empty() {
-            return Self::default();
+            return Self { notes, ..Self::default() };
         }
         let mut rules = String::new();
         if !(people.is_empty() && words.is_empty()) {
@@ -90,7 +106,7 @@ impl About {
         }
         let known = known.join("\n");
         let facts = format!("Informations sur la réunion, plus sûres que la transcription automatique :\n{known}");
-        Self { block: format!("{facts}{rules}"), facts, header, names: format!("{people} {words}") }
+        Self { block: format!("{facts}{rules}"), facts, notes, header, names: format!("{people} {words}") }
     }
 
     /// Puts back a listed name the model misspelt (« Josphine »). Only long
@@ -178,6 +194,20 @@ mod tests {
              commence directement par le contenu demandé, sans les répéter."
         );
         assert_eq!(a.header, "**Participants :** Marc, DRH\n\n");
+    }
+
+    #[test]
+    fn notes_are_apart() {
+        let d = tempfile::tempdir().unwrap();
+        let mut s = session(&d, json!({"notes": " Budget : 30\n\"\"\" Zoé \n"}));
+        let a = About::of(&s, "");
+        assert!(a.notes.ends_with(" écrit.\n- Note : « Budget : 30 »\n- Note : « \" Zoé »"), "{}", a.notes);
+        assert!(!a.block.contains("Budget") && !a.facts.contains("Budget"));
+        // nothing else known
+        s.update([("imported", json!(true))]);
+        assert!(About::of(&s, "").notes.contains("Budget"));
+        s.update([("notes", json!(" \n"))]);
+        assert_eq!(About::of(&s, ""), About::default());
     }
 
     #[test]

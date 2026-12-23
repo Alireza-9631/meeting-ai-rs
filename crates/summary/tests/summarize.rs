@@ -342,6 +342,7 @@ fn what_is_known_goes_to_every_part_and_above_the_minutes() {
         block: "CONNU".into(),
         header: "**Participants :** Joséphine\n\n".into(),
         names: "Joséphine".into(),
+        notes: "\n\nNOTES".into(),
     };
     let opts = Options { about, ..Default::default() };
     for (lines, limit) in [(5, 8192), (400, 4096)] {
@@ -357,8 +358,22 @@ fn what_is_known_goes_to_every_part_and_above_the_minutes() {
         assert_eq!(events[head], Event::Text("**Participants :** Joséphine\n\n".into()));
         assert_eq!(events.iter().filter(|e| matches!(e, Event::Text(t) if t.starts_with("**Part"))).count(), 1);
         assert!(llm.prompts[0].contains("\n\nCONNU"));
-        assert!(llm.prompts.last().unwrap().starts_with("MA CONSIGNE\n\nCONNU"));
+        assert!(llm.prompts.last().unwrap().starts_with("MA CONSIGNE\n\nCONNU\n\nNOTES"));
+        assert_eq!(llm.prompts.iter().filter(|p| p.contains("NOTES")).count(), 1);
         assert_eq!(llm.prompts.len() > 1, lines == 400);
+    }
+}
+
+#[test]
+fn the_template_of_the_meeting_comes_before_the_usual_one() {
+    let d = tempfile::tempdir().unwrap();
+    let mut s = session(d.path());
+    let (o, c) = (Options::default(), AtomicBool::new(false));
+    for (own, want) in [("", "USUEL"), ("LE SIEN", "LE SIEN")] {
+        s.update([("template_text", json!(own))]);
+        let mut llm = Fake::new(8192);
+        summarize_session(&mut s, &mut llm, "USUEL", "", &o, None, &c, &mut |_| {}).unwrap();
+        assert!(llm.prompts[0].starts_with(want), "{}", llm.prompts[0]);
     }
 }
 

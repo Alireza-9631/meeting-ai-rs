@@ -43,7 +43,9 @@ pub fn summarize_session(
     let opts = &Options { about: About::of(s, vocabulary), ..opts.clone() };
     let Some((text, _)) = s.transcript() else { bail!("Aucun texte à analyser.") };
     s.update([("active", json!("llm"))]);
-    let minutes = match summarize(llm, &text, prompt, opts, cancel, on_event) {
+    // the meeting's own template, or the usual one
+    let prompt = Some(s.template().1).filter(|t| !t.trim().is_empty()).unwrap_or(prompt).to_string();
+    let minutes = match summarize(llm, &text, &prompt, opts, cancel, on_event) {
         Ok(m) => m,
         Err(e) => {
             // cancelled: the user chose to stop; nothing more is due

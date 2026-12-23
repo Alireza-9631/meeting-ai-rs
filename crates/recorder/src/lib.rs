@@ -409,6 +409,15 @@ impl Recorder {
         s.update([("marks", Value::Array(marks))]).then_some(at)
     }
 
+    /// Keeps the user's notes in the meeting, at once: a crash loses nothing.
+    pub fn note(&self, text: &str) -> bool {
+        self.session.lock().unwrap().update([("notes", json!(text))])
+    }
+
+    pub fn notes(&self) -> String {
+        self.session.lock().unwrap().notes().to_string()
+    }
+
     /// Peak level of each track since the last call, 0..1.
     pub fn levels(&self) -> [f32; 2] {
         Track::ALL.map(|t| f32::from_bits(self.shared.tracks[t.index()].level.swap(0, Ordering::Relaxed)))

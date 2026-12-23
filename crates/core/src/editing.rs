@@ -33,6 +33,9 @@ pub const MAX_TITLE: usize = 120;
 pub const MAX_SPEAKER: usize = 40;
 /// Participants of a meeting, and its list of names and words.
 pub const MAX_ABOUT: usize = 1000;
+/// What is typed during the recording.
+pub const MAX_NOTES: usize = 4000;
+pub const MAX_LABEL: usize = 40;
 pub const MAX_SEGMENT: usize = 20_000;
 pub const MAX_MINUTES: usize = 200_000;
 
@@ -299,16 +302,21 @@ pub fn list(v: &str, limit: usize) -> Result<String> {
     Ok(out)
 }
 
-/// Who was there and the names to spell right, for the minutes to come.
-pub fn set_about(s: &mut Session, participants: &str, words: &str) -> Result<()> {
-    let (p, w) = (list(participants, MAX_ABOUT)?, list(words, MAX_ABOUT)?);
-    if !s.update([("participants", json!(p)), ("words", json!(w))]) {
-        return Err(EditError::Io);
+/// Title shown in the list; empty = back to the date.
+/// Notes as typed: the lines stay, what cannot be shown goes.
+pub fn notes(v: &str) -> Result<String> {
+    if v.chars().count() > MAX_NOTES * 4 {
+        return Err(EditError::Invalid);
     }
-    Ok(())
+    let v = v.replace("\r\n", "\n");
+    let v: String = v.chars().map(|c| if c == '\n' || printable(c) { c } else { ' ' }).collect();
+    let v = v.trim();
+    if v.chars().count() > MAX_NOTES {
+        return Err(EditError::Invalid);
+    }
+    Ok(v.to_string())
 }
 
-/// Title shown in the list; empty = back to the date.
 pub fn set_title(s: &mut Session, title: &str) -> Result<()> {
     let title = one_line(title, MAX_TITLE)?;
     if !s.update([("title", json!(title))]) {
@@ -329,6 +337,9 @@ pub struct MeetingView {
     pub speakers: Vec<String>,
     pub participants: String,
     pub words: String,
+    pub notes: String,
+    /// The name of its template of minutes; empty: the usual one.
+    pub template: String,
     pub moments: Vec<f64>,
     pub tracks: Map<String, Value>,
     pub rev: String,
@@ -347,6 +358,8 @@ pub fn view(root: &Path, id: &str) -> Option<MeetingView> {
         segments: segs,
         participants: s.participants().into(),
         words: s.words().into(),
+        notes: s.notes().into(),
+        template: s.template().0.into(),
         moments: marks(&s),
         tracks,
         rev: revision(&s),

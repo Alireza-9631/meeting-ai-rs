@@ -135,7 +135,7 @@ fn only_the_commands_can_be_called() {
     for bad in ["", "emit", "close", "config", "_e", "state ", "STATE", "import", "__proto__"] {
         assert!(r.api.call(bad, &[]).is_err(), "{bad:?} was accepted");
     }
-    assert_eq!(COMMANDS.len(), 44);
+    assert_eq!(COMMANDS.len(), 46);
     // the commands that change nothing answer without error
     for ok in ["state", "poll", "meetings", "check_llm", "restart", "refresh_devices"] {
         assert!(r.api.call(ok, &[]).is_ok(), "{ok}");
@@ -502,6 +502,105 @@ fn a_text_is_made_from_the_minutes_and_nothing_is_saved() {
     std::fs::remove_file(folder.join("minutes.json")).unwrap();
     assert_eq!(r.call("compose", json!([id, "mail"])), json!(false));
     assert_eq!(r.e().phase(), Phase::Idle);
+}
+
+#[test]
+fn notes_template_and_label_go_with_the_meeting() {
+    let r = rig("auto");
+    let own = json!([{"name": " Client ", "text": "Écris POUR LE CLIENT."}]);
+    assert_eq!(r.call("save_settings", json!([{ "templates": own }]))["ok"], json!(true));
+    let own = json!([{"name": "Client", "text": "Écris POUR LE CLIENT."}]);
+    assert_eq!(r.call("settings", json!([]))["templates"], own);
+    let t = |n: &str, x: &str| json!([{ "templates": [{"name": n, "text": x}] }]);
+    let twice = json!([{ "templates": [own[0], {"name": "CLIENT", "text": "x"}] }]);
+    let long = "x".repeat(8001);
+    for bad in [t("", "x"), t("a", " "), t("Actions uniquement", "x"), t("a", &long), twice, json!([{"templates": 3}])]
+    {
+        assert_eq!(r.call("save_settings", bad)["ok"], json!(false));
+    }
+    assert_eq!(r.call("note", json!(["trop tôt"])), json!(false));
+    assert_eq!(r.call("start", json!(["", "", "Inconnu", ""])), json!(false));
+    assert_eq!(r.call("start", json!(["", "", "", "x".repeat(41)])), json!(false));
+    assert_eq!(r.call("start", json!(["", "", "Client", " Projet  A "])), json!(true));
+    std::thread::sleep(Duration::from_millis(400));
+    assert_eq!(r.call("note", json!(["Budget : 30\r\nZoé absente\u{0}"])), json!(true));
+    assert_eq!(r.call("note", json!(["x".repeat(4001)])), json!(false));
+    assert_eq!(r.call("state", json!([]))["notes"], "Budget : 30\nZoé absente");
+    assert!(r.call("mark", json!([])).is_number());
+    r.call("stop", json!([]));
+    r.wait_idle();
+    assert_eq!(r.call("state", json!([]))["notes"], "");
+    let id = r.only_meeting();
+    let m = r.call("meeting", json!([id]));
+    assert_eq!(
+        (&m["notes"], &m["template"], &m["label"]),
+        (&json!("Budget : 30\nZoé absente"), &json!("Client"), &json!("Projet A"))
+    );
+    let text = || {
+        let s = meetingai_core::Session::load(&r.dir.path().join("rec").join(&id)).unwrap();
+        s.template().1.to_string()
+    };
+    assert_eq!(text(), "Écris POUR LE CLIENT.");
+    // the template goes away: the meeting keeps it until another is chosen
+    r.call("save_settings", json!([{ "templates": [] }]));
+    let m = r.call("about", json!([id, "Paul", "", "n", "Client", ""]));
+    assert_eq!((&m["notes"], &m["template"], &m["label"]), (&json!("n"), &json!("Client"), &json!("")));
+    assert_eq!(text(), "Écris POUR LE CLIENT.");
+    r.call("about", json!([id, "", ""]));
+    assert_eq!(r.call("meeting", json!([id]))["notes"], "n", "absent: unchanged");
+    assert_eq!(r.call("about", json!([id, "", "", "", "Inconnu"])), "invalid");
+    r.call("about", json!([id, "", "", "", "", ""]));
+    assert_eq!((text(), r.call("meeting", json!([id]))["template"].clone()), (String::new(), json!("")));
+}
+
+#[test]
+fn a_question_to_every_meeting_or_one_label() {
+    let r = rig("auto");
+    assert_eq!(r.call("question_all", json!(["Quel budget ?"])), json!(true), "nothing there yet: said later");
+    r.wait_idle();
+    assert!(!r.events().iter().any(|e| e["name"] == "reply_all"));
+    let mut ids = Vec::new();
+    for (name, label) in [("a", "Projet A"), ("b", "")] {
+        let mut s = meetingai_core::Session::create(&r.e().root(), name, "2026-12-01_10-00-00").unwrap();
+        s.update([("label", json!(label))]);
+        assert!(s.save_transcript("x", &json!([{"start": 7, "end": 8, "speaker": "Zoé", "text": "Le budget"}])));
+        s.release();
+        ids.push(s.id());
+    }
+    let ask = |label: &str| {
+        r.events();
+        assert_eq!(r.call("question_all", json!([" Quel budget ? ", label])), json!(true));
+        r.wait_idle();
+        r.events().into_iter().find(|e| e["name"] == "reply_all").map(|e| e["data"].clone())
+    };
+    let d = ask("").unwrap();
+    assert_eq!((&d["question"], &d["read"], &d["of"]), (&json!("Quel budget ?"), &json!(2), &json!(2)));
+    assert_eq!(d["cited"].as_object().unwrap().len(), 2);
+    let d = ask("Projet A").unwrap();
+    assert_eq!(d["cited"], json!({"1": {"id": ids[0], "line": 0, "start": 7.0}}));
+    assert_eq!(d["of"], json!(1));
+    assert!(ask("Rien").is_none());
+    for bad in [json!([" "]), json!(["x".repeat(501)]), json!([])] {
+        assert_eq!(r.call("question_all", bad), json!(false));
+    }
+}
+
+#[test]
+fn settings_changed_at_the_same_time_are_all_saved() {
+    let r = rig("auto");
+    for _ in 0..15 {
+        std::thread::scope(|s| {
+            for (k, v) in [("mode", "manual"), ("language", "en"), ("mode", "auto"), ("language", "fr")] {
+                let api = &r.api;
+                s.spawn(move || assert_eq!(api.call("set_option", &[json!(k), json!(v)]).unwrap(), json!(true)));
+            }
+        });
+    }
+    let bad: Vec<_> = r.events().into_iter().filter(|e| e["name"] == "toast").collect();
+    assert!(bad.is_empty(), "{bad:?}");
+    let saved = config::load(&r.dir.path().join("config.json")).0;
+    assert_eq!(saved["run_mode"], r.e().settings()["run_mode"]);
+    assert_eq!(saved["language"], r.e().settings()["language"]);
 }
 
 #[test]

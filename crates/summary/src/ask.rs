@@ -112,13 +112,13 @@ pub fn ask(
     Ok(Reply { text, lines, truncated: run.truncated })
 }
 
-fn one_line(s: &str) -> String {
+pub(crate) fn one_line(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ").replace("\"\"\"", "\"")
 }
 
 /// The line numbers in one form, `[12][15]`: « [12, 15] » is split,
 /// « [12-15] » gives its first line, and a line that does not exist goes.
-fn tidy(text: &str, count: usize) -> (String, Vec<usize>) {
+pub(crate) fn tidy(text: &str, count: usize) -> (String, Vec<usize>) {
     let mut out = String::with_capacity(text.len());
     let mut lines = Vec::new();
     let mut rest = text;

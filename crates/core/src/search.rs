@@ -63,6 +63,14 @@ pub(crate) fn fold(c: char, out: &mut Vec<char>) {
     }
 }
 
+/// Every word of a text, folded.
+pub fn all_words(text: &str) -> Vec<String> {
+    let mut f = Vec::new();
+    text.chars().for_each(|c| fold(c, &mut f));
+    let f: String = f.into_iter().collect();
+    f.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(String::from).collect()
+}
+
 /// The words of a search, folded; single letters say nothing.
 pub fn words(query: &str) -> Vec<String> {
     let mut f = Vec::new();

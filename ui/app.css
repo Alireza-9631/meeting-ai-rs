@@ -227,3 +227,6 @@ dialog::backdrop{background:#0007}
 .act .what,.act .sub{display:block;overflow-wrap:anywhere}.act .sub{font-size:14px}
 .act.done .what{color:var(--muted);text-decoration:line-through}
 .bar .make{width:112px;min-height:32px;padding:2px 8px;font-size:14px}
+.notes{max-width:620px;margin:22px auto 14px}.notes label{display:block;margin-bottom:6px;font-weight:600}.notes textarea{min-height:0}
+#aboutDlg input[type=text],#aboutDlg select{background:var(--bg);margin:0}
+#aboutDlg{max-height:calc(100% - 40px);overflow:auto}

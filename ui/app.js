@@ -103,6 +103,7 @@
     }
     document.querySelector("main").scrollTop = 0;
     if (page === "home") loadMeetings();
+    if (page === "record" && S.phase === "idle") fillTemplates("rTemplate", $("rTemplate").value);
     if (page === "actions") loadActions();
     if (page === "settings") openSettings();
     if (page === "welcome") wizStep(W.step);
@@ -134,8 +135,63 @@
 
   async function loadMeetings() {
     const list = await call("meetings");
-    if (list) { S.meetings = list; R.q = null; searchSoon(0); drawMeetings(); }
+    if (list) { S.meetings = list; R.q = null; searchSoon(0); drawLabels(); drawMeetings(); drawAll(); }
   }
+  // Dossiers : un nom libre par réunion, pour trier (client, projet).
+  function drawLabels() {
+    const names = [...new Set(S.meetings.map(m => m.label).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
+    const opt = (v, t) => { const o = el("option", "", t); o.value = v; return o; };
+    $("labels").replaceChildren(...names.map(n => opt(n, n)));
+    const was = $("label").value;
+    $("label").replaceChildren(opt("", "Tous les dossiers"), ...names.map(n => opt(n, n)));
+    $("label").value = names.includes(was) ? was : "";
+    show("labelRow", names.length > 0);
+  }
+  // Question à toutes les réunions, ou à celles du dossier choisi.
+  const H = { wait: false, list: [] };
+  async function askAll() {
+    const q = $("hText").value.trim();
+    if (!q || S.phase !== "idle" || H.wait) return;
+    H.wait = true;
+    drawAll();
+    if (await call("question_all", q, $("label").value)) return;
+    H.wait = false;
+    drawAll();
+  }
+  function gotAll(d) {
+    H.list.unshift(d);
+    if ($("hText").value.trim() === d.question) $("hText").value = "";
+    drawAll();
+  }
+  function drawAll() {
+    const label = $("label").value;
+    show("hForm", S.meetings.some(m => m.has_text || m.has_minutes));
+    $("hText").placeholder = label ? "Poser une question aux réunions du dossier « " + label + " »"
+      : "Poser une question à toutes vos réunions";
+    $("hSend").disabled = S.phase !== "idle" || H.wait;
+    $("hText").readOnly = H.wait;
+    show("hStop", H.wait);
+    show("hWait", H.wait);
+    if (!H.wait) show("hCard", false);
+    $("hList").replaceChildren(...H.list.map(d => {
+      const known = new Map(S.meetings.map(m => [m.id, m]));
+      const link = c => {
+        const m = known.get(c.id);
+        if (!m) return "[réunion supprimée]";
+        const b = el("button", "at", shortName(m) + (c.start === null ? "" : " · " + mmss(c.start)));
+        b.addEventListener("click", async () => { await openMeeting(c.id); if (c.start !== null) showAt(c.start); });
+        return b;
+      };
+      const read = "Réponse d'après " + (d.read < d.of ? d.read + " réunions sur " + d.of + ", les plus proches de la question"
+        : d.of > 1 ? "les " + d.of + " réunions" : "une réunion") + (d.label ? " du dossier « " + d.label + " »." : ".");
+      return replyBox(d, () => { H.list = H.list.filter(o => o !== d); drawAll(); },
+        t => linkLines(t, n => n in d.cited ? link(d.cited[n]) : null), read);
+    }));
+  }
+  const shortName = m => {
+    const d = /^\d{4}-(\d\d)-(\d\d)_(\d\d)-(\d\d)/.exec(m.ts);
+    return m.title || (d ? d[2] + "/" + d[1] + " à " + d[3] + ":" + d[4] : nameOf(m));
+  };
   // Recherche dans les paroles et les comptes-rendus : R est la dernière
   // réponse, pour la recherche R.q.
   const R = { q: null, words: [], by: new Map(), timer: 0 };
@@ -173,7 +229,9 @@
       const head = plain(nameOf(m) + " " + when(m.ts));
       return hit && R.words.every((w, i) => hit.has[i] || head.includes(w)) ? hit : null;
     };
-    const found = S.meetings.filter(m => plain(nameOf(m) + " " + details(m)).includes(q) || inside(m));
+    const label = $("label").value;
+    const found = S.meetings.filter(m => (!label || m.label === label)
+      && (plain(nameOf(m) + " " + details(m)).includes(q) || inside(m)));
     const n = S.meetings.length;
     setText("count", n ? n + (n > 1 ? " réunions" : " réunion") : "");
     show("q", n > 0);
@@ -184,7 +242,7 @@
       const li = el("li", "row");
       const b = el("button", "open");
       const t = el("span", "grow");
-      t.append(el("b", "", nameOf(m)), el("span", "", details(m)));
+      t.append(el("b", "", nameOf(m)), el("span", "", details(m) + (m.label ? " · " + m.label : "")));
       b.append(icon("file"), t);
       b.addEventListener("click", () => openMeeting(m.id));
       li.append(b, el("span", "tag " + m.status, TAGS[m.status] || ""));
@@ -339,7 +397,7 @@
   function applyMeeting(m) {
     S.meeting = m;
     setText("mTitle", nameOf(m));
-    setText("mSub", details(m));
+    setText("mSub", details(m) + (m.label ? " · " + m.label : ""));
     // un éditeur ouvert garde ce qui est en cours de saisie
     if (!E.summary) {
       // le compte-rendu en titres, listes et tableaux (textContent seulement)
@@ -396,8 +454,8 @@
     row.classList.add("found");
     row.scrollIntoView({ block: "center", behavior: "smooth" });
   }
-  // [12] dans la réponse devient un lien vers la ligne, affiché par son heure
-  function linkLines(box, times) {
+  // [12] dans la réponse devient un lien : ce que rend link(12), ou rien
+  function linkLines(box, link) {
     const walk = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
     const nodes = [];
     while (walk.nextNode()) nodes.push(walk.currentNode);
@@ -406,13 +464,28 @@
       if (parts.length < 2) continue;
       n.replaceWith(...parts.map((p, i) => {
         if (i % 2 === 0) return p;
-        if (!(p in times)) return "[" + p + "]";
-        const b = el("button", "at", mmss(times[p]));
-        b.setAttribute("aria-label", "Voir la transcription à " + mmss(times[p]));
-        b.addEventListener("click", () => showAt(times[p]));
-        return b;
+        return link(p) || "[" + p + "]";
       }));
     }
+  }
+  // La carte d'une réponse : question, copier, retirer, texte.
+  function replyBox(d, remove, links, note) {
+    const box = el("article", "reply");
+    const bar = el("div", "bar");
+    const c = el("button", "link", "Copier");
+    c.setAttribute("aria-label", "Copier : " + d.question);
+    c.addEventListener("click", () => copyReply(d));
+    const x = el("button", "link", "Retirer");
+    x.setAttribute("aria-label", "Retirer la réponse : " + d.question);
+    x.addEventListener("click", remove);
+    bar.append(el("b", "", d.question), c, x);
+    const t = el("div", "text md");
+    t.append(Markdown.render(d.text));
+    links(t);
+    box.append(bar, t);
+    if (d.truncated) box.append(el("p", "sub small", "Réponse peut-être incomplète."));
+    if (note) box.append(el("p", "sub small", note));
+    return box;
   }
   function drawReplies() {
     const m = S.meeting;
@@ -426,24 +499,17 @@
     show("qWait", !!mine);
     if (!mine) show("qCard", false);
     if (mine) setText("qWait", $("workText").textContent);
-    $("qList").replaceChildren(...(Q.by.get(m.id) || []).map(d => {
-      const box = el("article", "reply");
-      const bar = el("div", "bar");
-      const x = el("button", "link", "Retirer");
-      x.setAttribute("aria-label", "Retirer la réponse : " + d.question);
-      x.addEventListener("click", () => { Q.by.set(d.id, Q.by.get(d.id).filter(o => o !== d)); drawReplies(); });
-      const c = el("button", "link", "Copier");
-      c.setAttribute("aria-label", "Copier : " + d.question);
-      c.addEventListener("click", () => copyReply(d));
-      bar.append(el("b", "", d.question), c, x);
-      const t = el("div", "text md");
-      t.append(Markdown.render(d.text));
-      linkLines(t, d.times);
-      box.append(bar, t);
-      if (d.truncated) box.append(el("p", "sub small", "Réponse peut-être incomplète."));
-      if (d.made) box.append(el("p", "sub small", "Relisez avant d'envoyer : une erreur est toujours possible."));
-      return box;
-    }));
+    const link = (d, n) => {
+      if (!(n in d.times)) return null;
+      const b = el("button", "at", mmss(d.times[n]));
+      b.setAttribute("aria-label", "Voir la transcription à " + mmss(d.times[n]));
+      b.addEventListener("click", () => showAt(d.times[n]));
+      return b;
+    };
+    $("qList").replaceChildren(...(Q.by.get(m.id) || []).map(d => replyBox(d,
+      () => { Q.by.set(d.id, Q.by.get(d.id).filter(o => o !== d)); drawReplies(); },
+      box => linkLines(box, n => link(d, n)),
+      d.made ? "Relisez avant d'envoyer : une erreur est toujours possible." : "")));
   }
   function fill(id, text, none) {
     $(id).textContent = text || none;
@@ -596,7 +662,7 @@
   }
   // Sans titre au-dessus : le texte part tel quel dans un e-mail.
   function copyReply(d) {
-    const text = d.text.replace(/\s*\[(\d+)\]/g, (all, n) => n in d.times ? "" : all);
+    const text = d.text.replace(/\s*\[(\d+)\]/g, (all, n) => n in (d.times || d.cited) ? "" : all);
     copy("", Markdown.render(text), Markdown.plain(text), "Texte copié");
   }
   function copyText() {
@@ -650,8 +716,23 @@
   }
 
   // Participants et noms : pour le compte-rendu.
-  function openAbout() {
+  // Les modèles de l'appli et ceux de l'utilisateur ; vide : celui des Réglages.
+  async function fillTemplates(id, value) {
+    const set = await call("settings");
+    if (!set) return;
+    const names = [...set.presets, ...set.templates].map(t => t.name);
+    // un modèle supprimé depuis reste celui de sa réunion
+    if (value && !names.includes(value)) names.push(value);
+    $(id).replaceChildren(...["", ...names].map(n => {
+      const o = el("option", "", n || "Celui des Réglages"); o.value = n; return o;
+    }));
+    $(id).value = value;
+  }
+  async function openAbout() {
     const m = S.meeting;
+    await fillTemplates("dTemplate", m.template);
+    $("dLabel").value = m.label;
+    $("dNotes").value = m.notes;
     // une entrée par ligne, plus lisible que « ; »
     $("dPeople").value = m.participants.split(" ; ").join("\n");
     $("dWords").value = m.words.split(" ; ").join("\n");
@@ -660,18 +741,19 @@
     if (!$("aboutDlg").open) $("aboutDlg").showModal();
   }
   async function saveAbout(again) {
-    const r = await edit("about", $("dPeople").value, $("dWords").value);
+    const r = await edit("about", $("dPeople").value, $("dWords").value, $("dNotes").value, $("dTemplate").value, $("dLabel").value);
     if (!r) return;
     $("aboutDlg").close();
     applyMeeting(r);
-    if (!again) return toast("Participants enregistrés");
+    if (!again) return toast("Détails enregistrés");
     S.last = r.id;
     if (await call("rewrite", r.id)) go("record");
   }
 
   // Petite fenêtre pour un nom (réunion, intervenant).
   // voice : proposer aussi de reconnaître la voix plus tard
-  function askName(title, label, value, max, hint, then, voice) {
+  function askName(title, label, value, max, hint, then, voice, yes) {
+    setText("nameYes", yes || "Renommer");
     show("nameKeepRow", !!voice);
     $("nameKeep").checked = !!voice;
     setText("nameTitle", title);
@@ -842,10 +924,12 @@
     drawWiz();
     if (phase === "recording" && before !== "recording") {
       S.marks = 0; drawMarks();
+      setNotes("");
       for (const k of ["mic", "spk"]) show("l-" + k, false);
       go("record");
     }
-    if (phase === "idle") Q.wait = null;
+    if (phase === "idle") { Q.wait = null; H.wait = false; }
+    drawAll();
     drawReplies();
     if (phase === "idle" && before !== "idle") finished();
     if (S.page === "home") loadMeetings();
@@ -867,6 +951,20 @@
     show("update", !!v);
     if (v) setText("updTitle", "La version " + v + " est prête");
   }
+  // Notes tapées pendant l'enregistrement : gardées au fil de la frappe.
+  const NOTE = { timer: 0, saved: "" };
+  async function saveNotes() {
+    clearTimeout(NOTE.timer);
+    const text = $("notes").value;
+    if (S.phase !== "recording" || text === NOTE.saved) return;
+    const ok = await call("note", text);
+    if (ok) NOTE.saved = text;
+    if (text === $("notes").value) setText("notesState", ok ? "Notes enregistrées" : "Notes non enregistrées");
+  }
+  function setNotes(text) {
+    $("notes").value = NOTE.saved = text;
+    setText("notesState", "");
+  }
   function drawMarks() {
     show("marks", S.marks > 0);
     setText("marks", String(S.marks));
@@ -883,6 +981,7 @@
     $("dot").className = "dot " + s.kind;
     setText("workText", t);
     setText("qWait", t);
+    setText("hWait", t);
   }
   function drawStage(stage, state) {
     S.stages[stage] = state;
@@ -923,7 +1022,7 @@
   };
 
   // ------------------------------------------------------------ réglages
-  const SET = { saved: null, presets: [], models: {}, limits: {} };
+  const SET = { saved: null, presets: [], own: [], apps: [], models: {}, limits: {} };
   const mb = n => (n / 1e6 >= 1000 ? (n / 1e9).toFixed(1) + " Go" : Math.round(n / 1e6) + " Mo").replace(".", ",");
   const pct = (a, b) => Math.floor(a * 100 / Math.max(1, b));
 
@@ -931,12 +1030,11 @@
     const [st, set, models] = await Promise.all([call("state"), call("settings"), call("models")]);
     if (!st || !set) return;
     drawVoices();
-    SET.presets = set.presets;
+    SET.own = set.templates;
+    SET.apps = set.presets;
     SET.limits = set.limits;
     options("sLanguage", st.languages, st.language, tongue);
-    $("sPreset").replaceChildren(...set.presets.map((p, i) => {
-      const o = el("option", "", p.name); o.value = String(i); return o;
-    }), Object.assign(el("option", "", "Personnalisée"), { value: "custom" }));
+    fillPresets();
     $("sNameMe").maxLength = $("sNameOthers").maxLength = set.limits.name;
     $("sPrompt").maxLength = set.limits.prompt;
     $("sWords").maxLength = set.limits.words;
@@ -987,9 +1085,46 @@
     const now = readSettings();
     return Object.keys(SET.saved).some(k => now[k] !== SET.saved[k]);
   }
+  function fillPresets() {
+    SET.presets = [...SET.apps, ...SET.own];
+    $("sPreset").replaceChildren(...SET.presets.map((p, i) => {
+      const o = el("option", "", p.name); o.value = String(i); return o;
+    }), Object.assign(el("option", "", "Personnalisée"), { value: "custom" }));
+  }
+  // Les modèles sont enregistrés tout de suite, à part du reste des réglages.
+  async function saveTemplates(own, done) {
+    const r = await call("save_settings", { templates: own });
+    if (!r || !r.ok) {
+      return toast(r && r.error === "busy" ? "Un enregistrement ou un traitement est en cours : réessayez ensuite."
+        : "Modèle non enregistré : choisissez un autre nom, et une consigne non vide.", "err");
+    }
+    SET.own = own;
+    fillPresets();
+    syncPreset();
+    toast(done);
+  }
+  function keepTemplate() {
+    const text = $("sPrompt").value.trim();
+    if (!text) return setError("prompt");
+    const cur = SET.own.find(t => t.text === text);
+    askName("Garder comme modèle", "Nom du modèle", cur ? cur.name : "", 60,
+      "Vous pourrez le choisir pour chaque réunion. Un modèle du même nom est remplacé.", name => {
+        name = name.trim().replace(/\s+/g, " ");
+        if (!name) return;
+        const others = SET.own.filter(t => t.name.toLowerCase() !== name.toLowerCase() && t !== cur);
+        saveTemplates([...others, { name, text }], "Modèle « " + name + " » enregistré");
+      }, false, "Enregistrer");
+  }
+  function dropTemplate() {
+    const t = SET.presets[+$("sPreset").value];
+    ask("Supprimer le modèle « " + t.name + " » ?",
+      "Les réunions qui l'utilisent le gardent. La consigne reste affichée.", "Supprimer", "Garder",
+      ok => { if (ok) saveTemplates(SET.own.filter(o => o !== t), "Modèle supprimé"); });
+  }
   function syncPreset() {
     const i = SET.presets.findIndex(p => p.text === $("sPrompt").value.trim());
     $("sPreset").value = i >= 0 ? String(i) : "custom";
+    show("tplDelete", i >= SET.apps.length);
   }
   const FIELDS = { name_me: ["sNameMe", "Le nom de votre piste doit faire 1 à {n} caractères."],
                    name_others: ["sNameOthers", "Le nom du son du PC doit faire 1 à {n} caractères, différent du vôtre."],
@@ -1291,7 +1426,8 @@
     toast: d => { if (d.kind === "err" || d.kind === "warn") toast(d.msg, d.kind); },
     gate: d => showGate(d.question),
     reply: gotReply,
-    card: d => { for (const c of ["card", "qCard"]) { setText(c + "Text", d.text || ""); show(c, !!d.text); } },
+    reply_all: gotAll,
+    card: d => { for (const c of ["card", "qCard", "hCard"]) { setText(c + "Text", d.text || ""); show(c, !!d.text); } },
     conflict: d => { show("conflict", d.same); show("wConflict", d.same); },
     devices: d => {
       options("speaker", d.speakers, d.speaker, devices(d.speakers));
@@ -1339,6 +1475,7 @@
     drawPhase(s.phase);
     drawPaused(s.paused);
     S.marks = s.marks; drawMarks();
+    setNotes(s.notes);
     for (const k of s.lost) show("l-" + k, true);
     showGate(s.gate);
     setText("version", s.version ? "Version " + s.version : "");
@@ -1371,13 +1508,19 @@
       b.addEventListener("click", () => go(b.dataset.go));
     const on = (id, f) => $(id).addEventListener("click", f);
     on("start", () => { $("start").disabled = true;
-      call("start", $("aPeople").value, $("aWords").value).then(ok => {
+      call("start", $("aPeople").value, $("aWords").value, $("rTemplate").value, $("rLabel").value).then(ok => {
         if (!ok) { $("start").disabled = S.phase !== "idle"; return; }
         // la réunion suivante a ses propres participants
-        $("aPeople").value = $("aWords").value = "";
+        $("aPeople").value = $("aWords").value = $("rLabel").value = "";
+        $("rTemplate").value = "";
         $("aboutBox").open = false;
       }); });
-    on("stop", () => { $("stop").disabled = true; call("stop"); });
+    on("stop", async () => { $("stop").disabled = true; await saveNotes(); call("stop"); });
+    $("notes").addEventListener("input", () => {
+      setText("notesState", "");
+      clearTimeout(NOTE.timer);
+      NOTE.timer = setTimeout(saveNotes, 700);
+    });
     on("pause", () => call("pause"));
     on("pauseWork", () => call("pause"));
     on("cancelWork", () => call("cancel"));
@@ -1445,8 +1588,14 @@
     $("sPreset").addEventListener("change", () => {
       const i = $("sPreset").value;
       if (i !== "custom") $("sPrompt").value = SET.presets[+i].text;
+      show("tplDelete", i !== "custom" && +i >= SET.apps.length);
     });
     $("sPrompt").addEventListener("input", syncPreset);
+    on("tplSave", keepTemplate);
+    on("tplDelete", dropTemplate);
+    $("hForm").addEventListener("submit", e => { e.preventDefault(); askAll(); });
+    on("hStop", () => call("cancel"));
+    $("label").addEventListener("change", () => { drawMeetings(); drawAll(); });
     on("sRecPick", () => pickFolder("record_dir", "sRecDir"));
     on("sOutPick", () => pickFolder("output_dir", "sOutDir"));
     on("askYes", () => answered(true));

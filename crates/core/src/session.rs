@@ -210,6 +210,21 @@ impl Session {
         self.data.get("words").and_then(Value::as_str).unwrap_or("")
     }
 
+    /// Typed during the recording, or after.
+    pub fn notes(&self) -> &str {
+        self.data.get("notes").and_then(Value::as_str).unwrap_or("")
+    }
+    /// The folder or project it is sorted under.
+    pub fn label(&self) -> &str {
+        self.data.get("label").and_then(Value::as_str).unwrap_or("")
+    }
+    /// The template of its minutes: name and text (empty: the usual one).
+    /// The text is kept too, so changing the template changes no old meeting.
+    pub fn template(&self) -> (&str, &str) {
+        let get = |k: &str| self.data.get(k).and_then(Value::as_str).unwrap_or("");
+        (get("template"), get("template_text"))
+    }
+
     pub fn save_transcript(&mut self, text: &str, segments: &Value) -> bool {
         let doc = json!({"text": text, "segments": segments});
         if write_atomic(&self.folder.join(TRANSCRIPT), &doc).is_err() {
@@ -313,7 +328,7 @@ impl Session {
 }
 
 /// Folders of `root` that are sessions (any state).
-pub(crate) fn sessions(root: &Path) -> Vec<Session> {
+pub fn sessions(root: &Path) -> Vec<Session> {
     let Ok(rd) = fs::read_dir(root) else { return Vec::new() };
     rd.filter_map(|e| e.ok())
         .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))

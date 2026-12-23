@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use anyhow::{bail, Result};
 
 pub mod about;
+pub mod across;
 pub mod ask;
 pub mod compose;
 mod session;
@@ -228,7 +229,8 @@ pub fn summarize(
     let on_event: &mut dyn FnMut(Event) = &mut show;
     let with_about =
         |p: &str| if opts.about.block.is_empty() { p.to_string() } else { format!("{p}\n\n{}", opts.about.block) };
-    let (prompt, map_prompt) = (with_about(prompt), with_about(MAP_PROMPT));
+    // the notes are about the whole meeting: not in the parts
+    let (prompt, map_prompt) = (with_about(prompt) + &opts.about.notes, with_about(MAP_PROMPT));
     let (prompt, map_prompt) = (prompt.as_str(), map_prompt.as_str());
     let mut run = Run { llm, cancel, truncated: false, calls: 0 };
     run.llm.set_seed(opts.seed);

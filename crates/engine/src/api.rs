@@ -19,10 +19,10 @@ use transcribe::voices::book;
 
 use crate::models::{part, Models};
 use crate::word;
-use crate::{Engine, Phase, AUDIO_DAYS, LANGUAGES, MODES};
+use crate::{Engine, Phase, Settings, AUDIO_DAYS, LANGUAGES, MODES};
 
 /// The only names the page may call.
-pub const COMMANDS: [&str; 44] = [
+pub const COMMANDS: [&str; 46] = [
     "state",
     "poll",
     "start",
@@ -41,6 +41,8 @@ pub const COMMANDS: [&str; 44] = [
     "about",
     "rewrite",
     "question",
+    "question_all",
+    "note",
     "compose",
     "transcribe_again",
     "export_word",
@@ -80,6 +82,33 @@ pub const AUTOSTOP_MAX: i64 = 720;
 pub const TRIAL: std::time::Duration = std::time::Duration::from_secs(8);
 /// The recording of the user's own voice lasts this many trials.
 const OWN_VOICE: u32 = 2;
+
+/// The user's templates of minutes: at most this many, with short names.
+pub const TEMPLATES_MAX: usize = 30;
+pub const TEMPLATE_NAME_MAX: usize = 60;
+
+/// The user's templates in the settings (name, text); a damaged one is left out.
+fn templates(settings: &Settings) -> Vec<(String, String)> {
+    let read = |t: &Value| Some((t.get("name")?.as_str()?.to_string(), t.get("text")?.as_str()?.to_string()));
+    settings.get("templates").and_then(Value::as_array).into_iter().flatten().filter_map(read).collect()
+}
+
+/// The whole list from the page, checked: one name, one template.
+fn own_templates(v: &Value) -> Option<Value> {
+    let list = v.as_array().filter(|l| l.len() <= TEMPLATES_MAX)?;
+    let mut seen: Vec<String> = PROMPT_PRESETS.iter().map(|p| p.0.to_lowercase()).collect();
+    let mut out = Vec::new();
+    for t in list {
+        let name = e::one_line(t.get("name")?.as_str()?, TEMPLATE_NAME_MAX).ok().filter(|n| !n.is_empty())?;
+        let text = t.get("text")?.as_str()?.trim();
+        if text.is_empty() || text.chars().count() > PROMPT_MAX || seen.contains(&name.to_lowercase()) {
+            return None;
+        }
+        seen.push(name.to_lowercase());
+        out.push(json!({"name": name, "text": text}));
+    }
+    Some(json!(out))
+}
 
 /// The window's side.
 pub trait Host: Send + Sync {
@@ -203,8 +232,15 @@ impl Api {
             "poll" => en.poll(),
             "start" => {
                 let list = |i| e::list(arg(args, i).unwrap_or(""), e::MAX_ABOUT);
-                match (list(0), list(1)) {
-                    (Ok(p), Ok(w)) => json!(en.start_with(&p, &w)),
+                let label = e::one_line(arg(args, 3).unwrap_or(""), e::MAX_LABEL);
+                match (list(0), list(1), self.template(arg(args, 2).unwrap_or("")), label) {
+                    (Ok(p), Ok(w), Some((name, text)), Ok(label)) => json!(en.start_about(&[
+                        ("participants", &p),
+                        ("words", &w),
+                        ("template", &name),
+                        ("template_text", &text),
+                        ("label", &label),
+                    ])),
                     _ => json!(false),
                 }
             }
@@ -272,9 +308,9 @@ impl Api {
             "save_summary" => self
                 .edit(args, |s, a| e::save_minutes(s, arg(a, 0).ok_or(EditError::Invalid)?, arg(a, 1).unwrap_or(""))),
             "rename_speaker" => self.rename_speaker(args),
-            "about" => self.edit(args, |s, a| {
-                e::set_about(s, arg(a, 0).ok_or(EditError::Invalid)?, arg(a, 1).ok_or(EditError::Invalid)?)
-            }),
+            "about" => self.about(args),
+            "note" => json!(arg(args, 0).and_then(|n| e::notes(n).ok()).is_some_and(|n| en.note(&n))),
+            "question_all" => json!(arg(args, 0).is_some_and(|q| en.question_all(q, arg(args, 1).unwrap_or("")))),
             "rewrite" => json!(arg(args, 0).is_some_and(|id| en.rewrite(id))),
             "question" => json!(matches!((arg(args, 0), arg(args, 1)), (Some(id), Some(q)) if en.question(id, q))),
             "compose" => json!(matches!((arg(args, 0), arg(args, 1)), (Some(id), Some(k)) if en.compose(id, k))),
@@ -407,6 +443,39 @@ impl Api {
         }
     }
 
+    /// A template by its name, the app's or the user's: name and text. An
+    /// empty name is the usual one, whatever it is when the minutes are written.
+    fn template(&self, name: &str) -> Option<(String, String)> {
+        if name.is_empty() {
+            return Some(Default::default());
+        }
+        let own = templates(&self.engine.settings());
+        let all = PROMPT_PRESETS.iter().map(|(n, t)| (n.to_string(), t.to_string())).chain(own);
+        all.into_iter().find(|t| t.0 == name)
+    }
+
+    /// `[meeting, participants, words, notes, template, label]`; the last
+    /// three are left as they are when absent.
+    fn about(&self, args: &[Value]) -> Value {
+        self.edit(args, |s, a| {
+            let get = |i| arg(a, i).ok_or(EditError::Invalid);
+            let (people, words) = (e::list(get(0)?, e::MAX_ABOUT)?, e::list(get(1)?, e::MAX_ABOUT)?);
+            let mut fields = vec![("participants", json!(people)), ("words", json!(words))];
+            if let Some(n) = arg(a, 2) {
+                fields.push(("notes", json!(e::notes(n)?)));
+            }
+            // its template may be gone from the settings: the meeting keeps it
+            if let Some(t) = arg(a, 3).filter(|t| *t != s.template().0) {
+                let (name, text) = self.template(t).ok_or(EditError::Invalid)?;
+                fields.extend([("template", json!(name)), ("template_text", json!(text))]);
+            }
+            if let Some(l) = arg(a, 4) {
+                fields.push(("label", json!(e::one_line(l, e::MAX_LABEL)?)));
+            }
+            s.update(fields).then_some(()).ok_or(EditError::Io)
+        })
+    }
+
     /// The meeting page. `voices`: the speakers whose voice can be
     /// remembered when they are renamed.
     fn meeting(&self, id: &str) -> Value {
@@ -468,6 +537,7 @@ impl Api {
             "prompt": st.str("prompt"),
             "words": st.str("initial_prompt"),
             "presets": PROMPT_PRESETS.iter().map(|(n, t)| json!({"name": n, "text": t})).collect::<Vec<_>>(),
+            "templates": templates(&st).iter().map(|(n, t)| json!({"name": n, "text": t})).collect::<Vec<_>>(),
             "record_dir": paths::record_dir(st.str("record_dir")).to_string_lossy(),
             "output_dir": paths::output_dir(st.str("output_dir")).to_string_lossy(),
             "autostop_min": st.i64("autostop_min"),
@@ -499,6 +569,7 @@ impl Api {
                     .filter(|p| !p.is_empty() && p.chars().count() <= PROMPT_MAX)
                     .map(|p| ("prompt", json!(p))),
                 "words" => v.as_str().and_then(|w| e::list(w, WORDS_MAX).ok()).map(|w| ("initial_prompt", json!(w))),
+                "templates" => own_templates(v).map(|t| ("templates", t)),
                 "autostop_min" => {
                     v.as_i64().filter(|m| (0..=AUTOSTOP_MAX).contains(m)).map(|m| ("autostop_min", json!(m)))
                 }
