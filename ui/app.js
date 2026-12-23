@@ -183,6 +183,7 @@
   // ------------------------------------------------------------- réunion
   const ERR = {
     busy: "Cette réunion est en cours de traitement. Réessayez quand il sera terminé.",
+    word: "Document non enregistré. S'il est ouvert dans Word, fermez-le puis réessayez.",
     stale: "La réunion a changé entre-temps : la page a été rechargée.",
     invalid: "Ce texte n'est pas accepté.",
     missing: "Cette réunion est introuvable.",
@@ -289,6 +290,9 @@
     show("sActs", E.summary);
     show("sEdit", !E.summary && !!m.summary);
     show("tEdit", !E.text && m.segments.length > 0);
+    show("sCopy", !E.summary && !!m.summary);
+    show("tCopy", !E.text && m.segments.length > 0);
+    show("mWord", !E.summary && !E.text && (!!m.summary || m.segments.length > 0));
     show("tAgain", !E.text && m.has_text && Object.keys(m.tracks).length > 0);
     $("tAgain").disabled = locked || S.phase !== "idle" || E.summary;
     show("tActs", E.text);
@@ -341,6 +345,45 @@
     const texts = [...$("mSegs").querySelectorAll(".say")].map(s => s.textContent);
     const r = await edit("save_transcript", texts, S.meeting.rev);
     if (r) { E.text = false; applyMeeting(r); toast("Transcription enregistrée"); }
+  }
+
+  // Copie avec la mise en forme (Word, Outlook) et en texte simple. Par
+  // l'événement « copy » : sans autorisation à demander.
+  function copy(title, nodes, text, done) {
+    const box = el("div");
+    box.append(el("h2", "", title), nodes);
+    for (const t of box.querySelectorAll("table")) { t.border = "1"; t.style.borderCollapse = "collapse"; }
+    let ok = false;
+    const put = e => {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      e.clipboardData.setData("text/plain", title + "\n\n" + text);
+      e.clipboardData.setData("text/html", box.innerHTML);
+      ok = true;
+    };
+    document.addEventListener("copy", put, true);
+    try { document.execCommand("copy"); } finally { document.removeEventListener("copy", put, true); }
+    toast(ok ? done : "Copie impossible", ok ? "" : "err");
+  }
+  function copySummary() {
+    const m = S.meeting;
+    copy(nameOf(m), Markdown.render(m.summary), Markdown.plain(m.summary), "Compte-rendu copié");
+  }
+  function copyText() {
+    const m = S.meeting;
+    const all = document.createDocumentFragment();
+    all.append(...m.segments.map(g => {
+      const p = el("p", "", mmss(g.start) + "  ");
+      p.append(el("strong", "", g.speaker + " : "), g.text);
+      return p;
+    }));
+    const text = m.segments.map(g => "[" + mmss(g.start) + "] " + g.speaker + " : " + g.text).join("\n");
+    copy(nameOf(m), all, text, "Transcription copiée");
+  }
+  async function exportWord() {
+    const m = S.meeting;
+    const r = await edit("export_word", nameOf(m), when(m.ts), Markdown.parse(m.summary));
+    if (r) toast("Enregistré : " + r.file);
   }
 
   function transcribeAgain() {
@@ -1113,6 +1156,9 @@
       }));
     on("mAbout", openAbout);
     on("tAgain", transcribeAgain);
+    on("sCopy", copySummary);
+    on("tCopy", copyText);
+    on("mWord", exportWord);
     on("dCancel", () => $("aboutDlg").close());
     on("dSave", () => saveAbout(false));
     on("dRewrite", () => saveAbout(true));

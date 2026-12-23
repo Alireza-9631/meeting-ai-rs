@@ -1330,6 +1330,7 @@ dependencies = [
  "summary",
  "tempfile",
  "transcribe",
+ "zip 2.6.1",
 ]
 
 [[package]]

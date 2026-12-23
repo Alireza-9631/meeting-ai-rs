@@ -33,6 +33,7 @@ use transcribe::{Asr, Control, Vad};
 pub mod api;
 pub mod devices;
 pub mod models;
+mod word;
 
 pub type Settings = Map<String, Value>;
 

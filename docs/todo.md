@@ -68,6 +68,22 @@ beta, at the end.
   holding about 11 GB of 16, the minutes took 450 s instead of 9 s and the
   app said nothing. Check the free GPU memory before loading the model.
 
+## Everyday use (23 December)
+
+From a comparison with other meeting apps (G2's 839 reviews of people who
+changed app, TechTarget, Zapier): the core is there, these are missing.
+
+- [x] **F1. Copy and Word export**: done on 23 December (decisions.md section
+  30). Not published yet.
+- [ ] **F2. Delete a meeting** from the app, and an optional clean-up of old
+  audio (off unless asked).
+- [ ] **F3. Search inside the meetings**: transcripts and minutes, not only the
+  title and date.
+- [ ] **F4. Ask questions about a meeting**, with links to the passages, using
+  the summary model already installed.
+
+Later, maybe: a list of all actions, calendar link, translated minutes.
+
 ## Q4 — how speaker separation works
 
 1. **Segmentation**: a small model finds where someone speaks and where the

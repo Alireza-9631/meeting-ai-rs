@@ -22,6 +22,8 @@ struct Window {
     picks: AtomicUsize,
     /// What the dialog returns; None = cancelled.
     file: Mutex<Option<PathBuf>>,
+    /// The name proposed for the Word file, and where it goes.
+    word: Mutex<(String, Option<PathBuf>)>,
     /// If set, the dialog stays open until the test sends something.
     hold: Mutex<Option<Receiver<()>>>,
 }
@@ -43,6 +45,11 @@ impl Host for Shared {
     }
     fn pick_folder(&self, _start: &std::path::Path) -> Option<PathBuf> {
         None
+    }
+    fn save_word(&self, _: &Path, name: &str) -> Option<PathBuf> {
+        let mut w = self.0.word.lock().unwrap();
+        w.0 = name.into();
+        w.1.clone()
     }
 }
 
@@ -128,7 +135,7 @@ fn only_the_commands_can_be_called() {
     for bad in ["", "emit", "close", "config", "_e", "state ", "STATE", "import", "__proto__"] {
         assert!(r.api.call(bad, &[]).is_err(), "{bad:?} was accepted");
     }
-    assert_eq!(COMMANDS.len(), 37);
+    assert_eq!(COMMANDS.len(), 38);
     // the commands that change nothing answer without error
     for ok in ["state", "poll", "meetings", "check_llm", "restart", "refresh_devices"] {
         assert!(r.api.call(ok, &[]).is_ok(), "{ok}");
@@ -402,6 +409,36 @@ fn resume_and_dismiss_need_a_meeting() {
         assert_eq!(r.call(name, json!([7])), json!(false));
         assert_eq!(r.call(name, json!(["inconnue"])), json!(false));
     }
+}
+
+#[test]
+fn a_word_file_goes_where_the_user_says() {
+    let r = rig("auto");
+    r.record(0.5);
+    r.wait_idle();
+    let id = r.only_meeting();
+    let minutes = json!([{"type": "p", "lines": [[{"t": "text", "s": "Validé."}]]}]);
+    let go = || r.call("export_word", json!([id, "Point: budget", "mardi", minutes]));
+    assert_eq!(go(), Value::Null, "cancelled");
+    assert_eq!(r.win.word.lock().unwrap().0, "Compte-rendu - Point- budget.docx");
+    let out = r.dir.path().join("mon fichier v1.2");
+    r.win.word.lock().unwrap().1 = Some(out);
+    assert_eq!(go(), json!({"file": "mon fichier v1.2.docx"}));
+    let file = r.dir.path().join("mon fichier v1.2.docx");
+    assert!(std::fs::read(&file).unwrap().starts_with(b"PK"));
+    // replaced, nothing left beside
+    std::fs::write(&file, "old").unwrap();
+    r.win.word.lock().unwrap().1 = Some(file.clone());
+    assert_eq!(go(), json!({"file": "mon fichier v1.2.docx"}));
+    assert!(std::fs::read(&file).unwrap().starts_with(b"PK"));
+    // a place that cannot be written: said, and nothing left
+    let taken = r.dir.path().join("pris.docx");
+    std::fs::create_dir(&taken).unwrap();
+    r.win.word.lock().unwrap().1 = Some(taken);
+    assert_eq!(go(), json!("word"));
+    assert!(!r.dir.path().join("pris.docx.tmp").exists());
+    assert_eq!(r.call("export_word", json!(["inconnue", "t", "", []])), json!("missing"));
+    assert_eq!(r.call("export_word", json!([id, "t"])), json!("invalid"));
 }
 
 #[test]

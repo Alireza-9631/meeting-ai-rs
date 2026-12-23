@@ -15,6 +15,7 @@ serde_json.workspace = true
 base64 = "0.22"
 summary = { path = "../summary" }
 transcribe = { path = "../transcribe" }
+zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
 audio = { path = "../audio" }

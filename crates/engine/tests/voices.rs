@@ -23,6 +23,9 @@ impl Host for Pick {
     fn pick_folder(&self, _: &Path) -> Option<PathBuf> {
         None
     }
+    fn save_word(&self, _: &Path, _: &str) -> Option<PathBuf> {
+        None
+    }
 }
 
 struct Rig {

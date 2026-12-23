@@ -37,6 +37,14 @@ impl Host for Window {
         d.blocking_pick_folder().and_then(|f| f.into_path().ok())
     }
 
+    fn save_word(&self, start: &Path, name: &str) -> Option<PathBuf> {
+        let mut d = self.0.dialog().file().set_title("Exporter en Word").add_filter("Document Word", &["docx"]);
+        if start.is_dir() {
+            d = d.set_directory(start);
+        }
+        d.set_file_name(name).blocking_save_file().and_then(|f| f.into_path().ok())
+    }
+
     fn close(&self) {
         if let Some(w) = self.0.get_webview_window("main") {
             // after this command has answered the page

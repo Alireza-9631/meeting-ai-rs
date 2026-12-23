@@ -24,6 +24,9 @@ impl Host for NoWindow {
     fn pick_folder(&self, _start: &Path) -> Option<PathBuf> {
         None
     }
+    fn save_word(&self, _: &Path, _: &str) -> Option<PathBuf> {
+        None
+    }
 }
 
 struct Rig {

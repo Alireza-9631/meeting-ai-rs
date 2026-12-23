@@ -2,7 +2,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { parse, inline } = require("../markdown.js");
+const { parse, inline, plain } = require("../markdown.js");
 
 const T = s => ({ t: "text", s });
 
@@ -78,4 +78,10 @@ test("quotes and Windows line ends", () => {
   assert.deepEqual(b[0].s, [T("dit")]);
   assert.deepEqual(parse(null), []);
   assert.deepEqual(parse("\n \n"), []);
+});
+
+test("plain text for a chat", () => {
+  const md = "## Décisions\n\nLe **budget** de\n*mars*\n\n---\n3. a\n   - b\n   - c\n4. d\n\n1. x\n   1. y\n2. z\n   1. w\n\n- [x] fait\n\n| Qui | Quoi |\n|---|---|\n| Zoé | `plan` |";
+  assert.equal(plain(md), "Décisions\n\nLe budget de\nmars\n\n3. a\n  - b\n  - c\n4. d\n\n1. x\n  1. y\n2. z\n  1. w\n\n☑ fait\n\nQui | Quoi\nZoé | plan");
+  assert.equal(plain(""), "");
 });

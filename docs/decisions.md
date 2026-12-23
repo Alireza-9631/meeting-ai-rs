@@ -945,6 +945,22 @@ Asked by the user: be named automatically, and have someone renamed
   saved, a corrected text is kept aside (`transcript.edited….json`), and the
   minutes follow the run mode. Names given by hand are lost, except known voices.
 
+## 30. Copy and Word export (todo F1, 23 December)
+
+- **« Copier »** on the minutes and on the transcript puts two versions in the
+  clipboard: with headings, tables and bold (Word, Outlook), and plain text
+  without Markdown marks (a chat). Through the page's `copy` event: no permission
+  to ask, no plugin.
+- **« Exporter en Word »** writes one `.docx` with the title, the date, the
+  minutes and the transcript, where the user says. Written by `engine::word`
+  (six small XML files in a zip, no new library): the page sends the minutes as
+  the blocks it shows, so there is one Markdown parser. The transcript is read
+  from the meeting. Real Word styles, so its navigation pane and contents work.
+- The file is written beside, then renamed: if the old one is open in Word, it
+  stays whole and the page says to close it.
+- Opened in the real Word on this PC: styles, numbers, table and accents right.
+- « Transcrire à nouveau » became « Retranscrire » on the button, for lack of room.
+
 ## Still open (from the roadmap)
 
 - Minimum PC (GPU VRAM, RAM) — from the Windows numbers above (8 GB reference).

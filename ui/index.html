@@ -113,6 +113,7 @@
     <header class="head">
       <div class="grow"><h1 id="mTitle"></h1><p class="sub" id="mSub"></p></div>
       <button class="btn" id="mAbout">Participants</button>
+      <button class="btn" id="mWord" hidden>Exporter en Word</button>
       <button class="btn" id="mRename"><svg><use href="#i-edit"/></svg>Renommer</button>
       <button class="btn primary" id="mNext" hidden></button>
     </header>
@@ -130,13 +131,13 @@
     <div class="chips" id="mMoments" hidden></div>
     <div class="cols">
       <article>
-        <div class="bar"><h2>Compte-rendu</h2><button class="link" id="sEdit">Modifier</button></div>
+        <div class="bar"><h2>Compte-rendu</h2><button class="link" id="sCopy" aria-label="Copier le compte-rendu">Copier</button><button class="link" id="sEdit">Modifier</button></div>
         <div class="text md" id="mSummary"></div>
         <textarea id="sArea" aria-label="Compte-rendu" spellcheck="true" hidden></textarea>
         <div class="actions" id="sActs" hidden><button class="btn primary" id="sSave">Enregistrer</button><button class="btn" id="sCancel">Annuler</button></div>
       </article>
       <article>
-        <div class="bar"><h2>Transcription</h2><button class="link" id="tAgain">Transcrire à nouveau</button><button class="link" id="tEdit">Modifier</button></div>
+        <div class="bar"><h2>Transcription</h2><button class="link" id="tCopy" aria-label="Copier la transcription">Copier</button><button class="link" id="tAgain" title="Transcrire à nouveau">Retranscrire</button><button class="link" id="tEdit">Modifier</button></div>
         <div class="chips" id="mSpeakers" hidden></div>
         <p class="sub hint" id="tHint" hidden>Cliquez dans le texte pour le corriger. Une ligne vidée est retirée.</p>
         <ol class="segs" id="mSegs"></ol>

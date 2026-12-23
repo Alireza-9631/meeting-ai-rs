@@ -57,6 +57,11 @@ impl Host for Demo {
         std::fs::create_dir_all(&self.1).ok()?;
         Some(self.1.clone())
     }
+    fn save_word(&self, _start: &Path, name: &str) -> Option<PathBuf> {
+        std::fs::create_dir_all(&self.1).ok()?;
+        eprintln!("[page] Word file in {}", self.1.display());
+        Some(self.1.join(name))
+    }
 }
 
 /// The bytes of a fake model of `size` bytes.

@@ -46,6 +46,9 @@ impl Host for Shared {
         *self.0.opened_at.lock().unwrap() = Some(start.to_path_buf());
         self.0.folder.lock().unwrap().clone()
     }
+    fn save_word(&self, _: &Path, _: &str) -> Option<PathBuf> {
+        None
+    }
 }
 
 // ------------------------------------------------------------------ server

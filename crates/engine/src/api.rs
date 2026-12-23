@@ -18,10 +18,11 @@ use serde_json::{json, Value};
 use transcribe::voices::book;
 
 use crate::models::{part, Models};
+use crate::word;
 use crate::{Engine, Phase, LANGUAGES, MODES};
 
 /// The only names the page may call.
-pub const COMMANDS: [&str; 37] = [
+pub const COMMANDS: [&str; 38] = [
     "state",
     "poll",
     "start",
@@ -37,6 +38,7 @@ pub const COMMANDS: [&str; 37] = [
     "about",
     "rewrite",
     "transcribe_again",
+    "export_word",
     "resume",
     "dismiss",
     "import_audio",
@@ -82,6 +84,9 @@ pub trait Host: Send + Sync {
     fn close(&self);
     /// The folder dialog, opened at `start`: a folder, or None if cancelled.
     fn pick_folder(&self, start: &Path) -> Option<PathBuf>;
+    /// The « save as » dialog for a Word file, opened in `start` with this
+    /// name; it asks before replacing a file. None if cancelled.
+    fn save_word(&self, start: &Path, name: &str) -> Option<PathBuf>;
 }
 
 /// Updates of the installed app (`crates/update`, wired in the app).
@@ -107,6 +112,18 @@ pub struct Api {
     download: Download,
     trial: (std::time::Duration, PathBuf),
     updates: Option<Box<dyn Updates>>,
+}
+
+/// Writes beside, then takes the name: a file open in Word, or a full disk,
+/// leaves the old one whole.
+fn replace(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
+    let mut tmp = path.to_path_buf();
+    tmp.as_mut_os_string().push(".tmp");
+    let r = std::fs::write(&tmp, bytes).and_then(|_| std::fs::rename(&tmp, path));
+    if r.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    Ok(r?)
 }
 
 fn arg(args: &[Value], i: usize) -> Option<&str> {
@@ -242,6 +259,7 @@ impl Api {
                 e::set_about(s, arg(a, 0).ok_or(EditError::Invalid)?, arg(a, 1).ok_or(EditError::Invalid)?)
             }),
             "rewrite" => json!(arg(args, 0).is_some_and(|id| en.rewrite(id))),
+            "export_word" => self.export_word(args),
             "transcribe_again" => json!(arg(args, 0).is_some_and(|id| en.transcribe_again(id))),
             "rename" => self.edit(args, |s, a| e::set_title(s, arg(a, 0).ok_or(EditError::Invalid)?)),
             "settings" => self.settings(),
@@ -303,6 +321,40 @@ impl Api {
         let path = self.host.pick_audio();
         self.picking.store(false, Ordering::SeqCst);
         path.is_some_and(|p| self.engine.import(&p))
+    }
+
+    /// `[meeting, title, date, minutes]`: the meeting in a Word file chosen
+    /// by the user. The minutes are the page's Markdown blocks. Answers the
+    /// file's name, null if cancelled, or an error code.
+    fn export_word(&self, args: &[Value]) -> Value {
+        let (Some(id), Some(title), Some(about), Some(minutes)) =
+            (arg(args, 0), arg(args, 1), arg(args, 2), args.get(3).and_then(Value::as_array))
+        else {
+            return json!("invalid");
+        };
+        let Some(s) = library::find(&self.engine.root(), id) else { return json!("missing") };
+        let lines = e::segments(&s);
+        if minutes.is_empty() && lines.is_empty() {
+            return json!("invalid");
+        }
+        if self.picking.swap(true, Ordering::SeqCst) {
+            return Value::Null;
+        }
+        let start = paths::output_dir(self.engine.settings().str("output_dir"));
+        let picked = self.host.save_word(&start, &word::file_name(title));
+        self.picking.store(false, Ordering::SeqCst);
+        let Some(mut path) = picked else { return Value::Null };
+        if !path.extension().is_some_and(|x| x.eq_ignore_ascii_case("docx")) {
+            path.as_mut_os_string().push(".docx");
+        }
+        let done = word::docx(&word::Page { title, about, minutes, lines: &lines }).and_then(|b| replace(&path, &b));
+        match done {
+            Ok(()) => json!({"file": path.file_name().map(|n| n.to_string_lossy())}),
+            Err(e) => {
+                log::error!("Word file: {e:#}");
+                json!("word")
+            }
+        }
     }
 
     /// A piece of a track for the player, in base64 (no file:// URL).

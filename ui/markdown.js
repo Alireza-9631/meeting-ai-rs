@@ -198,7 +198,35 @@
     return frag;
   }
 
-  const api = { parse, inline, render };
+  // -------------------------------------------------------------- plain
+
+  const flat = parts => parts.map(p => typeof p.s === "string" ? p.s : flat(p.s)).join("");
+
+  // The same without marks, for programs that take only text (a chat).
+  function plain(text) {
+    const out = [];
+    for (const b of parse(text)) {
+      if (b.type === "h" || b.type === "quote") out.push(flat(b.s));
+      else if (b.type === "p") out.push(b.lines.map(flat).join("\n"));
+      else if (b.type === "table") out.push([b.head, ...b.rows].map(r => r.map(flat).join(" | ")).join("\n"));
+      else if (b.type !== "hr") {
+        const next = [];
+        out.push(b.items.map(it => {
+          next.length = Math.min(next.length, it.depth + 1);
+          let mark = it.done === undefined ? "- " : it.done ? "☑ " : "☐ ";
+          if (it.kind === "ol") {
+            const n = next[it.depth] || (it.depth === 0 && b.start) || 1;
+            next[it.depth] = n + 1;
+            mark = n + ". ";
+          }
+          return "  ".repeat(it.depth) + mark + flat(it.s);
+        }).join("\n"));
+      }
+    }
+    return out.join("\n\n");
+  }
+
+  const api = { parse, inline, render, plain };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.Markdown = api;
 })(this);
