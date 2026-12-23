@@ -1,13 +1,12 @@
-//! Joins the groups found in each block of audio into the voices of the
+//! Joins the turns found in each block of audio into the voices of the
 //! track, by their fingerprints. No model here.
 
-/// Two groups this alike (cosine) are the same person. Measured with the
-/// WeSpeaker model on long extracts: 0.8 to 0.95 for one person, under 0.5
-/// for two (decisions.md section 27).
+/// Two voices this alike (cosine) are the same person. 0.5 to 0.6 give the
+/// same result on our two marked meetings (decisions.md section 28).
 pub const SAME: f32 = 0.55;
-/// A fingerprint taken from less speech than this part of [`least`] says little:
-/// the group does not count when voices are told apart.
-pub const SHORT: f32 = 0.5;
+/// A fingerprint taken from less speech than this (seconds) says little: it
+/// does not count when voices are told apart, and goes to the nearest one.
+pub const LONG: f32 = 1.5;
 /// Someone who speaks less than this in all is not shown as one more
 /// person: too often it is a laugh, a noise or two people at once.
 const LEAST: f32 = 8.0;
@@ -18,7 +17,7 @@ fn least(speech: f32) -> f32 {
     (speech * PART).clamp(3.0, LEAST)
 }
 
-/// What one person said in one block, as far as the model can tell.
+/// What one person said without a stop, as far as the model can tell.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Group {
     /// Seconds of speech.
@@ -39,7 +38,8 @@ fn alike(a: &[f32], b: &[f32]) -> f32 {
     a.iter().zip(b).map(|(x, y)| x * y).sum()
 }
 
-/// The voice of each group, numbered from 0 in no special order.
+/// The voice of each group, numbered from 0 in no special order. Groups come
+/// in the order they are heard.
 pub fn join(groups: &[Group]) -> Vec<usize> {
     struct Voice {
         members: Vec<usize>,
@@ -51,7 +51,7 @@ pub fn join(groups: &[Group]) -> Vec<usize> {
     let mut voices: Vec<Voice> = groups
         .iter()
         .enumerate()
-        .filter(|(_, g)| g.seconds >= least * SHORT)
+        .filter(|(_, g)| g.seconds >= LONG)
         .map(|(i, g)| Voice {
             members: vec![i],
             seconds: g.seconds,
@@ -59,34 +59,51 @@ pub fn join(groups: &[Group]) -> Vec<usize> {
             print: g.print.clone(),
         })
         .collect();
+    // How alike each voice is to those before it: kept, for a long meeting
+    // has a thousand turns.
+    let mut near: Vec<Vec<f32>> =
+        (0..voices.len()).map(|j| (0..j).map(|i| alike(&voices[i].print, &voices[j].print)).collect()).collect();
     // the most alike pair first
     loop {
         let mut best = (SAME, 0, 0);
-        for i in 0..voices.len() {
-            for j in i + 1..voices.len() {
-                let a = alike(&voices[i].print, &voices[j].print);
+        for (j, row) in near.iter().enumerate() {
+            for (i, &a) in row.iter().enumerate() {
                 if a >= best.0 {
                     best = (a, i, j);
                 }
             }
         }
-        if best.2 == 0 {
+        let (_, i, j) = best;
+        if j == 0 {
             break;
         }
-        let b = voices.remove(best.2);
-        let a = &mut voices[best.1];
+        let b = voices.remove(j);
+        near.remove(j);
+        near[j..].iter_mut().for_each(|row| {
+            row.remove(j);
+        });
+        let a = &mut voices[i];
         a.members.extend(b.members);
         a.seconds += b.seconds;
         a.sum.iter_mut().zip(&b.sum).for_each(|(x, y)| *x += y);
         a.print = unit(a.sum.clone());
+        for k in (0..voices.len()).filter(|&k| k != i) {
+            near[k.max(i)][k.min(i)] = alike(&voices[k].print, &voices[i].print);
+        }
     }
     voices.sort_by(|a, b| b.seconds.total_cmp(&a.seconds));
     let n = voices.iter().filter(|v| v.seconds >= least).count().max(1);
     voices.truncate(n);
-    let mut out = vec![0; groups.len()];
-    for (g, to) in groups.iter().zip(&mut out) {
-        let near = |v: &Voice| alike(&g.print, &v.print);
-        *to = (0..voices.len()).max_by(|&a, &b| near(&voices[a]).total_cmp(&near(&voices[b]))).unwrap_or(0);
+    let mut out = Vec::with_capacity(groups.len());
+    for g in groups {
+        let like = |v: usize| alike(&g.print, &voices[v].print);
+        let v = if g.print.iter().all(|x| *x == 0.0) {
+            // too short for a fingerprint: whoever was speaking
+            out.last().copied()
+        } else {
+            (0..voices.len()).max_by(|&a, &b| like(a).total_cmp(&like(b)))
+        };
+        out.push(v.unwrap_or(0));
     }
     // a member stays where it was joined
     for (v, x) in voices.iter().enumerate() {
@@ -117,14 +134,43 @@ mod tests {
         // 3 s and unlike the others: goes to the nearest voice
         let v = join(&[g(100.0, 0.0), g(30.0, 90.0), g(3.0, 100.0)]);
         assert_eq!(v[2], v[1]);
-        // three short groups alike do not make a person either
-        let v = join(&[g(100.0, 0.0), g(3.0, 90.0), g(3.0, 90.0), g(3.0, 90.0)]);
-        assert_eq!(v, [0, 0, 0, 0]);
-        // from 4 s they do, once there are 8 s in all
+        // turns too short to tell do not make a person, however many
+        let mut many = vec![g(1.4, 90.0); 10];
+        many.insert(0, g(100.0, 0.0));
+        assert_eq!(join(&many), [0; 11]);
+        // longer ones do, once there are 8 s in all
         let v = join(&[g(100.0, 0.0), g(4.0, 90.0), g(4.0, 90.0)]);
         assert_eq!(v, [0, 1, 1]);
+        let v = join(&[g(100.0, 0.0), g(1.5, 90.0), g(6.5, 90.0), g(1.0, 90.0)]);
+        assert_eq!(v, [0, 1, 1, 1]);
         let v = join(&[g(100.0, 0.0), g(7.0, 90.0)]);
         assert_eq!(v, [0, 0]);
+    }
+
+    #[test]
+    fn without_a_print_it_is_who_was_speaking() {
+        let none = Group { seconds: 0.2, print: vec![0.0, 0.0] };
+        let v = join(&[none.clone(), g(30.0, 0.0), none.clone(), g(20.0, 90.0), none]);
+        assert_eq!(v, [0, 0, 0, 1, 1]);
+    }
+
+    #[test]
+    fn a_long_meeting_is_joined_quickly() {
+        // 1 h, a turn every 6 s, three people a little different each time
+        let people = 3;
+        let all: Vec<Group> = (0..600)
+            .map(|i| {
+                let mut p = vec![0.1; 256];
+                p[i % people] = 4.0;
+                p[10 + i % 200] = 1.0;
+                Group { seconds: 5.0, print: unit(p) }
+            })
+            .collect();
+        let v = join(&all);
+        for (i, x) in v.iter().enumerate() {
+            assert_eq!(*x, v[i % people]);
+        }
+        assert_eq!(v.iter().max(), Some(&2));
     }
 
     #[test]

@@ -14,11 +14,10 @@ use transcribe::RATE;
 /// The segmentation reads windows of 10 s, this part of one apart. Closer
 /// ones cost as much more time and changed nothing (decisions.md section 27).
 const STEP: f32 = 0.5;
-/// Groups are made of voices closer than this: low, so that a group is one
-/// person.
-const SPLIT: f32 = 0.6;
-/// Seconds of speech used for one fingerprint, the longest turns first.
-const PRINT: f64 = 40.0;
+/// sherpa-onnx puts voices closer than this together. It only decides where
+/// a turn ends: its groups mix people who sound a little alike, so each turn
+/// has its own fingerprint (decisions.md section 28).
+const SPLIT: f32 = 0.5;
 
 pub struct Models {
     segmentation: PathBuf,
@@ -67,28 +66,13 @@ impl Ear {
 impl Listen for Ear {
     fn listen(&mut self, pcm: &[f32], _: &dyn Fn() -> bool) -> Result<Block> {
         let Some(r) = self.groups.process(pcm) else { return Ok(Block::default()) };
-        let segs = r.sort_by_start_time();
-        let mut ids: Vec<i32> = segs.iter().map(|s| s.speaker).collect();
-        ids.sort_unstable();
-        ids.dedup();
         let mut b = Block::default();
-        for (g, id) in ids.iter().enumerate() {
-            let mut own: Vec<(f64, f64)> =
-                segs.iter().filter(|s| s.speaker == *id).map(|s| (f64::from(s.start), f64::from(s.end))).collect();
-            b.turns.extend(own.iter().map(|&(start, end)| (start, end, g)));
-            let seconds = own.iter().map(|x| x.1 - x.0).sum::<f64>() as f32;
-            own.sort_by(|a, b| (b.1 - b.0).total_cmp(&(a.1 - a.0)));
-            let mut speech = Vec::new();
-            for (start, end) in own {
-                if speech.len() as f64 >= PRINT * RATE {
-                    break;
-                }
-                let sample = |s: f64| ((s.max(0.0) * RATE) as usize).min(pcm.len());
-                speech.extend_from_slice(&pcm[sample(start)..sample(end)]);
-            }
-            b.groups.push(Group { seconds, print: self.print(&speech)? });
+        for (i, s) in r.sort_by_start_time().iter().enumerate() {
+            let sample = |s: f32| ((s.max(0.0) * RATE as f32) as usize).min(pcm.len());
+            let print = self.print(&pcm[sample(s.start)..sample(s.end)])?;
+            b.groups.push(Group { seconds: s.end - s.start, print });
+            b.turns.push((f64::from(s.start), f64::from(s.end), i));
         }
-        b.turns.sort_by(|a, b| a.0.total_cmp(&b.0));
         Ok(b)
     }
 }

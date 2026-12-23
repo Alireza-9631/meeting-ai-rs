@@ -1,0 +1,12 @@
+{
+  "about": "Who speaks in the 8 min recording of 22 December (a filmed sketch: quick replies, five people), read from what is said (names called, answers), not from the sound. V = Vincent, the head; F = Francis; C = quality; G = the go-between; K = accounts. Only the passages that are clearly one person's.",
+  "turns": [
+    [32, 38, "V"], [44, 48, "F"], [55, 68, "V"], [98, 107, "V"], [108, 114, "C"], [114, 120.5, "F"],
+    [121, 125, "F"], [125, 133, "V"], [141, 150, "V"], [152, 156, "V"], [157, 165.5, "G"], [166, 171.5, "F"],
+    [172, 175, "G"], [175, 181, "F"], [189, 197, "V"], [197, 212, "C"], [213, 215, "F"], [216, 219, "F"],
+    [228, 239, "V"], [240, 251, "F"], [257, 260, "V"], [261, 262, "F"], [266, 272, "V"], [278, 280, "F"],
+    [290, 297, "V"], [298, 303, "G"], [303, 308, "V"], [337, 341, "V"], [343, 347, "F"], [351, 356, "G"],
+    [362, 368, "F"], [377, 384, "V"], [384, 390, "G"], [390, 401, "V"], [403, 405, "F"], [405, 409, "K"],
+    [414, 419, "K"], [467, 480, "V"]
+  ]
+}

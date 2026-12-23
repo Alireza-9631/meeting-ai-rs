@@ -102,3 +102,11 @@ model's licence before shipping.
 Limits: people talking at the same time, very similar voices, turns shorter
 than about 1 s, poor audio. Expect some mistakes, hence renaming and
 merging speakers on the page.
+
+## Beta (from 22 December)
+
+- [x] **B1. Two people under one name** (8 min recording of 22 December): each
+  turn has its own fingerprint (decisions.md section 28). Not published yet.
+- [ ] **B2. « Merci. » on a silent microphone** (same recording, 02:34):
+  probably invented by Whisper, to confirm with the user. Not a phrase to remove
+  everywhere: people do say it.

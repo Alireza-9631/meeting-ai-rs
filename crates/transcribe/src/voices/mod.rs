@@ -1,9 +1,8 @@
 //! Who speaks when (todo Q4): « Intervenant 1 », « Intervenant 2 »…
 //!
 //! A track is cut into blocks of one minute. In each, a model ([`Listen`])
-//! makes groups of speech, set to split one person rather than to mix two;
-//! [`join`] then puts the groups of one person together, over all blocks,
-//! from the fingerprint of each group. One pass over a whole track with one
+//! finds the turns and takes the fingerprint of each; [`join`] then puts the
+//! turns of one person together, over all blocks. One pass over a whole track with one
 //! threshold gave 12 voices for 3 people, or mixed two of them (decisions.md
 //! section 27).
 //!
@@ -30,7 +29,7 @@ pub use join::Group;
 /// one before.
 const BLOCK: usize = 60;
 
-/// The groups of one block, and when each speaks: (start, end, group), in
+/// The groups of one block (one for each turn), and when each speaks: (start, end, group), in
 /// seconds from the start of the block.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Block {

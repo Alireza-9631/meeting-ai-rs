@@ -878,6 +878,35 @@ call; the page renames and merges them as it did for « Moi » and « Autres ».
   sentence where someone cuts in (a line has one speaker). Only one long
   meeting was measured. Not measured on the 8 GB laptop.
 
+## 28. Two people under one name (beta, 23 December)
+
+The user's first long recording with 0.1.4 (8 min, a filmed sketch: five
+people, quick replies) put two men under « Intervenant 2 », and the fifth
+person inside another. The fingerprints told them apart (each man's turns are
+0.7 to 0.9 like his own voice, about 0.3 like the other's), but sherpa-onnx's
+groups in a block of a minute mixed them before the fingerprints were compared,
+and nothing undid it.
+
+Now **each turn has its own fingerprint**, and turns are joined over the whole
+track. A turn under 1.5 s does not count when voices are told apart: it goes to
+the nearest one. sherpa-onnx only decides where a turn ends (its threshold went
+from 0.6 to 0.5, which cut one more turn between two people).
+
+| | Before | Now |
+|---|---|---|
+| Sketch, 38 passages marked from the words (`quality/orchestre-8min.speakers.json`) | 33 (88.6 %) | 37 (92.8 %) |
+| 25 min meeting, 45 passages | 44 (98.5 %) | 44 (99.2 %) |
+| sherpa-onnx's four samples (4, 2, 2, 2 people) | right | right |
+| One person alone, 24 cases | 24 | 24 |
+
+- Joining thresholds of 0.5, 0.55 (kept) and 0.6 give the same result on both
+  meetings; 0.4 mixes the two men again.
+- 20 s for the 25 min meeting (16 s before, section 27).
+- Still wrong: very short replies, a line where two people speak, some lines of
+  the fifth person. Music counts as a sixth voice, with no line of its own.
+- The settings were chosen on these two recordings: a real meeting with several
+  people is still to be checked.
+
 ## Still open (from the roadmap)
 
 - Minimum PC (GPU VRAM, RAM) — from the Windows numbers above (8 GB reference).
