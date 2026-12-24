@@ -3,6 +3,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use meetingai::backends;
+use meetingai::desk;
 use meetingai::updates::AppUpdates;
 use meetingai::VERSION;
 
@@ -104,22 +105,25 @@ fn main() {
     tauri::Builder::default()
         // a second start shows the open window instead
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            if let Some(w) = app.get_webview_window("main") {
-                let _ = w.unminimize();
-                let _ = w.set_focus();
-            }
+            desk::show_window(app);
         }))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .setup(move |app| {
             hold_app_mutex();
             let updates = AppUpdates::installed(&exe, VERSION);
-            let engine = Engine::new(Box::new(backends::Real::new(app_dir)), settings, Some(config_file));
+            let engine = Engine::new(Box::new(backends::Real::new(app_dir.clone())), settings, Some(config_file));
             let mut api = Api::new(engine.clone(), Box::new(Window(app.handle().clone())), VERSION);
             if let Some(u) = &updates {
                 api = api.with_updates(Box::new(u.clone()));
                 u.start(&engine);
             }
-            app.manage(Arc::new(api));
+            let api = Arc::new(api);
+            if let Err(e) = desk::start(app.handle(), &api, &app_dir) {
+                // the window works without it
+                log::error!("no icon near the clock: {e}");
+            }
+            app.manage(api);
             app.manage(Installed(updates));
             std::thread::spawn(move || {
                 engine.refresh_devices();
@@ -130,7 +134,12 @@ fn main() {
         })
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api: close, .. } = event {
-                if !window.state::<Arc<Api>>().may_close() {
+                let api = window.state::<Arc<Api>>();
+                if desk::hides(api.engine()) {
+                    close.prevent_close();
+                    let _ = window.hide();
+                    desk::say_hidden(window.app_handle(), api.engine());
+                } else if !api.may_close() {
                     close.prevent_close();
                 }
             }

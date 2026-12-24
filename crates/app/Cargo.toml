@@ -20,15 +20,17 @@ meetingai-core = { path = "../core" }
 recorder = { path = "../recorder" }
 serde_json.workspace = true
 summary = { path = "../summary" }
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-dialog = "2"
+tauri-plugin-global-shortcut = "2"
 tauri-plugin-single-instance = "2"
 transcribe = { path = "../transcribe" }
 update = { path = "../update" }
 whisper = { path = "../whisper" }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Threading"] }
+tauri-winrt-notification = "0.9"
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Registry", "Win32_System_Threading"] }
 
 [dev-dependencies]
 audio = { path = "../audio" }

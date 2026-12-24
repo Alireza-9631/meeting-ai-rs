@@ -266,6 +266,16 @@
       <p class="sub small">La transcription et le compte-rendu restent. L'audio va dans la Corbeille de Windows au démarrage de l'appli. Sans audio, plus d'écoute ni de nouvelle transcription.</p>
       <p class="sub small">Les périphériques se choisissent sur la page Enregistrer.</p>
 
+      <h2 class="sect">Pendant vos appels</h2>
+      <div class="form">
+        <span></span><label class="check"><input type="checkbox" id="sCalls">Proposer d'enregistrer quand Teams, Zoom ou un navigateur utilise le micro</label>
+        <span></span><label class="check"><input type="checkbox" id="sNotify">Me prévenir quand le compte-rendu est prêt ou qu'une réponse est attendue</label>
+        <span></span><label class="check"><input type="checkbox" id="sKeys"><span id="keysText">Raccourcis partout dans Windows</span></label>
+        <span></span><label class="check"><input type="checkbox" id="sTray">Rester ouvert près de l'horloge quand je ferme la fenêtre</label>
+      </div>
+      <p class="notice" id="keysTaken" hidden></p>
+      <p class="sub small">Ces rappels fonctionnent tant que Meeting AI est ouvert, même fenêtre fermée si la dernière case est cochée.</p>
+
       <h2 class="sect">Transcription</h2>
       <div class="form">
         <label for="sLanguage">Langue parlée</label><select id="sLanguage"></select>

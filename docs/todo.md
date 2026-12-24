@@ -98,7 +98,28 @@ work after the holidays:
 
 F7 to F10: done on 23 December (decisions.md sections 36 and 37). Published in 0.2.0.
 
-Later, maybe: calendar link.
+Second list, chosen with the user on 24 December, in this order:
+
+- [x] **F11. Do not miss a meeting**: when a call app (Teams, Zoom, Meet...) uses
+  the microphone, offer to record.
+- [x] **F12. Keyboard shortcuts and an icon near the clock**: start, stop, mark a
+  moment without leaving the call.
+- [x] **F13. Notification when the minutes are ready.**
+  F11 to F13: done on 24 December (decisions.md section 38). Not published.
+- [ ] **F14. Calendar link**: title and participants from an `.ics` file.
+- [ ] **F15. Prepare the next meeting**: last decisions and open tasks of a folder.
+- [ ] **F16. Chapters**: a long meeting split by topic, click to play.
+- [ ] **F17. PDF export.**
+- [ ] **F18. Backup** of meetings, notes and settings to a drive.
+- [ ] **F19. Speaking time** of each person.
+
+- [ ] **F20. Open with Windows** (off by default), so that the reminder works
+  without thinking of it.
+- [ ] **F21. Record while the last meeting is processed**: today a second meeting
+  right after the first has to wait.
+
+Left out: live text during the meeting (keeps the graphics card busy during
+calls), cloud or a bot that joins calls (everything stays on the PC).
 
 ## Q4 — how speaker separation works
 
@@ -155,3 +176,6 @@ To check with the installed app:
 - [ ] **B12. With 0.1.9: delete, search and ask on real meetings** (F2, F3, F4).
 - [ ] **B13. After the holidays: actions, texts, questions to all, notes, templates
   and folders on real meetings** (F5 to F10).
+- [ ] **B14. A real Teams or Zoom call** (F11 to F13): the reminder and its
+  « Enregistrer » button, the menu near the clock, a click on « Le compte-rendu
+  est prêt ».

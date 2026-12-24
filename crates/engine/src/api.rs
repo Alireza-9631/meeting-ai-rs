@@ -546,6 +546,11 @@ impl Api {
             "transcribe_ahead": st.bool("transcribe_ahead"),
             "separate_voices": st.bool("separate_voices"),
             "remember_voices": st.bool("remember_voices"),
+            "notifications": st.bool("notifications"),
+            "call_reminder": st.bool("call_reminder"),
+            "shortcuts": st.bool("shortcuts"),
+            "keep_in_tray": st.bool("keep_in_tray"),
+            "shortcut_keys": self.engine.shortcuts(),
             "limits": {"name": NAME_MAX, "prompt": PROMPT_MAX, "words": WORDS_MAX, "autostop": AUTOSTOP_MAX},
         })
     }
@@ -578,6 +583,10 @@ impl Api {
                 "transcribe_ahead" => v.as_bool().map(|b| ("transcribe_ahead", json!(b))),
                 "separate_voices" => v.as_bool().map(|b| ("separate_voices", json!(b))),
                 "remember_voices" => v.as_bool().map(|b| ("remember_voices", json!(b))),
+                "notifications" => v.as_bool().map(|b| ("notifications", json!(b))),
+                "call_reminder" => v.as_bool().map(|b| ("call_reminder", json!(b))),
+                "shortcuts" => v.as_bool().map(|b| ("shortcuts", json!(b))),
+                "keep_in_tray" => v.as_bool().map(|b| ("keep_in_tray", json!(b))),
                 _ => None,
             };
             match checked {

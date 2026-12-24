@@ -15,7 +15,7 @@ use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::Receiver;
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 use anyhow::{bail, Result};
@@ -33,6 +33,7 @@ use transcribe::voices::{self, Book, Voices};
 use transcribe::{Asr, Control, Vad};
 
 pub mod api;
+pub mod desk;
 pub mod devices;
 pub mod models;
 mod word;
@@ -169,6 +170,11 @@ struct Inner {
     answered: Condvar,
     /// One change of the voice book at a time.
     book: Mutex<()>,
+    /// See `desk`: who shows the notices, the shortcuts in place, the calls
+    /// in progress.
+    notices: OnceLock<desk::Sink>,
+    keys: Mutex<desk::Held>,
+    calls: Mutex<desk::Calls>,
 }
 
 /// The engine; clones share it.
@@ -214,6 +220,10 @@ impl Engine {
             answer: Mutex::new(None),
             answered: Condvar::new(),
             book: Mutex::new(()),
+            notices: OnceLock::new(),
+            // the usual ones until the window has asked Windows
+            keys: Mutex::new(desk::KEYS.map(|k| Some(k.1[0]))),
+            calls: Mutex::default(),
         }))
     }
 
@@ -242,6 +252,16 @@ impl Engine {
     fn toast(&self, msg: &str, kind: &str) {
         log::info!("toast ({kind}): {msg}");
         self.emit("toast", json!({"msg": msg, "kind": kind}));
+        // a refused start is said by whoever asked for it
+        if kind == "err" && self.phase() != Phase::Starting {
+            self.notice("Meeting AI a rencontré un problème", msg, None);
+        }
+    }
+
+    /// Something goes wrong with the recording: the window may be hidden.
+    fn warn_recording(&self, msg: &str) {
+        self.toast(msg, "warn");
+        self.notice("Enregistrement en cours", msg, None);
     }
 
     /// Before loading a model that needs `need` bytes of the card: says if
@@ -347,6 +367,10 @@ impl Engine {
 
     pub fn phase(&self) -> Phase {
         self.st().phase
+    }
+
+    pub fn paused(&self) -> bool {
+        self.st().paused
     }
 
     pub fn settings(&self) -> Settings {
@@ -642,22 +666,24 @@ impl Engine {
         };
         for e in events {
             match e {
-                recorder::Event::TrackLost(t) => self.emit("track_lost", json!({"track": t.key()})),
+                recorder::Event::TrackLost(t) => {
+                    self.emit("track_lost", json!({"track": t.key()}));
+                    self.notice("Enregistrement en cours", &format!("La piste « {} » est perdue", name(t)), None);
+                }
                 recorder::Event::TrackBack(t) => self.emit("track_back", json!({"track": t.key()})),
                 recorder::Event::Silent(t) => {
-                    self.toast(&format!("Aucun son sur la piste « {} » depuis 10 s", name(t)), "warn")
+                    self.warn_recording(&format!("Aucun son sur la piste « {} » depuis 10 s", name(t)))
                 }
                 recorder::Event::DiskLow(free) => {
-                    self.toast(&format!("Espace disque faible : {} libres", human_size(Some(free))), "warn")
+                    self.warn_recording(&format!("Espace disque faible : {} libres", human_size(Some(free))))
                 }
                 recorder::Event::Stopping(why) => {
-                    self.toast(
-                        match why {
-                            StopReason::DiskFull => "Disque presque plein : enregistrement arrêté",
-                            StopReason::AutoStop => "Arrêt automatique de l'enregistrement",
-                        },
-                        "warn",
-                    );
+                    let why = match why {
+                        StopReason::DiskFull => "Disque presque plein : enregistrement arrêté",
+                        StopReason::AutoStop => "Arrêt automatique de l'enregistrement",
+                    };
+                    self.toast(why, "warn");
+                    self.notice("Enregistrement arrêté", why, None);
                     self.end_capture(false);
                 }
                 recorder::Event::SleepNotBlocked => {
@@ -908,6 +934,7 @@ impl Engine {
         self.toast(&format!("Enregistrement terminé ({})", human_size(Some(out.bytes))), "ok");
         if manual {
             self.status("Prêt — lancez l'étape 2 quand vous voulez", "ok", false);
+            self.notice("Enregistrement terminé", "La réunion est gardée ; rien d'autre n'est lancé.", Some(&out.id));
             self.idle();
             return;
         }
@@ -918,6 +945,9 @@ impl Engine {
                 }
             }
         };
+        if mode_key(&settings) == "auto" {
+            self.notice("Enregistrement terminé", "La transcription commence.", None);
+        }
         let heard = ahead.map(Ahead::finish).unwrap_or_default();
         match self.ask("① Enregistrement terminé. Passer à ② la transcription ?") {
             Ok(true) => {
@@ -954,6 +984,8 @@ impl Engine {
         }
         let at = st.recorder.as_ref()?.mark()?;
         st.marks += 1;
+        // the page counts from this: a shortcut marks too
+        self.emit("marks", json!({"count": st.marks}));
         Some(at)
     }
 
@@ -1025,6 +1057,11 @@ impl Engine {
         *self.0.answer.lock().unwrap_or_else(|e| e.into_inner()) = None;
         self.st().gate = Some(question.into());
         self.emit("gate", json!({"question": question}));
+        self.notice(
+            "Meeting AI attend votre réponse",
+            question.replace(['①', '②', '③'], "").replace("  ", " ").trim(),
+            None,
+        );
         self.status("En attente de votre confirmation…", "warn", false);
         let r = loop {
             let g = self.0.answer.lock().unwrap_or_else(|e| e.into_inner());
@@ -1223,6 +1260,8 @@ impl Engine {
         self.emit("minutes", json!({"id": s.id(), "truncated": saved.minutes.truncated}));
         self.status("Terminé", "ok", false);
         self.emit("finished", json!({"id": s.id()}));
+        let of = if s.title().is_empty() { "Cliquez pour le lire." } else { s.title() };
+        self.notice("Le compte-rendu est prêt", of, Some(&s.id()));
         Ok(())
     }
 

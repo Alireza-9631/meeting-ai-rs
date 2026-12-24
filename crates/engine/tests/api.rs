@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use engine::api::{Api, Host, Updates, COMMANDS};
+use engine::desk::Press;
 use engine::devices::{mic_label, output_label, short_id};
 use engine::{Engine, Phase};
 use meetingai_core::config;
@@ -707,4 +708,131 @@ fn participants_are_typed_before_or_after() {
     let text = r.call("meeting", json!([id]))["summary"].as_str().unwrap().to_string();
     assert!(text.starts_with("**Participants :** Paul\n"), "{text}");
     assert_eq!(r.call("rewrite", json!([])), json!(false));
+}
+
+/// The notices shown, as (title, text, meeting, offer).
+fn notices(r: &Rig) -> Arc<Mutex<Vec<engine::desk::Notice>>> {
+    let all = Arc::new(Mutex::new(Vec::new()));
+    let a = all.clone();
+    r.e().on_notice(move |n| a.lock().unwrap().push(n));
+    all
+}
+
+fn titles(n: &Mutex<Vec<engine::desk::Notice>>) -> Vec<String> {
+    n.lock().unwrap().iter().map(|n| n.title.clone()).collect()
+}
+
+#[test]
+fn shortcuts_record_mark_and_finish_and_say_so() {
+    let r = rig("auto");
+    let n = notices(&r);
+    r.e().press(Press::Mark);
+    assert_eq!(titles(&n), ["Moment non marqué"]);
+    r.e().press(Press::Record);
+    assert_eq!(r.e().phase(), Phase::Recording);
+    // pressed twice: the recording goes on
+    r.e().press(Press::Record);
+    assert_eq!(r.e().phase(), Phase::Recording, "a double press does not end it");
+    r.events();
+    r.e().press(Press::Mark);
+    let marks: Vec<Value> = r.events().into_iter().filter(|e| e["name"] == "marks").collect();
+    assert_eq!(marks.len(), 1);
+    assert_eq!(marks[0]["data"]["count"], 1, "the page counts a mark made by a shortcut");
+    r.e().press(Press::Pause);
+    assert!(r.e().paused());
+    r.e().press(Press::Pause);
+    assert!(!r.e().paused());
+    std::thread::sleep(Duration::from_millis(3300));
+    r.e().press(Press::Record);
+    r.wait_idle();
+    let t = titles(&n);
+    assert_eq!(
+        t[1..],
+        ["Enregistrement commencé", "Moment marqué", "Enregistrement terminé", "Le compte-rendu est prêt"],
+        "{t:?}"
+    );
+    let last = n.lock().unwrap().last().unwrap().clone();
+    assert_eq!(last.meeting, Some(r.only_meeting()), "a click opens the meeting");
+}
+
+#[test]
+fn a_question_waiting_is_a_notice_and_notifications_can_be_off() {
+    let r = rig("ask");
+    let n = notices(&r);
+    r.record(0.4);
+    r.wait_phase(Phase::Finishing);
+    let t = Instant::now();
+    while titles(&n).is_empty() {
+        assert!(t.elapsed() < Duration::from_secs(10), "no notice");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    {
+        let n = n.lock().unwrap();
+        assert_eq!(n[0].title, "Meeting AI attend votre réponse");
+        assert_eq!(n[0].text, "Enregistrement terminé. Passer à la transcription ?");
+    }
+    r.call("answer", json!([false]));
+    r.wait_idle();
+    n.lock().unwrap().clear();
+    assert_eq!(r.call("save_settings", json!([{"notifications": false}])), json!({"ok": true}));
+    r.record(0.4);
+    std::thread::sleep(Duration::from_millis(800));
+    r.call("answer", json!([false]));
+    r.wait_idle();
+    assert!(titles(&n).is_empty(), "{:?}", titles(&n));
+    // a shortcut always says what it did
+    r.e().press(Press::Mark);
+    assert_eq!(titles(&n), ["Moment non marqué"]);
+}
+
+#[test]
+fn the_settings_show_the_shortcuts_in_place() {
+    let r = rig("ask");
+    assert_eq!(r.call("settings", json!([]))["shortcut_keys"], json!(["Ctrl+Alt+R", "Ctrl+Alt+M"]));
+    r.e().set_shortcuts([Some("Ctrl+Alt+R"), None]);
+    assert_eq!(r.call("settings", json!([]))["shortcut_keys"], json!(["Ctrl+Alt+R", null]));
+}
+
+#[test]
+fn a_shortcut_that_cannot_record_says_so_once() {
+    let r = rig("auto");
+    let n = notices(&r);
+    std::fs::write(r.dir.path().join("rec"), "a file where the folder should be").unwrap();
+    r.e().press(Press::Record);
+    r.wait_idle();
+    assert_eq!(titles(&n), ["L'enregistrement n'a pas commencé"]);
+}
+
+#[test]
+fn a_call_without_a_recording_is_offered() {
+    let r = rig("ask");
+    let n = notices(&r);
+    let zoom = ["Zoom.exe".to_string()];
+    let look = |s: u64| r.e().mic_users(Duration::from_secs(s), &zoom);
+    // before the first-launch assistant has chosen a microphone: nothing
+    let mic = r.e().state()["mic"].as_str().unwrap().to_string();
+    assert!(!mic.is_empty(), "the demo has a microphone");
+    look(0);
+    look(10);
+    assert_eq!(titles(&n), ["Zoom utilise votre micro"]);
+    assert!(n.lock().unwrap()[0].offer);
+    look(20);
+    assert_eq!(titles(&n).len(), 1);
+    // not wanted
+    assert_eq!(r.call("save_settings", json!([{"call_reminder": false}])), json!({"ok": true}));
+    look(500);
+    look(510);
+    assert_eq!(titles(&n).len(), 1);
+}
+
+#[test]
+fn no_offer_before_a_microphone_is_chosen() {
+    let e = Engine::new(Box::new(Demo::default()), config::defaults(), None);
+    let n = Arc::new(Mutex::new(0));
+    let c = n.clone();
+    e.on_notice(move |_| *c.lock().unwrap() += 1);
+    for s in [0, 10, 20] {
+        e.mic_users(Duration::from_secs(s), &["Zoom.exe".into()]);
+    }
+    assert_eq!(*n.lock().unwrap(), 0);
 }

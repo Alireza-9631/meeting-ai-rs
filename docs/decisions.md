@@ -1072,6 +1072,39 @@ Asked by the user: be named automatically, and have someone renamed
   temporary file, and one failed (« Réglages non enregistrés »). Now one after
   the other.
 
+## 38. Outside the window: calls, shortcuts, notifications (todo F11 to F13, 24 December)
+
+What to say and when is in `engine::desk` (tested without a window); showing it
+is in `crates/app/src/desk.rs`.
+
+- **Call reminder**: every 5 s, the programs with an active recording session on
+  a microphone (WASAPI). A known call app or a browser that holds it for 8 s,
+  with no recording: a notification with an « Enregistrer » button, once per
+  call. Two minutes away from the microphone make a new call (some apps let it go
+  when muted). A web view is named after its program (Teams). Nothing is ever
+  recorded without the click. A browser is only « Votre navigateur »: Windows
+  does not say which site.
+- **Shortcuts**: Ctrl+Alt+R starts or ends, Ctrl+Alt+M marks. If another program
+  holds one, the same with Shift; Réglages shows those in place. Found at once:
+  Ctrl+Alt+M was taken on the desktop PC. A second press within 3 s of the start
+  does not end the recording.
+- **Icon near the clock**: menu, red dot while recording. « Rester ouvert près de
+  l'horloge » is off by default: closing the window still closes the app, and
+  then there is no reminder.
+- **Notifications** only when the window is not in front: minutes ready, answer
+  expected, problem, track lost or silent. Windows needs a name for them in
+  `HKCU\Software\Classes\AppUserModelId\app.meetingai.desktop`, written at each
+  start and removed by the uninstaller (from the next installer on).
+- Settings in `config.json`, unknown to the Python app: `notifications`,
+  `call_reminder`, `shortcuts`, `keep_in_tray`.
+- Tried in the real window on temporary folders, with a small recorder renamed
+  `zoom.exe` and simulated keys: reminder, start, mark, end, hidden window,
+  second start. Windows received every notification, but showed none on screen
+  that day (probably « Ne pas déranger »): **a click on one is not tried**, nor
+  the menu near the clock, nor a real Teams or Zoom call.
+- Limit: a new recording cannot start while the last meeting is being processed;
+  the call is offered once that is done.
+
 ## Still open (from the roadmap)
 
 - Minimum PC (GPU VRAM, RAM) — from the Windows numbers above (8 GB reference).

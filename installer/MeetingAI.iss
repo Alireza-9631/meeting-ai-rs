@@ -59,6 +59,10 @@ Source: "{#Cuda}\cublasLt64_13.dll"; DestDir: "{app}\components\cuda"; Flags: ig
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\MeetingAI.exe"; IconFilename: "{app}\MeetingAI.ico"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\MeetingAI.exe"; IconFilename: "{app}\MeetingAI.ico"; Tasks: desktop
 
+[Registry]
+; le nom des notifications, écrit par l'appli à son démarrage
+Root: HKCU; Subkey: "Software\Classes\AppUserModelId\app.meetingai.desktop"; Flags: dontcreatekey uninsdeletekey
+
 [Run]
 Filename: "{app}\MeetingAI.exe"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
 

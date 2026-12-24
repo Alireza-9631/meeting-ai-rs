@@ -259,6 +259,11 @@ fn the_settings_shown_are_the_saved_ones() {
     assert_eq!(s["transcribe_ahead"], true);
     assert_eq!(s["audio_days"], 0, "audio is kept unless asked");
     assert_eq!(s["separate_voices"], true);
+    assert_eq!(
+        (&s["shortcuts"], &s["keep_in_tray"]),
+        (&json!(true), &json!(false)),
+        "closing the window closes the app"
+    );
     assert_eq!(s["limits"], json!({"name": 40, "prompt": 8000, "words": 2000, "autostop": 720}));
 }
 
@@ -272,6 +277,7 @@ fn saved_settings_go_into_the_python_apps_file() {
             "autostop_min": 90, "warn_same_device": false, "transcribe_ahead": false, "language": "en", "mode": "auto",
             "separate_voices": false,
             "remember_voices": false,
+            "notifications": false, "call_reminder": false, "shortcuts": false, "keep_in_tray": true,
             "audio_days": 90,
         }]),
     );
@@ -283,6 +289,8 @@ fn saved_settings_go_into_the_python_apps_file() {
     assert_eq!(c["transcribe_ahead"], false);
     assert_eq!(c["separate_voices"], false);
     assert_eq!(c["remember_voices"], false);
+    let tray = |k: &str| c[k].clone();
+    assert_eq!(["notifications", "call_reminder", "shortcuts", "keep_in_tray"].map(tray), [false, false, false, true]);
     assert_eq!(c["audio_days"], 90);
     assert_eq!(c["language"], "en");
     assert_eq!(c["run_mode"], "Chaîne automatique", "the Python app's text");
@@ -322,6 +330,7 @@ fn wrong_settings_are_refused_whole() {
         (json!({"transcribe_ahead": 1}), "transcribe_ahead"),
         (json!({"separate_voices": "oui"}), "separate_voices"),
         (json!({"remember_voices": 1}), "remember_voices"),
+        (json!({"keep_in_tray": "non"}), "keep_in_tray"),
         (json!({"language": "xx"}), "language"),
         (json!({"mode": "Chaîne automatique"}), "mode"),
         (json!({"record_dir": "C:\\"}), "record_dir"),

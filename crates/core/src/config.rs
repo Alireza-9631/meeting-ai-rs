@@ -69,6 +69,10 @@ pub fn defaults() -> Map<String, Value> {
         "transcribe_ahead": true,
         "separate_voices": true,
         "remember_voices": true,
+        "notifications": true,
+        "call_reminder": true,
+        "shortcuts": true,
+        "keep_in_tray": false,
     });
     match v {
         Value::Object(m) => m,

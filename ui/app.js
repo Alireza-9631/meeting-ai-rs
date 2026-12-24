@@ -1044,12 +1044,25 @@
                   transcribe_ahead: set.transcribe_ahead, audio_days: set.audio_days,
                   separate_voices: set.separate_voices,
                   remember_voices: set.remember_voices,
+                  notifications: set.notifications,
+                  call_reminder: set.call_reminder,
+                  shortcuts: set.shortcuts,
+                  keep_in_tray: set.keep_in_tray,
                   language: st.language, mode: st.mode };
     fillSettings(SET.saved);
+    drawKeys(set.shortcut_keys);
     setText("sRecDir", set.record_dir);
     setText("sOutDir", set.output_dir);
     if (models) drawModels(models);
     drawSetBusy();
+  }
+  // Une combinaison déjà prise par un autre logiciel est remplacée ou absente.
+  function drawKeys([rec, mark]) {
+    const does = [rec && rec + " commence ou termine", mark && mark + " marque un moment"].filter(Boolean);
+    setText("keysText", "Raccourcis partout dans Windows" + (does.length ? " : " + does.join(", ") : ""));
+    show("keysTaken", does.length < 2);
+    setText("keysTaken", "D'autres logiciels occupent " + (does.length ? "une combinaison" : "ces combinaisons")
+      + " de touches. Utilisez l'icône près de l'horloge.");
   }
   function fillSettings(v) {
     $("sNameMe").value = v.name_me;
@@ -1062,6 +1075,10 @@
     $("sAhead").checked = v.transcribe_ahead;
     $("sVoices").checked = v.separate_voices;
     $("sRemember").checked = v.remember_voices;
+    $("sNotify").checked = v.notifications;
+    $("sCalls").checked = v.call_reminder;
+    $("sKeys").checked = v.shortcuts;
+    $("sTray").checked = v.keep_in_tray;
     $("sLanguage").value = v.language;
     $("sMode").value = v.mode;
     syncPreset();
@@ -1078,6 +1095,10 @@
              transcribe_ahead: $("sAhead").checked,
              separate_voices: $("sVoices").checked,
              remember_voices: $("sRemember").checked,
+             notifications: $("sNotify").checked,
+             call_reminder: $("sCalls").checked,
+             shortcuts: $("sKeys").checked,
+             keep_in_tray: $("sTray").checked,
              language: $("sLanguage").value, mode: $("sMode").value };
   }
   function setDirty() {
@@ -1136,7 +1157,11 @@
                    warn_same_device: ["sWarn", "Valeur invalide."],
                    transcribe_ahead: ["sAhead", "Valeur invalide."],
                    separate_voices: ["sVoices", "Valeur invalide."],
-                   remember_voices: ["sRemember", "Valeur invalide."] };
+                   remember_voices: ["sRemember", "Valeur invalide."],
+                   notifications: ["sNotify", "Valeur invalide."],
+                   call_reminder: ["sCalls", "Valeur invalide."],
+                   shortcuts: ["sKeys", "Valeur invalide."],
+                   keep_in_tray: ["sTray", "Valeur invalide."] };
   function setError(key) {
     for (const k of Object.keys(FIELDS)) $(FIELDS[k][0]).classList.toggle("bad", k === key);
     if (!key) { show("setErr", false); return; }
@@ -1448,6 +1473,10 @@
     model_progress: modelProgress,
     model_done: modelDone,
     update: d => drawUpdate(d.version),
+    marks: d => { S.marks = d.count; drawMarks(); },
+    shortcuts: d => drawKeys(d.keys),
+    // un clic sur une notification ; une saisie en cours n'est pas perdue
+    open_meeting: d => { if (!E.text && !E.summary && S.page !== "settings") openMeeting(d.id); },
     device_refused: () => { if (S.page === "welcome") show("wConflict", true); else go("record"); },
     trial_level: trialLevel,
     trial_done: trialDone,
@@ -1529,7 +1558,7 @@
       "Arrêter", "Continuer", ok => { if (ok) call("cancel"); }));
     on("mark", async () => {
       const at = await call("mark");
-      if (at !== null) { S.marks++; drawMarks(); toast("Moment marqué à " + clock(at)); }
+      if (at !== null) { toast("Moment marqué à " + clock(at)); }
     });
     on("import", async () => { if (await call("import_audio")) go("record"); });
     on("refresh", () => call("refresh_devices"));

@@ -127,3 +127,101 @@ impl Stream for WasapiStream {
         Ok(())
     }
 }
+
+/// The programs recording from a microphone now (file names). A web view is
+/// named after the program it belongs to.
+pub fn mic_users() -> Result<Vec<String>> {
+    let en = DeviceEnumerator::new()?;
+    let mut pids = Vec::new();
+    for d in &en.get_device_collection(Direction::Capture)? {
+        // a device unplugged meanwhile hides nothing of the others
+        let Ok(sessions) = d.and_then(|d| d.get_iaudiosessionmanager()).and_then(|m| m.get_audiosessionenumerator())
+        else {
+            continue;
+        };
+        for i in 0..sessions.get_count().unwrap_or(0) {
+            let Ok(s) = sessions.get_session(i) else { continue };
+            if let (Ok(wasapi::SessionState::Active), Ok(pid)) = (s.get_state(), s.get_process_id()) {
+                pids.push(pid);
+            }
+        }
+    }
+    if pids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let all = processes();
+    let mut names: Vec<String> = pids.into_iter().filter_map(|p| owner(&all, p)).collect();
+    names.sort();
+    names.dedup();
+    Ok(names)
+}
+
+/// Every process: its number, its parent's, its file name.
+type Processes = std::collections::HashMap<u32, (u32, String)>;
+
+fn owner(all: &Processes, mut pid: u32) -> Option<String> {
+    let mut found = None;
+    // a web view inside a web view...: a few steps are enough
+    for _ in 0..8 {
+        let Some((parent, name)) = all.get(&pid) else { break };
+        found = Some(name.clone());
+        if !name.eq_ignore_ascii_case("msedgewebview2.exe") {
+            break;
+        }
+        pid = *parent;
+    }
+    found
+}
+
+fn processes() -> Processes {
+    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
+    };
+    let mut all = Processes::new();
+    // SAFETY: the snapshot is checked, read with a structure of the right
+    // size, and closed once.
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snap == INVALID_HANDLE_VALUE {
+            return all;
+        }
+        let mut e: PROCESSENTRY32W = std::mem::zeroed();
+        e.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+        let mut more = Process32FirstW(snap, &mut e);
+        while more != 0 {
+            let end = e.szExeFile.iter().position(|&c| c == 0).unwrap_or(e.szExeFile.len());
+            all.insert(e.th32ProcessID, (e.th32ParentProcessID, String::from_utf16_lossy(&e.szExeFile[..end])));
+            more = Process32NextW(snap, &mut e);
+        }
+        CloseHandle(snap);
+    }
+    all
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_web_view_is_named_after_its_program() {
+        let p = |parent, name: &str| (parent, name.to_string());
+        let all = Processes::from([
+            (1, p(0, "ms-teams.exe")),
+            (2, p(1, "msedgewebview2.exe")),
+            (3, p(2, "msedgewebview2.exe")),
+            (4, p(4, "msedgewebview2.exe")),
+            (5, p(1, "zoom.exe")),
+        ]);
+        assert_eq!(owner(&all, 3).as_deref(), Some("ms-teams.exe"));
+        assert_eq!(owner(&all, 5).as_deref(), Some("zoom.exe"), "not its parent");
+        assert_eq!(owner(&all, 4).as_deref(), Some("msedgewebview2.exe"), "no endless loop");
+        assert_eq!(owner(&all, 9), None);
+    }
+
+    #[test]
+    fn this_program_is_in_the_list() {
+        let me = processes().remove(&std::process::id()).unwrap().1;
+        assert!(std::env::current_exe().unwrap().ends_with(&me), "{me}");
+    }
+}
