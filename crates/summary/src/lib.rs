@@ -16,9 +16,11 @@ use anyhow::{bail, Result};
 pub mod about;
 pub mod across;
 pub mod ask;
+pub mod chapters;
 pub mod compose;
 mod session;
 
+pub mod prepare;
 pub mod remote;
 pub use about::About;
 pub use session::{summarize_session, Saved, EDITED_PREFIX};

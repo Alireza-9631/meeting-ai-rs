@@ -56,6 +56,9 @@ pub const LANGUAGES: [&str; 14] =
 /// How long a new recording waits for the work in progress to stop.
 const HANDOVER: Duration = Duration::from_secs(20);
 
+/// Meetings this long (seconds) are cut into chapters with their minutes.
+const CHAPTERS_FROM: f64 = 600.0;
+
 /// Events kept for the page between two polls.
 const QUEUE: usize = 2000;
 
@@ -1396,6 +1399,13 @@ impl Engine {
             self.toast("Réunion très longue : le compte-rendu peut être incomplet", "warn");
         }
         self.emit("minutes", json!({"id": s.id(), "truncated": saved.minutes.truncated}));
+        // the minutes are saved: whatever happens to the chapters, this is done
+        let segs = meetingai_core::editing::segments(s);
+        if s.chapters().is_empty() && segs.last().is_some_and(|g| g.end >= CHAPTERS_FROM) {
+            if let Err(e) = self.cut(s, llm.as_mut()) {
+                log::warn!("no chapters: {e:#}");
+            }
+        }
         self.status("Terminé", "ok", false);
         self.emit("finished", json!({"id": s.id()}));
         let of = if s.title().is_empty() { "Cliquez pour le lire." } else { s.title() };
@@ -1498,6 +1508,45 @@ impl Engine {
         true
     }
 
+    /// What the next meeting of a folder must know: event `reply_all`.
+    pub fn prepare(&self, label: &str) -> bool {
+        if label.is_empty() || !self.claim(Phase::Busy) {
+            return false;
+        }
+        let label = label.to_string();
+        self.answer_with("next meeting", move |me| me.reply_prepare(&label));
+        true
+    }
+
+    fn reply_prepare(&self, label: &str) -> Result<()> {
+        self.status("Lecture des réunions…", "accent", true);
+        let mut sessions = meetingai_core::session::sessions(&self.root());
+        sessions.retain(|s| s.label() == label && s.minutes_text().is_some());
+        sessions.sort_by(|a, b| b.ts().cmp(a.ts()));
+        let (mut list, mut tasks) = (Vec::new(), Vec::new());
+        for s in &sessions {
+            let Some(src) = summary::across::Source::of(s) else { continue };
+            for a in meetingai_core::actions::of(s).into_iter().filter(|a| !a.done) {
+                let more: Vec<String> = [a.who, a.due].into_iter().filter(|x| !x.is_empty()).collect();
+                let more = if more.is_empty() { String::new() } else { format!(" ({})", more.join(", ")) };
+                tasks.push((list.len(), format!("{}{more}", a.text)));
+            }
+            list.push(src);
+        }
+        if list.is_empty() {
+            anyhow::bail!("Aucun compte-rendu dans ce dossier.");
+        }
+        self.checkpoint()?;
+        self.check_card(card::SUMMARY_NEEDS, "la préparation");
+        self.status("Chargement du modèle…", "accent", true);
+        let mut llm = self.0.back.load_llm(&self.settings())?;
+        self.checkpoint()?;
+        self.status("Préparation de la prochaine réunion…", "accent", true);
+        let r = summary::prepare::prepare(llm.as_mut(), &list, &tasks, &self.0.ctl.cancel)?;
+        self.emit_all("Préparer la prochaine réunion", label, &list, r, true);
+        Ok(())
+    }
+
     fn reply_all(&self, question: &str, label: &str) -> Result<()> {
         self.status("Lecture des réunions…", "accent", true);
         let mut sessions = meetingai_core::session::sessions(&self.root());
@@ -1514,6 +1563,18 @@ impl Engine {
         self.checkpoint()?;
         self.status("Recherche de la réponse…", "accent", true);
         let r = summary::across::ask_all(llm.as_mut(), &list, question, &self.0.ctl.cancel)?;
+        self.emit_all(question, label, &list, r, false);
+        Ok(())
+    }
+
+    fn emit_all(
+        &self,
+        question: &str,
+        label: &str,
+        list: &[summary::across::Source],
+        r: summary::across::Reply,
+        prepared: bool,
+    ) {
         let cited: Map<String, Value> = r
             .cited
             .iter()
@@ -1525,8 +1586,46 @@ impl Engine {
         self.emit(
             "reply_all",
             json!({"question": question, "label": label, "text": r.text, "cited": cited, "read": r.read,
-                   "of": list.len(), "truncated": r.truncated}),
+                   "of": list.len(), "truncated": r.truncated, "prepared": prepared}),
         );
+    }
+
+    /// Cuts a meeting into chapters again: event `chapters`.
+    pub fn chapters(&self, id: &str) -> bool {
+        if !self.claim(Phase::Busy) {
+            return false;
+        }
+        let Some(mut s) = self.find(id).filter(|s| s.transcript().is_some()) else {
+            self.toast("Aucune transcription à découper", "err");
+            self.idle();
+            return false;
+        };
+        if !s.claim() {
+            self.toast("Réunion utilisée par une autre fenêtre", "warn");
+            self.idle();
+            return false;
+        }
+        self.answer_with("chapters", move |me| {
+            me.check_card(card::SUMMARY_NEEDS, "le découpage");
+            me.status("Chargement du modèle…", "accent", true);
+            let mut llm = me.0.back.load_llm(&me.settings())?;
+            me.checkpoint()?;
+            me.cut(&mut s, llm.as_mut())
+        });
+        true
+    }
+
+    fn cut(&self, s: &mut Session, llm: &mut dyn Llm) -> Result<()> {
+        self.status("Découpage en chapitres…", "accent", true);
+        let segs = meetingai_core::editing::segments(s);
+        let list = summary::chapters::chapters(llm, &segs, &self.0.ctl.cancel, &mut |i, n| {
+            self.status(&format!("Découpage en chapitres : partie {i} sur {n}…"), "accent", true)
+        })?;
+        let list: Vec<Value> = list.iter().map(|c| json!({"start": c.start, "title": c.title})).collect();
+        if !s.update([("chapters", json!(list))]) {
+            bail!("Chapitres non enregistrés (disque plein ou protégé ?)");
+        }
+        self.emit("chapters", json!({"id": s.id()}));
         Ok(())
     }
 

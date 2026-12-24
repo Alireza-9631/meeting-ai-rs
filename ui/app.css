@@ -230,3 +230,10 @@ dialog::backdrop{background:#0007}
 .notes{max-width:620px;margin:22px auto 14px}.notes label{display:block;margin-bottom:6px;font-weight:600}.notes textarea{min-height:0}
 #aboutDlg input[type=text],#aboutDlg select{background:var(--bg);margin:0}
 #aboutDlg{max-height:calc(100% - 40px);overflow:auto}
+.chapters{margin:0 0 14px}
+.chapters summary{cursor:pointer;font-weight:600}
+.chapters ol{list-style:none;margin:8px 0 0;padding:0;columns:2;column-gap:32px}
+.chapters li{display:flex;gap:10px;align-items:baseline;break-inside:avoid;padding:3px 0}
+.chapters li .link{text-align:left;padding:0}
+.chapters li.now .link{color:var(--accent);font-weight:600}
+@media(max-width:760px){.chapters ol{columns:1}}

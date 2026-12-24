@@ -140,7 +140,7 @@ fn only_the_commands_can_be_called() {
     for bad in ["", "emit", "close", "config", "_e", "state ", "STATE", "import", "__proto__"] {
         assert!(r.api.call(bad, &[]).is_err(), "{bad:?} was accepted");
     }
-    assert_eq!(COMMANDS.len(), 47);
+    assert_eq!(COMMANDS.len(), 49);
     // the commands that change nothing answer without error
     for ok in ["state", "poll", "meetings", "check_llm", "restart", "refresh_devices"] {
         assert!(r.api.call(ok, &[]).is_ok(), "{ok}");
@@ -1032,4 +1032,77 @@ fn a_shortcut_takes_the_meeting_of_the_calendar() {
     let titles: Vec<Value> =
         r.call("meetings", json!([])).as_array().unwrap().iter().map(|m| m["title"].clone()).collect();
     assert!(titles.contains(&json!("")), "{titles:?}");
+}
+
+/// A finished meeting of `secs` seconds, written directly.
+fn finished(r: &Rig, name: &str, label: &str, secs: f64, minutes: &str) -> String {
+    let mut s = meetingai_core::Session::create(&r.e().root(), name, &format!("2026-12-0{name}_10-00-00")).unwrap();
+    s.update([("label", json!(label))]);
+    let segs = json!([{"start": 0, "end": 5, "speaker": "Zoé", "text": "Le budget"},
+                      {"start": secs - 5.0, "end": secs, "speaker": "Marc", "text": "La date"}]);
+    assert!(s.save_transcript("x", &segs));
+    if !minutes.is_empty() {
+        assert!(s.save_minutes(minutes, false));
+        s.update([("state", json!("done"))]);
+    }
+    s.release();
+    s.id()
+}
+
+#[test]
+fn the_next_meeting_is_prepared_from_its_folder() {
+    let r = rig("auto");
+    let old = finished(&r, "1", "Projet A", 60.0, "## Actions\n- Appeler Marc\n- Payer Zoé");
+    finished(&r, "2", "Autre", 60.0, "## Actions\n- Autre chose");
+    let last = finished(
+        &r,
+        "3",
+        "Projet A",
+        60.0,
+        "## Actions\n| Tâche | Qui | Quand |\n| - | - | - |\n| Écrire | Julie | lundi |",
+    );
+    let key = r.call("actions", json!([]))[2]["actions"][1]["key"].clone();
+    assert_eq!(r.call("tick", json!([old, key, true])), "ok");
+    r.events();
+    assert_eq!(r.call("prepare", json!(["Projet A"])), json!(true));
+    r.wait_idle();
+    let d = r.events().into_iter().find(|e| e["name"] == "reply_all").unwrap()["data"].clone();
+    let text = d["text"].as_str().unwrap();
+    assert!(text.ends_with("### Tâches encore ouvertes\n- Écrire (Julie, lundi) [2]\n- Appeler Marc [1]\n"), "{text}");
+    assert_eq!((&d["prepared"], &d["read"], &d["label"]), (&json!(true), &json!(2), &json!("Projet A")));
+    assert_eq!((&d["cited"]["1"]["id"], &d["cited"]["2"]["id"]), (&json!(old), &json!(last)));
+    for bad in [json!([""]), json!([])] {
+        assert_eq!(r.call("prepare", bad), json!(false));
+    }
+    assert_eq!(r.call("prepare", json!(["Vide"])), json!(true));
+    r.wait_idle();
+    assert!(!r.events().iter().any(|e| e["name"] == "reply_all"));
+}
+
+#[test]
+fn chapters_come_with_long_minutes_or_when_asked() {
+    let r = rig("auto");
+    let (short, long) = (finished(&r, "1", "", 590.0, ""), finished(&r, "2", "", 700.0, ""));
+    let of = |id: &str| r.call("meeting", json!([id]))["chapters"].clone();
+    let both = |t: f64| json!([[0.0, "Budget de l'année"], [t, "Date du lancement"]]);
+    for id in [&short, &long] {
+        assert_eq!(of(id), json!([]));
+        assert_eq!(r.call("rewrite", json!([id])), json!(true));
+        r.wait_idle();
+        assert!(r.call("meeting", json!([id]))["summary"].as_str().unwrap().contains("20 000"));
+    }
+    assert_eq!((of(&short), of(&long)), (json!([]), both(695.0)));
+    r.events();
+    assert_eq!(r.call("chapters", json!([short])), json!(true));
+    r.wait_idle();
+    assert_eq!(of(&short), both(585.0));
+    assert!(r.events().iter().any(|e| e["name"] == "chapters" && e["data"]["id"] == json!(short)));
+    assert_eq!(r.call("chapters", json!(["inconnue"])), json!(false));
+    assert_eq!(r.call("chapters", json!([])), json!(false));
+    // open elsewhere: nothing is written, and the app is free again
+    let mut s = meetingai_core::Session::load(&r.e().root().join(&short)).unwrap();
+    assert!(s.claim());
+    assert_eq!(r.call("chapters", json!([short])), json!(false));
+    s.release();
+    r.wait_idle();
 }

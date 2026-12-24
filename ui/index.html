@@ -55,7 +55,7 @@
       <button class="btn" id="restart">Redémarrer maintenant</button>
     </div>
     <input type="search" id="q" placeholder="Rechercher dans vos réunions : titre, date, paroles, compte-rendu" maxlength="200" aria-label="Rechercher dans vos réunions">
-    <div class="filters" id="labelRow" hidden><select id="label" aria-label="Dossier"></select></div>
+    <div class="filters" id="labelRow" hidden><select id="label" aria-label="Dossier"></select><button class="btn" id="prep" hidden>Préparer la prochaine réunion</button></div>
     <form class="askbar" id="hForm" hidden>
       <input type="text" id="hText" maxlength="500" autocomplete="off" placeholder="Poser une question à toutes vos réunions" aria-label="Poser une question à vos réunions">
       <button class="btn" id="hSend">Demander</button>
@@ -161,6 +161,8 @@
     </div>
     <p class="sub" id="pLoad" role="status" hidden>Chargement de l'audio…</p>
     <div class="chips" id="mMoments" hidden></div>
+    <details class="chapters" id="mChapters" open hidden><summary>Chapitres</summary><ol id="chList"></ol></details>
+    <p class="chapters" id="chMakeRow" hidden><button class="link" id="chMake"></button></p>
     <form class="askbar" id="qForm" hidden>
       <input type="text" id="qText" maxlength="500" autocomplete="off" placeholder="Poser une question sur cette réunion" aria-label="Poser une question sur cette réunion">
       <button class="btn" id="qSend">Demander</button>

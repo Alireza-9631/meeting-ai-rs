@@ -243,7 +243,7 @@ fn ticks(s: &Session) -> Map<String, Value> {
     v.and_then(|v| v.get("done")?.as_object().cloned()).unwrap_or_default()
 }
 
-fn of(s: &Session) -> Vec<Action> {
+pub fn of(s: &Session) -> Vec<Action> {
     let mut list = read(&s.minutes_text().unwrap_or_default());
     if !list.is_empty() {
         let ticks = ticks(s);

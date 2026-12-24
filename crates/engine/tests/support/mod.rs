@@ -169,6 +169,10 @@ impl Llm for DemoLlm {
                      > Prochaine réunion : jeudi 10 h.";
         let words = if prompt.contains("Question :") {
             "Le budget est de **20 000 €** [1] :\n- validé par tous [1, 2]\n- à revoir en mars [99]."
+        } else if prompt.contains("en chapitres") {
+            "[1] Budget de l'année\n[2] Date du lancement"
+        } else if prompt.contains("Prépare la prochaine") {
+            "### Dernières décisions\n- Le budget est validé [1].\n\n### Points en suspens\n- Choisir le prestataire [1].\n\n### À aborder\n- Quel devis retenir ? [1]"
         } else {
             words
         };

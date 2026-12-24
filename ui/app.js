@@ -158,6 +158,14 @@
     H.wait = false;
     drawAll();
   }
+  async function prepareNext() {
+    if (S.phase !== "idle" || H.wait) return;
+    H.wait = true;
+    drawAll();
+    if (await call("prepare", $("label").value)) return;
+    H.wait = false;
+    drawAll();
+  }
   function gotAll(d) {
     H.list.unshift(d);
     if ($("hText").value.trim() === d.question) $("hText").value = "";
@@ -170,6 +178,8 @@
       : "Poser une question à toutes vos réunions";
     $("hSend").disabled = S.phase !== "idle" || H.wait;
     $("hText").readOnly = H.wait;
+    show("prep", !!label && S.meetings.some(m => m.label === label && m.has_minutes));
+    $("prep").disabled = $("hSend").disabled;
     show("hStop", H.wait);
     show("hWait", H.wait);
     if (!H.wait) show("hCard", false);
@@ -182,7 +192,9 @@
         b.addEventListener("click", async () => { await openMeeting(c.id); if (c.start !== null) showAt(c.start); });
         return b;
       };
-      const read = "Réponse d'après " + (d.read < d.of ? d.read + " réunions sur " + d.of + ", les plus proches de la question"
+      const read = d.prepared ? "D'après " + (d.read > 1 ? "les " + d.read + " derniers comptes-rendus" : "le dernier compte-rendu")
+          + " du dossier « " + d.label + " ». Les tâches sont celles de la page Actions."
+        : "Réponse d'après " + (d.read < d.of ? d.read + " réunions sur " + d.of + ", les plus proches de la question"
         : d.of > 1 ? "les " + d.of + " réunions" : "une réunion") + (d.label ? " du dossier « " + d.label + " »." : ".");
       return replyBox(d, () => { H.list = H.list.filter(o => o !== d); drawAll(); },
         t => linkLines(t, n => n in d.cited ? link(d.cited[n]) : null), read);
@@ -569,7 +581,29 @@
       b.addEventListener("click", () => playAt(t - 5));
       return b;
     }));
+    drawChapters();
     drawPlayable();
+  }
+  // Les sujets de la réunion : un clic écoute, ou montre la ligne sans audio.
+  function drawChapters() {
+    const m = S.meeting;
+    show("mChapters", m.chapters.length > 0);
+    $("chList").replaceChildren(...m.chapters.map(([t, title]) => {
+      const b = el("button", "link", title);
+      b.addEventListener("click", () => { if (P.ready) playAt(t); else showAt(t); });
+      const li = el("li");
+      li.append(el("span", "at", mmss(t)), b);
+      return li;
+    }));
+    P.chapter = -1;
+    drawChapterButton();
+  }
+  function drawChapterButton() {
+    const m = S.meeting;
+    show("chMakeRow", !!m && m.segments.length > 1);
+    if (!m) return;
+    setText("chMake", m.chapters.length ? "Refaire les chapitres" : "Découper en chapitres");
+    $("chMake").disabled = S.phase !== "idle" || E.text || E.summary || busy(m);
   }
   function drawEditing() {
     const m = S.meeting;
@@ -595,6 +629,7 @@
     }
     for (const b of $("mSpeakers").querySelectorAll("button")) b.disabled = E.text || locked;
     drawNext();
+    drawChapterButton();
   }
   function dirty() {
     if (!S.meeting) return false;
@@ -894,6 +929,11 @@
       }
     }
     highlight(t);
+    const ch = S.meeting ? S.meeting.chapters.findLastIndex(c => c[0] <= t + 0.05) : -1;
+    if (ch !== P.chapter) {
+      P.chapter = ch;
+      [...$("chList").children].forEach((li, i) => li.classList.toggle("now", i === ch));
+    }
   }
   function highlight(t) {
     const segs = S.meeting ? S.meeting.segments : [];
@@ -1493,6 +1533,7 @@
     gate: d => showGate(d.question),
     reply: gotReply,
     reply_all: gotAll,
+    chapters: d => { if (S.page === "meeting" && S.meeting && S.meeting.id === d.id && !dirty()) openMeeting(d.id); },
     card: d => { for (const c of ["card", "qCard", "hCard"]) { setText(c + "Text", d.text || ""); show(c, !!d.text); } },
     conflict: d => { show("conflict", d.same); show("wConflict", d.same); },
     devices: d => {
@@ -1678,6 +1719,13 @@
     on("tplDelete", dropTemplate);
     $("hForm").addEventListener("submit", e => { e.preventDefault(); askAll(); });
     on("hStop", () => call("cancel"));
+    on("prep", prepareNext);
+    on("chMake", async () => {
+      const id = S.meeting.id;
+      $("chMake").disabled = true;
+      if (await call("chapters", id)) toast("Découpage en cours : quelques secondes");
+      else drawChapterButton();
+    });
     $("label").addEventListener("change", () => { drawMeetings(); drawAll(); });
     on("sRecPick", () => pickFolder("record_dir", "sRecDir"));
     on("sOutPick", () => pickFolder("output_dir", "sOutDir"));

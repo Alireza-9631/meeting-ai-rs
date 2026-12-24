@@ -1143,6 +1143,25 @@ is in `crates/app/src/desk.rs`.
 - Tested on files written like those of Outlook and Google, not yet on a real
   export of the user.
 
+## 41. Next meeting and chapters (todo F15, F16, 24 December)
+
+- « Préparer la prochaine réunion », shown once a folder is chosen: last
+  decisions, open points and questions to ask, from the minutes of its last 5
+  meetings, each with a link. The open tasks are copied by the app from the
+  « Actions » page (not ticked), never written by the model. Nothing is saved.
+- Asked for « one sentence each », the model wrote long points and repeated them
+  under « À aborder ». 4 points, 20 words, and questions ending with « ? » fixed it.
+- Chapters: the model gives the first line of each subject and a title. Written
+  with the minutes from 10 minutes of meeting, or with « Découper en chapitres »;
+  kept in `session.json` (`chapters`: start, title). A failure there never loses
+  the minutes.
+- Asked before the text only, the model copied lines instead of writing titles:
+  the rules come again after it, and a copied line is refused.
+- One chapter for about 3 minutes. On the 25-minute meeting: 8 chapters in 2.3 s,
+  on the points of its agenda; with one for 5 minutes, the new system was hidden
+  in the chapter before.
+- `cargo run -p summary --example next` does both on a folder, only read.
+
 ## Still open (from the roadmap)
 
 - Minimum PC (GPU VRAM, RAM) — from the Windows numbers above (8 GB reference).

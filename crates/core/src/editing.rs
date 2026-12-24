@@ -341,6 +341,7 @@ pub struct MeetingView {
     /// The name of its template of minutes; empty: the usual one.
     pub template: String,
     pub moments: Vec<f64>,
+    pub chapters: Vec<(f64, String)>,
     pub tracks: Map<String, Value>,
     pub rev: String,
 }
@@ -360,6 +361,7 @@ pub fn view(root: &Path, id: &str) -> Option<MeetingView> {
         words: s.words().into(),
         notes: s.notes().into(),
         template: s.template().0.into(),
+        chapters: s.chapters(),
         moments: marks(&s),
         tracks,
         rev: revision(&s),

@@ -14,7 +14,7 @@ use crate::ask::{one_line, tidy, MAX_QUESTION};
 use crate::{split, wrap, Llm, Run, SEED};
 
 /// Enough for about ten meetings, and answered in seconds on a card.
-const CONTEXT: usize = 16_384;
+pub(crate) const CONTEXT: usize = 16_384;
 const ANSWER: usize = 1024;
 /// Transcript lines shown for one meeting, neighbours included.
 const LINES: usize = 24;

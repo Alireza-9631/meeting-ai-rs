@@ -214,6 +214,11 @@ impl Session {
     pub fn notes(&self) -> &str {
         self.data.get("notes").and_then(Value::as_str).unwrap_or("")
     }
+    /// Its chapters: start (seconds) and title.
+    pub fn chapters(&self) -> Vec<(f64, String)> {
+        let read = |c: &Value| Some((c.get("start")?.as_f64()?, c.get("title")?.as_str()?.to_string()));
+        self.data.get("chapters").and_then(Value::as_array).into_iter().flatten().filter_map(read).collect()
+    }
     /// The folder or project it is sorted under.
     pub fn label(&self) -> &str {
         self.data.get("label").and_then(Value::as_str).unwrap_or("")

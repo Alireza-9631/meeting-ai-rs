@@ -23,7 +23,9 @@ use crate::word;
 use crate::{Engine, Phase, Settings, AUDIO_DAYS, LANGUAGES, MODES};
 
 /// The only names the page may call.
-pub const COMMANDS: [&str; 47] = [
+pub const COMMANDS: [&str; 49] = [
+    "prepare",
+    "chapters",
     "calendar",
     "state",
     "poll",
@@ -333,6 +335,8 @@ impl Api {
             "about" => self.about(args),
             "note" => json!(arg(args, 0).and_then(|n| e::notes(n).ok()).is_some_and(|n| en.note(&n))),
             "question_all" => json!(arg(args, 0).is_some_and(|q| en.question_all(q, arg(args, 1).unwrap_or("")))),
+            "prepare" => json!(arg(args, 0).is_some_and(|l| en.prepare(l))),
+            "chapters" => json!(arg(args, 0).is_some_and(|id| en.chapters(id))),
             "rewrite" => json!(arg(args, 0).is_some_and(|id| en.rewrite(id))),
             "question" => json!(matches!((arg(args, 0), arg(args, 1)), (Some(id), Some(q)) if en.question(id, q))),
             "compose" => json!(matches!((arg(args, 0), arg(args, 1)), (Some(id), Some(k)) if en.compose(id, k))),

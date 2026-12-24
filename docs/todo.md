@@ -108,8 +108,10 @@ Second list, chosen with the user on 24 December, in this order:
   F11 to F13: done on 24 December (decisions.md section 38). Published in 0.3.0.
 - [x] **F14. Calendar link**: title and participants from an `.ics` file: done on
   24 December (decisions.md section 40). Published in 0.3.0.
-- [ ] **F15. Prepare the next meeting**: last decisions and open tasks of a folder.
-- [ ] **F16. Chapters**: a long meeting split by topic, click to play.
+- [x] **F15. Prepare the next meeting**: last decisions and open tasks of a folder.
+  Done on 24 December (decisions.md section 41). Not published.
+- [x] **F16. Chapters**: a long meeting split by topic, click to play.
+  Done on 24 December (decisions.md section 41). Not published.
 - [ ] **F17. PDF export.**
 - [ ] **F18. Backup** of meetings, notes and settings to a drive.
 - [ ] **F19. Speaking time** of each person.
