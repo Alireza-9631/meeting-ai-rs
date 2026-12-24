@@ -335,6 +335,8 @@ pub struct MeetingView {
     pub summary: String,
     pub segments: Vec<Segment>,
     pub speakers: Vec<String>,
+    /// Seconds spoken by each, the longest first.
+    pub speaking: Vec<(String, f64)>,
     pub participants: String,
     pub words: String,
     pub notes: String,
@@ -344,6 +346,20 @@ pub struct MeetingView {
     pub chapters: Vec<(f64, String)>,
     pub tracks: Map<String, Value>,
     pub rev: String,
+}
+
+/// How long each person spoke, the longest first.
+fn speaking(segs: &[Segment]) -> Vec<(String, f64)> {
+    let mut out: Vec<(String, f64)> = Vec::new();
+    for g in segs {
+        let secs = (g.end - g.start).max(0.0);
+        match out.iter_mut().find(|x| x.0 == g.speaker) {
+            Some(x) => x.1 += secs,
+            None => out.push((g.speaker.clone(), secs)),
+        }
+    }
+    out.sort_by(|a, b| b.1.total_cmp(&a.1));
+    out
 }
 
 pub fn view(root: &Path, id: &str) -> Option<MeetingView> {
@@ -356,6 +372,7 @@ pub fn view(root: &Path, id: &str) -> Option<MeetingView> {
         transcript: s.transcript().map(|(t, _)| t).unwrap_or_default(),
         summary: s.minutes_text().unwrap_or_default(),
         speakers: speakers(&segs),
+        speaking: speaking(&segs),
         segments: segs,
         participants: s.participants().into(),
         words: s.words().into(),

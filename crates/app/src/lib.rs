@@ -4,6 +4,8 @@
 pub mod autostart;
 pub mod backends;
 pub mod desk;
+#[cfg(windows)]
+pub mod print;
 pub mod updates;
 
 /// This build's version: set by the release script, else the crate's.

@@ -57,6 +57,20 @@ impl Host for Window {
         d.set_file_name(name).blocking_save_file().and_then(|f| f.into_path().ok())
     }
 
+    fn save_pdf(&self, start: &Path, name: &str) -> Option<PathBuf> {
+        let mut d = self.0.dialog().file().set_title("Exporter en PDF").add_filter("Document PDF", &["pdf"]);
+        if start.is_dir() {
+            d = d.set_directory(start);
+        }
+        d.set_file_name(name).blocking_save_file().and_then(|f| f.into_path().ok())
+    }
+
+    #[cfg(windows)]
+    fn print(&self, to: &Path) -> anyhow::Result<()> {
+        let w = self.0.get_webview_window("main").ok_or_else(|| anyhow::anyhow!("no window"))?;
+        meetingai::print::pdf(&w, to)
+    }
+
     #[cfg(windows)]
     fn opens_with_windows(&self) -> Option<bool> {
         self.1.as_ref().map(|_| meetingai::autostart::on())

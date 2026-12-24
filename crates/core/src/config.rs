@@ -74,6 +74,7 @@ pub fn defaults() -> Map<String, Value> {
         "shortcuts": true,
         "keep_in_tray": false,
         "calendar_file": "",
+        "backup_dir": "",
     });
     match v {
         Value::Object(m) => m,

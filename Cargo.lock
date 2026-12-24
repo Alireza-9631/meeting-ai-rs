@@ -2648,7 +2648,9 @@ dependencies = [
  "tempfile",
  "transcribe",
  "update",
+ "webview2-com",
  "whisper",
+ "windows-core",
  "windows-sys 0.59.0",
 ]
 

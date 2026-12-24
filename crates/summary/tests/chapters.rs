@@ -87,3 +87,13 @@ fn one_subject_or_too_little_is_an_error() {
     let (r, prompts) = run(9000, &["[1] Tout"], 1);
     assert!(r.unwrap_err().contains("trop courte") && prompts.is_empty());
 }
+
+#[test]
+fn two_hours_are_not_read_at_once_even_if_they_fit() {
+    let (_, prompts) = run(100_000, &["[1] Un"], 2000);
+    assert!(prompts.len() >= 2 && prompts.iter().all(|p| p.split_whitespace().count() < 10_500));
+    // each part is asked for its share: 111 chapters for 333 minutes
+    let asked = |p: &String| p.split("- ").find_map(|x| x.split(" chapitres environ").next()?.parse::<usize>().ok());
+    let total: usize = prompts.iter().filter_map(asked).sum();
+    assert!((111..=111 + prompts.len()).contains(&total), "{total}");
+}

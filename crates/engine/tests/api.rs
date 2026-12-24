@@ -26,6 +26,9 @@ struct Window {
     /// The name proposed for the Word file, and where it goes.
     word: Mutex<(String, Option<PathBuf>)>,
     calendar: Mutex<Option<PathBuf>>,
+    folder: Mutex<Option<PathBuf>>,
+    /// The PDF chosen, and whether printing works.
+    pdf: Mutex<(String, Option<PathBuf>, bool)>,
     /// If set, the dialog stays open until the test sends something.
     hold: Mutex<Option<Receiver<()>>>,
 }
@@ -49,7 +52,18 @@ impl Host for Shared {
         self.0.closed.store(true, Ordering::SeqCst);
     }
     fn pick_folder(&self, _start: &std::path::Path) -> Option<PathBuf> {
-        None
+        self.0.folder.lock().unwrap().clone()
+    }
+    fn save_pdf(&self, start: &Path, name: &str) -> Option<PathBuf> {
+        assert!(start.is_dir(), "Windows would open another folder");
+        let mut w = self.0.pdf.lock().unwrap();
+        w.0 = name.into();
+        w.1.clone()
+    }
+    fn print(&self, to: &Path) -> anyhow::Result<()> {
+        std::fs::write(to, "%PDF")?;
+        anyhow::ensure!(self.0.pdf.lock().unwrap().2, "printer on fire");
+        Ok(())
     }
     fn save_word(&self, _: &Path, name: &str) -> Option<PathBuf> {
         let mut w = self.0.word.lock().unwrap();
@@ -140,7 +154,7 @@ fn only_the_commands_can_be_called() {
     for bad in ["", "emit", "close", "config", "_e", "state ", "STATE", "import", "__proto__"] {
         assert!(r.api.call(bad, &[]).is_err(), "{bad:?} was accepted");
     }
-    assert_eq!(COMMANDS.len(), 49);
+    assert_eq!(COMMANDS.len(), 51);
     // the commands that change nothing answer without error
     for ok in ["state", "poll", "meetings", "check_llm", "restart", "refresh_devices"] {
         assert!(r.api.call(ok, &[]).is_ok(), "{ok}");
@@ -1105,4 +1119,69 @@ fn chapters_come_with_long_minutes_or_when_asked() {
     assert_eq!(r.call("chapters", json!([short])), json!(false));
     s.release();
     r.wait_idle();
+}
+
+#[test]
+fn a_backup_is_made_and_brought_back_from_the_page() {
+    let r = rig("auto");
+    let id = finished(&r, "1", "", 60.0, "un");
+    assert_eq!(r.call("backup", json!([])), json!({"dir": null}));
+    assert_eq!(r.call("backup", json!(["now"])), json!(false), "no folder yet");
+    assert_eq!(r.call("backup", json!(["pick"])), Value::Null, "cancelled");
+    *r.win.folder.lock().unwrap() = Some(r.e().root());
+    assert_eq!(r.call("backup", json!(["pick"])), "inside");
+    let drive = r.dir.path().join("drive");
+    std::fs::create_dir(&drive).unwrap();
+    *r.win.folder.lock().unwrap() = Some(drive.clone());
+    let s = r.call("backup", json!(["pick"]));
+    assert_eq!((&s["reachable"], &s["last"]), (&json!(true), &Value::Null));
+    assert_eq!(s["same_disk"], json!(cfg!(windows)));
+    let done = |what: &str| {
+        r.events();
+        assert_eq!(r.call("backup", json!([what])), json!(true));
+        r.wait_idle();
+        r.events().into_iter().find(|e| e["name"] == "backup").map(|e| e["data"].clone())
+    };
+    let d = done("now").unwrap();
+    assert_eq!((&d["back"], &d["report"]["copied"]), (&json!(false), &json!(1)));
+    assert!(r.call("backup", json!([]))["last"].is_string());
+    assert!(drive.join("Sauvegarde Meeting AI/Réglages/config.json").is_file());
+    std::fs::remove_dir_all(r.e().root().join(&id)).unwrap();
+    let d = done("restore").unwrap();
+    assert_eq!((&d["back"], &d["report"]["copied"]), (&json!(true), &json!(1)));
+    assert_eq!(r.call("meeting", json!([id]))["summary"], "un");
+    std::fs::remove_dir_all(&drive).unwrap();
+    assert_eq!(r.call("backup", json!([]))["reachable"], json!(false));
+    assert!(done("now").is_none(), "unplugged: said, not done");
+    assert_eq!(r.call("backup", json!(["x"])), "invalid");
+}
+
+#[test]
+fn a_pdf_goes_where_the_user_says() {
+    let r = rig("auto");
+    let id = finished(&r, "1", "", 60.0, "un");
+    let to = r.dir.path().join("x");
+    let set = |p: Option<PathBuf>, works: bool| *r.win.pdf.lock().unwrap() = (String::new(), p, works);
+    assert_eq!(r.call("export_pdf", json!([id, "A/B"])), Value::Null, "cancelled");
+    assert_eq!(r.win.pdf.lock().unwrap().0, "Compte-rendu - A-B.pdf");
+    set(Some(to.clone()), true);
+    assert_eq!(r.call("export_pdf", json!([id, "T"])), json!({"file": "x.pdf"}));
+    let pdf = r.dir.path().join("x.pdf");
+    std::fs::write(&pdf, "old").unwrap();
+    set(Some(to), false);
+    assert_eq!(r.call("export_pdf", json!([id, "T"])), "pdf");
+    assert_eq!(std::fs::read(&pdf).unwrap(), b"old", "a failure leaves the old one");
+    assert!(!r.dir.path().join("x.pdf.tmp").exists());
+    assert_eq!(r.call("export_pdf", json!(["inconnue", "T"])), "missing");
+    assert_eq!(r.call("export_pdf", json!([id])), "invalid");
+}
+
+#[test]
+fn speaking_time_is_added_up() {
+    let r = rig("auto");
+    let mut s = meetingai_core::Session::create(&r.e().root(), "a", "2026-12-01_10-00-00").unwrap();
+    let seg = |a: f64, b: f64, who: &str| json!({"start": a, "end": b, "speaker": who, "text": "x"});
+    s.save_transcript("x", &json!([seg(0.0, 2.0, "Zoé"), seg(2.0, 9.0, "Marc"), seg(9.0, 12.0, "Zoé")]));
+    s.release();
+    assert_eq!(r.call("meeting", json!([s.id()]))["speaking"], json!([["Marc", 7.0], ["Zoé", 5.0]]));
 }

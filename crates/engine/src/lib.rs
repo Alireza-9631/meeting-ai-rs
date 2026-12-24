@@ -1508,6 +1508,53 @@ impl Engine {
         true
     }
 
+    /// The settings and the known voices, copied with the meetings.
+    fn own_files(&self) -> Vec<PathBuf> {
+        let c = self.0.config_path.as_deref();
+        c.map_or_else(Vec::new, |c| vec![c.to_path_buf(), voices::book::beside(c)])
+    }
+
+    /// Copies the meetings to `to` (`back`: brings back those missing here).
+    /// Event `backup`.
+    pub fn backup(&self, to: &Path, back: bool) -> bool {
+        if !self.claim(Phase::Busy) {
+            return false;
+        }
+        let to = to.to_path_buf();
+        self.answer_with(if back { "restore" } else { "backup" }, move |me| {
+            use meetingai_core::backup as b;
+            let what = if back { "Restauration" } else { "Sauvegarde" };
+            me.status(&format!("{what}…"), "accent", true);
+            let mut shown = None;
+            let mut go = |done: u64, total: u64| {
+                let now = (done * 100).checked_div(total).unwrap_or(100);
+                if shown.replace(now) != Some(now) {
+                    me.status(&format!("{what} : {now} %"), "accent", true);
+                }
+                me.checkpoint().is_ok()
+            };
+            let run = if back { b::restore } else { b::save };
+            match run(&me.root(), &me.own_files(), &to, &mut go) {
+                Ok(r) => {
+                    log::info!("{what}: {r:?}");
+                    me.emit("backup", json!({"back": back, "report": r}));
+                    Ok(())
+                }
+                Err(b::Stop::Cancelled) => {
+                    if me.st().yielding {
+                        me.toast(&format!("{what} arrêtée par l'enregistrement : relancez-la ensuite"), "warn");
+                    }
+                    bail!(Cancelled)
+                }
+                Err(e) => {
+                    log::error!("{what}: {e:?}");
+                    Err(e.into())
+                }
+            }
+        });
+        true
+    }
+
     /// What the next meeting of a folder must know: event `reply_all`.
     pub fn prepare(&self, label: &str) -> bool {
         if label.is_empty() || !self.claim(Phase::Busy) {

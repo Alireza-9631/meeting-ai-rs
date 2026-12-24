@@ -23,7 +23,9 @@ use crate::word;
 use crate::{Engine, Phase, Settings, AUDIO_DAYS, LANGUAGES, MODES};
 
 /// The only names the page may call.
-pub const COMMANDS: [&str; 49] = [
+pub const COMMANDS: [&str; 51] = [
+    "backup",
+    "export_pdf",
     "prepare",
     "chapters",
     "calendar",
@@ -129,6 +131,14 @@ pub trait Host: Send + Sync {
     /// The « save as » dialog for a Word file, opened in `start` with this
     /// name; it asks before replacing a file. None if cancelled.
     fn save_word(&self, start: &Path, name: &str) -> Option<PathBuf>;
+    /// The same for a PDF file.
+    fn save_pdf(&self, _start: &Path, _name: &str) -> Option<PathBuf> {
+        None
+    }
+    /// Prints what the page has laid out (`#paper`) into this file.
+    fn print(&self, _to: &Path) -> anyhow::Result<()> {
+        anyhow::bail!("no window to print")
+    }
     /// The dialog for a calendar file (`.ics`); None if cancelled.
     fn pick_calendar(&self) -> Option<PathBuf> {
         None
@@ -357,6 +367,8 @@ impl Api {
             "cancel_download" => json!(self.cancel_download()),
             "delete_model" => self.delete_model(arg(args, 0)),
             "trial" => json!(self.trial()),
+            "backup" => self.backup(arg(args, 0)),
+            "export_pdf" => self.export_pdf(args),
             "calendar" => self.calendar(arg(args, 0)),
             "voices" => json!(en
                 .voice_book()
@@ -411,6 +423,83 @@ impl Api {
         path.is_some_and(|p| self.engine.import(&p))
     }
 
+    /// Where the save dialogs open. Made if needed: Windows would open the
+    /// last folder used, anywhere.
+    fn exports(&self) -> PathBuf {
+        let dir = paths::output_dir(self.engine.settings().str("output_dir"));
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            log::warn!("{} not made: {e}", dir.display());
+        }
+        dir
+    }
+
+    /// `[meeting, title]`: what the page has laid out, in a PDF file chosen
+    /// by the user. Answers as `export_word`.
+    fn export_pdf(&self, args: &[Value]) -> Value {
+        let (Some(id), Some(title)) = (arg(args, 0), arg(args, 1)) else { return json!("invalid") };
+        if library::find(&self.engine.root(), id).is_none() {
+            return json!("missing");
+        }
+        if self.picking.swap(true, Ordering::SeqCst) {
+            return Value::Null;
+        }
+        let start = self.exports();
+        let name = word::file_name(title).replace(".docx", ".pdf");
+        let done = self.host.save_pdf(&start, &name).map(|mut path| {
+            if !path.extension().is_some_and(|x| x.eq_ignore_ascii_case("pdf")) {
+                path.as_mut_os_string().push(".pdf");
+            }
+            // beside, then under its name, as for Word
+            let mut tmp = path.clone();
+            tmp.as_mut_os_string().push(".tmp");
+            let r = self.host.print(&tmp).and_then(|()| Ok(std::fs::rename(&tmp, &path)?));
+            if r.is_err() {
+                let _ = std::fs::remove_file(&tmp);
+            }
+            r.map(|()| path)
+        });
+        self.picking.store(false, Ordering::SeqCst);
+        match done {
+            None => Value::Null,
+            Some(Ok(path)) => json!({"file": path.file_name().map(|n| n.to_string_lossy())}),
+            Some(Err(e)) => {
+                log::error!("PDF file: {e:#}");
+                json!("pdf")
+            }
+        }
+    }
+
+    /// The backup folder and its last backup. `"pick"` chooses the folder,
+    /// `"now"` starts a backup, `"restore"` brings missing meetings back.
+    fn backup(&self, what: Option<&str>) -> Value {
+        use meetingai_core::backup as b;
+        let en = &self.engine;
+        let dir = || Some(PathBuf::from(en.settings().str("backup_dir"))).filter(|d| d.is_absolute());
+        match what {
+            Some("now") => return json!(dir().is_some_and(|d| en.backup(&d, false))),
+            Some("restore") => return json!(dir().is_some_and(|d| en.backup(&d, true))),
+            Some("pick") => {
+                if en.phase() != Phase::Idle || self.picking.swap(true, Ordering::SeqCst) {
+                    return Value::Null;
+                }
+                let picked = self.host.pick_folder(&dir().unwrap_or_default());
+                self.picking.store(false, Ordering::SeqCst);
+                let Some(p) = picked.filter(|p| p.is_absolute() && p.is_dir()) else { return Value::Null };
+                if !b::apart(&en.root(), &p) {
+                    return json!("inside");
+                }
+                if !en.update_settings(vec![("backup_dir", json!(p.to_string_lossy()))]) {
+                    return Value::Null;
+                }
+            }
+            Some(_) => return json!("invalid"),
+            None => {}
+        }
+        let Some(d) = dir() else { return json!({"dir": null}) };
+        json!({"dir": d.to_string_lossy(), "reachable": d.is_dir(), "last": b::last(&d),
+               "same_disk": b::same_disk(&d, &en.root())})
+    }
+
     /// `[meeting, title, date, minutes]`: the meeting in a Word file chosen
     /// by the user. The minutes are the page's Markdown blocks. Answers the
     /// file's name, null if cancelled, or an error code.
@@ -428,7 +517,7 @@ impl Api {
         if self.picking.swap(true, Ordering::SeqCst) {
             return Value::Null;
         }
-        let start = paths::output_dir(self.engine.settings().str("output_dir"));
+        let start = self.exports();
         let picked = self.host.save_word(&start, &word::file_name(title));
         self.picking.store(false, Ordering::SeqCst);
         let Some(mut path) = picked else { return Value::Null };

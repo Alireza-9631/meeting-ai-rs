@@ -237,3 +237,24 @@ dialog::backdrop{background:#0007}
 .chapters li .link{text-align:left;padding:0}
 .chapters li.now .link{color:var(--accent);font-weight:600}
 @media(max-width:760px){.chapters ol{columns:1}}
+.speaking{margin:0 0 14px}
+.speaking summary{cursor:pointer;color:var(--muted);font-size:13px}
+.speaking ul{list-style:none;margin:8px 0 0;padding:0}
+.speaking li{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) auto;gap:12px;align-items:center;padding:3px 0}
+.speaking li>:first-child{overflow-wrap:anywhere}
+#paper{display:none}
+@page{@bottom-right{content:counter(page) " / " counter(pages);font:9pt "Segoe UI",sans-serif;color:#5d605a}}
+@media print{
+  :root{color-scheme:light;--bg:#fff;--panel:#fff;--side:#eeeeeb;--line:#c9c9c2;--text:#1b1c1a;--muted:#5d605a;--accent-text:#0b5548}
+  html,body{height:auto;background:#fff}
+  body{display:block;font-size:10.5pt}
+  body>*:not(#paper){display:none!important}
+  #paper{display:block}
+  #paper h1{font-size:20pt;margin:0 0 4pt}
+  #paper h2{font-size:14pt;margin:18pt 0 6pt;color:var(--accent-text);break-after:avoid}
+  #paper .md :is(h3,h4,h5,h6),#paper thead{break-after:avoid}
+  #paper tr,#paper li,#paper .line{break-inside:avoid}
+  #paper .line{margin:0 0 3pt}
+  #paper .text{max-height:none;overflow:visible;border:0;padding:0}
+  #paper .md-table{overflow:visible}
+}

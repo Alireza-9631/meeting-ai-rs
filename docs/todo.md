@@ -112,9 +112,12 @@ Second list, chosen with the user on 24 December, in this order:
   Done on 24 December (decisions.md section 41). Not published.
 - [x] **F16. Chapters**: a long meeting split by topic, click to play.
   Done on 24 December (decisions.md section 41). Not published.
-- [ ] **F17. PDF export.**
-- [ ] **F18. Backup** of meetings, notes and settings to a drive.
-- [ ] **F19. Speaking time** of each person.
+- [x] **F17. PDF export.**
+  Done on 24 December (decisions.md section 42). Not published.
+- [x] **F18. Backup** of meetings, notes and settings to a drive.
+  Done on 24 December (decisions.md section 42). Not published.
+- [x] **F19. Speaking time** of each person.
+  Done on 24 December (decisions.md section 42). Not published.
 - [x] **F20. Open with Windows** (off by default), so that the reminder works
   without thinking of it.
 - [x] **F21. Record while the last meeting is processed**: that one waits, then
@@ -184,3 +187,5 @@ To check with the installed app:
   est prêt ».
 - [ ] **B15. A real calendar export** (F14), and two meetings in a row (F21).
 - [ ] **B16. « Ouvrir au démarrage de Windows »** (F20): tick it and restart the PC.
+- [ ] **B17. Backup to a real external drive** (F18), and « Restaurer » from it.
+- [ ] **B18. Chapters and preparation** (F15, F16) on real meetings of an hour or more.

@@ -146,6 +146,7 @@
       <div class="grow"><h1 id="mTitle"></h1><p class="sub" id="mSub"></p></div>
       <button class="btn" id="mAbout">Détails</button>
       <button class="btn" id="mWord" hidden>Exporter en Word</button>
+      <button class="btn" id="mPdf" hidden>Exporter en PDF</button>
       <button class="btn" id="mRename"><svg><use href="#i-edit"/></svg>Renommer</button>
       <button class="btn primary" id="mNext" hidden></button>
     </header>
@@ -181,6 +182,7 @@
       <article>
         <div class="bar"><h2>Transcription</h2><button class="link" id="tCopy" aria-label="Copier la transcription">Copier</button><button class="link" id="tAgain" title="Transcrire à nouveau">Retranscrire</button><button class="link" id="tEdit">Modifier</button></div>
         <div class="chips" id="mSpeakers" hidden></div>
+        <details class="speaking" id="mSpeaking" hidden><summary>Temps de parole</summary><ul id="spList"></ul></details>
         <p class="sub hint" id="tHint" hidden>Cliquez dans le texte pour le corriger. Une ligne vidée est retirée.</p>
         <ol class="segs" id="mSegs"></ol>
         <div class="text none" id="mText" hidden></div>
@@ -321,11 +323,18 @@
     </div>
     <p class="sub small">Les réunions déjà enregistrées restent dans l'ancien dossier.</p>
 
+    <h2 class="sect">Sauvegarde</h2>
+    <p class="sub small">Copie vos réunions (audio, transcription, compte-rendu, notes), vos réglages et les voix connues dans le dossier choisi, sur un disque externe par exemple. Seul ce qui a changé est recopié, et rien n'est jamais effacé de la sauvegarde. Les fichiers Word et PDF exportés n'y sont pas. Elle n'est pas chiffrée : gardez ce disque en lieu sûr.</p>
+    <div class="form folders"><span>Dossier</span><div class="inline"><code id="bDir"></code><button class="btn" id="bPick"><svg><use href="#i-folder"/></svg>Choisir…</button></div></div>
+    <p class="sub" id="bState" role="status"></p>
+    <div class="actions"><button class="btn" id="bNow">Sauvegarder maintenant</button><button class="btn" id="bBack">Restaurer…</button><button class="btn" id="bStop" hidden>Annuler</button></div>
+
     <h2 class="sect">Premier lancement</h2>
     <div class="actions"><button class="btn" id="sWizard">Refaire l'essai des périphériques</button></div>
   </section>
 </main>
 
+<article id="paper" aria-hidden="true"></article>
 <div class="toasts" id="toasts" aria-live="polite"></div>
 <dialog id="ask"><h2 id="askTitle"></h2><p id="askText"></p><div class="actions end"><button class="btn" id="askNo"></button><button class="btn primary" id="askYes"></button></div></dialog>
 <dialog id="aboutDlg" aria-labelledby="aboutTitle"><h2 id="aboutTitle">Détails de la réunion</h2><label for="dLabel">Dossier</label><input type="text" id="dLabel" list="labels" maxlength="40" autocomplete="off" placeholder="Client, projet…"><label for="dTemplate">Modèle de compte-rendu</label><select id="dTemplate"></select><label for="dPeople">Participants, avec leur rôle</label><textarea id="dPeople" rows="4" maxlength="1000"></textarea><label for="dWords">Autres noms et mots à bien écrire</label><textarea id="dWords" rows="3" maxlength="1000"></textarea><label for="dNotes">Vos notes</label><textarea id="dNotes" rows="4" maxlength="4000"></textarea><p class="sub" id="dHint">Le modèle, les noms et les notes servent au prochain compte-rendu. La transcription ne change pas.</p><div class="actions end"><button class="btn" id="dCancel">Annuler</button><button class="btn" id="dRewrite">Enregistrer et refaire le compte-rendu</button><button class="btn primary" id="dSave">Enregistrer</button></div></dialog>

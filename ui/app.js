@@ -382,6 +382,7 @@
   const ERR = {
     busy: "Cette réunion est en cours de traitement. Réessayez quand il sera terminé.",
     word: "Document non enregistré. S'il est ouvert dans Word, fermez-le puis réessayez.",
+    pdf: "PDF non enregistré. S'il est ouvert dans une autre fenêtre, fermez-le puis réessayez.",
     trash: "La réunion n'a pas pu être supprimée. Fermez ses fichiers s'ils sont ouverts, puis réessayez.",
     stale: "La réunion a changé entre-temps : la page a été rechargée.",
     invalid: "Ce texte n'est pas accepté.",
@@ -570,6 +571,19 @@
       return b;
     }));
   }
+  function drawSpeaking() {
+    const list = S.meeting.speaking.filter(x => x[1] > 0);
+    const all = list.reduce((n, x) => n + x[1], 0);
+    show("mSpeaking", list.length > 1);
+    $("spList").replaceChildren(...list.map(([name, secs]) => {
+      const part = Math.round(100 * secs / all);
+      const li = el("li"), bar = el("div", "bar-track"), full = el("div", "bar-fill");
+      full.style.width = part + "%";
+      bar.append(full);
+      li.append(el("span", "", name), bar, el("span", "sub", part + " % · " + mmss(secs)));
+      return li;
+    }));
+  }
   function drawMoments() {
     const mo = S.meeting.moments || [];
     show("mMoments", mo.length > 0);
@@ -582,6 +596,7 @@
       return b;
     }));
     drawChapters();
+    drawSpeaking();
     drawPlayable();
   }
   // Les sujets de la réunion : un clic écoute, ou montre la ligne sans audio.
@@ -616,6 +631,7 @@
     show("sCopy", !E.summary && !!m.summary);
     show("sMake", !E.summary && !!m.summary);
     show("tCopy", !E.text && m.segments.length > 0);
+    show("mPdf", !E.summary && !E.text && (!!m.summary || m.segments.length > 0));
     show("mWord", !E.summary && !E.text && (!!m.summary || m.segments.length > 0));
     show("tAgain", !E.text && m.has_text && Object.keys(m.tracks).length > 0);
     $("tAgain").disabled = locked || S.phase !== "idle" || E.summary;
@@ -714,6 +730,29 @@
   async function exportWord() {
     const m = S.meeting;
     const r = await edit("export_word", nameOf(m), when(m.ts), Markdown.parse(m.summary));
+    if (r) toast("Enregistré : " + r.file);
+  }
+
+  // Le PDF : la page met la réunion en forme dans #paper, l'appli l'imprime.
+  async function exportPdf() {
+    const m = S.meeting;
+    const box = $("paper");
+    box.replaceChildren(el("h1", "", nameOf(m)), el("p", "sub", when(m.ts)));
+    if (m.participants) box.append(el("p", "sub", "Participants : " + m.participants));
+    if (m.summary) {
+      const t = el("div", "text md");
+      t.append(Markdown.render(m.summary));
+      box.append(el("h2", "", "Compte-rendu"), t);
+    }
+    if (m.segments.length) box.append(el("h2", "", "Transcription"), ...m.segments.map(g => {
+      const p = el("p", "line");
+      p.append(el("span", "sub", mmss(g.start) + "  "), el("b", "", g.speaker + " : "), g.text);
+      return p;
+    }));
+    $("mPdf").disabled = true;
+    const r = await edit("export_pdf", nameOf(m));
+    $("mPdf").disabled = false;
+    box.replaceChildren();
     if (r) toast("Enregistré : " + r.file);
   }
 
@@ -1105,6 +1144,7 @@
     const [st, set, models] = await Promise.all([call("state"), call("settings"), call("models")]);
     if (!st || !set) return;
     drawVoices();
+    loadBackup();
     SET.own = set.templates;
     SET.apps = set.presets;
     SET.limits = set.limits;
@@ -1283,8 +1323,46 @@
     show("setBusy", busy);
     for (const n of $("setForm").querySelectorAll("input, select, textarea, button")) n.disabled = busy;
     for (const id of ["sRecPick", "sOutPick"]) $(id).disabled = busy;
+    drawBackupButtons();
     drawModelButtons();
     drawVoiceButtons();
+  }
+
+  // sauvegarde
+  const B = { on: false, state: { dir: null } };
+  async function loadBackup() {
+    const s = await call("backup");
+    if (s) drawBackup(s);
+  }
+  function drawBackup(s) {
+    B.state = s;
+    setText("bDir", s.dir || "Aucun dossier choisi");
+    setText("bState", !s.dir ? "" : !s.reachable ? "Dossier introuvable : branchez le disque, puis revenez sur cette page."
+      : (s.last ? "Dernière sauvegarde : " + when(s.last) + "." : "Pas encore de sauvegarde dans ce dossier.")
+        + (s.same_disk ? " Attention : il est sur le même disque que vos réunions, une panne ferait perdre les deux." : ""));
+    drawBackupButtons();
+  }
+  function drawBackupButtons() {
+    if (S.phase === "idle") B.on = false;
+    $("bPick").disabled = S.phase !== "idle";
+    $("bNow").disabled = $("bBack").disabled = S.phase !== "idle" || !B.state.dir || !B.state.reachable;
+    show("bStop", B.on);
+  }
+  async function startBackup(what) {
+    if (!await call("backup", what)) return;
+    B.on = S.phase !== "idle";
+    drawBackupButtons();
+  }
+  function gotBackup(d) {
+    const r = d.report, n = (x, one, many) => x + " " + (x > 1 ? many : one);
+    const p = [r.copied ? n(r.copied, "réunion copiée", "réunions copiées") : "rien de nouveau à copier"];
+    if (d.back && r.same) p.push(n(r.same, "déjà ici", "déjà ici"));
+    if (r.busy) p.push(n(r.busy, "en cours d'utilisation, non copiée", "en cours d'utilisation, non copiées"));
+    if (r.others) p.push(n(r.others, "dossier qui n'est pas une réunion, laissé de côté", "dossiers qui ne sont pas des réunions, laissés de côté"));
+    if (r.failed) p.push(n(r.failed, "fichier en échec", "fichiers en échec"));
+    toast((d.back ? "Restauration" : "Sauvegarde") + " terminée : " + p.join(", "), r.failed || r.busy ? "warn" : "ok");
+    loadBackup();
+    if (d.back) loadMeetings();
   }
 
   // voix connues
@@ -1533,6 +1611,7 @@
     gate: d => showGate(d.question),
     reply: gotReply,
     reply_all: gotAll,
+    backup: gotBackup,
     chapters: d => { if (S.page === "meeting" && S.meeting && S.meeting.id === d.id && !dirty()) openMeeting(d.id); },
     card: d => { for (const c of ["card", "qCard", "hCard"]) { setText(c + "Text", d.text || ""); show(c, !!d.text); } },
     conflict: d => { show("conflict", d.same); show("wConflict", d.same); },
@@ -1690,6 +1769,17 @@
     on("sCopy", copySummary);
     on("tCopy", copyText);
     on("mWord", exportWord);
+    on("mPdf", exportPdf);
+    on("bPick", async () => {
+      const r = await call("backup", "pick");
+      if (r === "inside") toast("Choisissez un dossier en dehors de celui des enregistrements", "err");
+      else if (r) drawBackup(r);
+    });
+    on("bNow", () => startBackup("now"));
+    on("bBack", () => ask("Restaurer les réunions ?",
+      "Les réunions de la sauvegarde qui ne sont plus sur ce PC reviennent, y compris celles que vous avez supprimées. "
+      + "Celles qui sont ici ne changent pas.", "Restaurer", "Annuler", yes => { if (yes) startBackup("restore"); }));
+    on("bStop", () => call("cancel"));
     on("dCancel", () => $("aboutDlg").close());
     on("dSave", () => saveAbout(false));
     on("dRewrite", () => saveAbout(true));

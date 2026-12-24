@@ -67,6 +67,14 @@ impl Host for Demo {
         std::fs::create_dir_all(&self.1).ok()?;
         Some(self.1.clone())
     }
+    fn save_pdf(&self, _start: &Path, name: &str) -> Option<PathBuf> {
+        std::fs::create_dir_all(&self.1).ok()?;
+        Some(self.1.join(name))
+    }
+    fn print(&self, to: &Path) -> anyhow::Result<()> {
+        eprintln!("[page] PDF in {}", to.display());
+        Ok(std::fs::write(to, "%PDF")?)
+    }
     fn save_word(&self, _start: &Path, name: &str) -> Option<PathBuf> {
         std::fs::create_dir_all(&self.1).ok()?;
         eprintln!("[page] Word file in {}", self.1.display());

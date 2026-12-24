@@ -11,6 +11,9 @@ use crate::{split, wrap, Llm, Run, SEED};
 
 const ANSWER: usize = 512;
 const TITLE: usize = 80;
+/// Read at once, in tokens: about half an hour. Given two hours, the model
+/// skipped one of them and misplaced subjects.
+const PART: usize = 10_000;
 /// Shorter chapters are part of the one before (seconds).
 const SHORT: f64 = 30.0;
 
@@ -60,14 +63,14 @@ pub fn chapters(
     }
     let length = segs[segs.len() - 1].end - segs[0].start;
     // one for about 3 minutes: with fewer, subjects are joined
-    let count = ((length / 180.0).round() as usize).clamp(3, 20);
-    let parts = split(&*run.llm, &text, room);
+    let count = ((length / 180.0).round() as usize).max(3);
+    let parts = split(&*run.llm, &text, room.min(PART));
     let mut found: Vec<(usize, String)> = Vec::new();
     for (i, p) in parts.iter().enumerate() {
         if parts.len() > 1 {
             on_part(i + 1, parts.len());
         }
-        let n = count.div_ceil(parts.len()).max(2);
+        let n = (count * p.lines().count()).div_ceil(segs.len()).max(2);
         found.extend(read(&run.call(&prompt(n, parts.len() > 1, p), ANSWER, None)?));
     }
     found.retain(|(n, title)| !copied(title, *n, segs));

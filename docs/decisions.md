@@ -1160,7 +1160,33 @@ is in `crates/app/src/desk.rs`.
 - One chapter for about 3 minutes. On the 25-minute meeting: 8 chapters in 2.3 s,
   on the points of its agenda; with one for 5 minutes, the new system was hidden
   in the chapter before.
+- A long meeting is read half an hour at a time (10,000 tokens). Given 2 h 13 at
+  once (our two test meetings, four times over), the model left 73 minutes
+  without a chapter and misplaced subjects; in 5 parts (15 s) every restart was
+  found.
 - `cargo run -p summary --example next` does both on a folder, only read.
+
+## 42. Speaking time, PDF, backup (todo F17 to F19, 24 December)
+
+- « Temps de parole »: the length of the lines of each person, from two people
+  on. Only as right as the voices told apart.
+- PDF: the page lays the meeting out in `#paper` (`@media print`) and WebView2
+  prints it (`PrintToPdf`, A4). No PDF library, and any alphabet works. Written
+  beside, then renamed, as for Word.
+- The save dialogs open in the reports folder, now made first: when it did not
+  exist, Windows opened Documents.
+- Backup (Réglages): meetings, settings and known voices to
+  `Sauvegarde Meeting AI` in a chosen folder. A file is copied again when its
+  size or time changed; nothing is deleted there, so a deleted meeting stays.
+  Started by hand only; not encrypted; exported Word and PDF files are not in it.
+- Only folders that are meetings are copied (the others are counted and said), and
+  a meeting in use waits. Refused: a backup folder inside the meetings, or the
+  other way round. Same disk as the meetings: said, not refused.
+- « Restaurer » brings back the meetings missing here, with the known voices if
+  there are none; it never changes a meeting that is here. The settings file is in
+  the backup but is not put back over an existing one (its folders may differ).
+- A recording started meanwhile stops it and says so; the next one goes on from
+  there.
 
 ## Still open (from the roadmap)
 
