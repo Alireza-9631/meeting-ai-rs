@@ -3,7 +3,7 @@
 //! started without a recording. The window side is `crates/app/src/desk.rs`.
 
 use std::collections::HashMap;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::json;
 
@@ -20,6 +20,8 @@ pub type Held = [Option<&'static str>; 2];
 
 /// A second press this soon after the start does not end the recording.
 const DOUBLE_PRESS: f64 = 3.0;
+/// ... nor does one this soon after the end start another.
+const AGAIN: Duration = Duration::from_secs(3);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Notice {
@@ -74,7 +76,11 @@ impl Engine {
             self.show(Notice { title: title.into(), text: text.into(), meeting: None, offer: false })
         };
         match (p, self.phase()) {
-            (Press::Record, Phase::Idle) => {
+            (Press::Record, Phase::Idle | Phase::Busy | Phase::Finishing) => {
+                // pressed twice at the end: not the start of another one
+                if self.0.ended.lock().unwrap_or_else(|e| e.into_inner()).is_some_and(|t| t.elapsed() < AGAIN) {
+                    return;
+                }
                 if self.start() {
                     say("Enregistrement commencé", "Prévenez les participants.");
                 } else {
@@ -84,11 +90,9 @@ impl Engine {
             (Press::Record, Phase::Recording) => {
                 let since = self.st().recorder.as_ref().map_or(0.0, |r| r.elapsed());
                 if since >= DOUBLE_PRESS {
+                    *self.0.ended.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
                     self.stop();
                 }
-            }
-            (Press::Record, Phase::Busy | Phase::Finishing) => {
-                say("Meeting AI traite une réunion", "Un nouvel enregistrement sera possible ensuite.")
             }
             (Press::Record, Phase::Starting) => {}
             (Press::Mark, _) => match self.mark() {
@@ -201,9 +205,8 @@ impl Calls {
             c.last = now;
             match phase {
                 Phase::Starting | Phase::Recording | Phase::Finishing => c.done = true,
-                // still at work on the last meeting: offered once it can start
-                Phase::Busy => {}
-                Phase::Idle => {
+                // the work on the last meeting would wait
+                Phase::Busy | Phase::Idle => {
                     if !c.done && now.saturating_sub(c.since) >= STEADY {
                         c.done = true;
                         offer = offer.or(Some(app));
@@ -244,10 +247,9 @@ mod tests {
         at(&mut c, 0, &["ms-teams.exe"], Phase::Recording);
         assert_eq!(at(&mut c, 20, &["ms-teams.exe"], Phase::Busy), None);
         assert_eq!(at(&mut c, 40, &["ms-teams.exe"], Phase::Idle), None);
-        // begun while the last meeting is at work: offered when it can start
+        // another one begins while the last meeting is at work
         assert_eq!(at(&mut c, 50, &["ms-teams.exe", "chrome.exe"], Phase::Busy), None);
-        assert_eq!(at(&mut c, 70, &["chrome.exe"], Phase::Busy), None);
-        assert_eq!(at(&mut c, 90, &["chrome.exe"], Phase::Idle), Some("Votre navigateur"));
+        assert_eq!(at(&mut c, 70, &["chrome.exe"], Phase::Busy), Some("Votre navigateur"));
     }
 
     #[test]

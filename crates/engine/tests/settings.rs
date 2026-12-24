@@ -24,6 +24,9 @@ use support::Demo;
 
 #[derive(Default)]
 struct Window {
+    /// Opens with Windows (None: not an installed app), and may be changed.
+    boot: Mutex<Option<bool>>,
+    boot_refused: AtomicBool,
     /// What the folder dialog answers; None = cancelled.
     folder: Mutex<Option<PathBuf>>,
     /// Where the dialog was opened.
@@ -35,6 +38,16 @@ struct Window {
 struct Shared(Arc<Window>);
 
 impl Host for Shared {
+    fn opens_with_windows(&self) -> Option<bool> {
+        *self.0.boot.lock().unwrap()
+    }
+    fn open_with_windows(&self, on: bool) -> bool {
+        let ok = !self.0.boot_refused.load(Ordering::SeqCst);
+        if ok {
+            *self.0.boot.lock().unwrap() = Some(on);
+        }
+        ok
+    }
     fn pick_audio(&self) -> Option<PathBuf> {
         None
     }
@@ -562,4 +575,23 @@ fn the_usual_names_are_kept_in_the_python_apps_glossary() {
     // an empty list is allowed
     assert_eq!(r.call("save_settings", json!([{"words": ""}])), json!({"ok": true}));
     assert_eq!(r.saved()["initial_prompt"], "");
+}
+
+#[test]
+fn opening_with_windows_is_asked_of_windows() {
+    let r = rig();
+    let shown = || r.call("settings", json!([]))["open_with_windows"].clone();
+    let save = |v: Value| r.call("save_settings", json!([{ "open_with_windows": v }]));
+    let refused = json!({"ok": false, "error": "open_with_windows"});
+    // not installed: not offered
+    assert_eq!(shown(), Value::Null);
+    assert_eq!(save(json!(true)), refused);
+    *r.win.boot.lock().unwrap() = Some(false);
+    assert_eq!(shown(), json!(false), "off unless asked");
+    assert_eq!(save(json!("oui")), refused);
+    assert_eq!(save(json!(true)), json!({"ok": true}));
+    assert_eq!(shown(), json!(true));
+    assert!(r.saved().get("open_with_windows").is_none(), "Windows keeps it, not our file");
+    r.win.boot_refused.store(true, Ordering::SeqCst);
+    assert_eq!(save(json!(false)), refused);
 }

@@ -17,7 +17,8 @@ use serde_json::Value;
 use tauri::{AppHandle, Manager, State, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
 
-struct Window(AppHandle);
+/// The window, and the launcher of an installed app.
+struct Window(AppHandle, #[cfg_attr(not(windows), allow(dead_code))] Option<PathBuf>);
 
 impl Host for Window {
     fn pick_audio(&self) -> Option<PathBuf> {
@@ -44,6 +45,26 @@ impl Host for Window {
             d = d.set_directory(start);
         }
         d.set_file_name(name).blocking_save_file().and_then(|f| f.into_path().ok())
+    }
+
+    #[cfg(windows)]
+    fn opens_with_windows(&self) -> Option<bool> {
+        self.1.as_ref().map(|_| meetingai::autostart::on())
+    }
+
+    #[cfg(windows)]
+    fn open_with_windows(&self, on: bool) -> bool {
+        let Some(launcher) = &self.1 else { return false };
+        match meetingai::autostart::set(launcher, on) {
+            Ok(()) => {
+                log::info!("opens with Windows: {on}");
+                true
+            }
+            Err(e) => {
+                log::error!("opening with Windows not changed: {e}");
+                false
+            }
+        }
     }
 
     fn close(&self) {
@@ -113,7 +134,11 @@ fn main() {
             hold_app_mutex();
             let updates = AppUpdates::installed(&exe, VERSION);
             let engine = Engine::new(Box::new(backends::Real::new(app_dir.clone())), settings, Some(config_file));
-            let mut api = Api::new(engine.clone(), Box::new(Window(app.handle().clone())), VERSION);
+            let mut api = Api::new(
+                engine.clone(),
+                Box::new(Window(app.handle().clone(), updates.as_ref().map(AppUpdates::launcher))),
+                VERSION,
+            );
             if let Some(u) = &updates {
                 api = api.with_updates(Box::new(u.clone()));
                 u.start(&engine);

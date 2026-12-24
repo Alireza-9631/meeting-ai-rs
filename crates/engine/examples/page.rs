@@ -47,6 +47,13 @@ const BRIDGE: &str = r#""use strict";
 struct Demo(Option<PathBuf>, PathBuf);
 
 impl Host for Demo {
+    fn opens_with_windows(&self) -> Option<bool> {
+        Some(false)
+    }
+    fn open_with_windows(&self, on: bool) -> bool {
+        eprintln!("[page] opens with Windows: {on}");
+        true
+    }
     fn pick_audio(&self) -> Option<PathBuf> {
         self.0.clone()
     }

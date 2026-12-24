@@ -744,6 +744,7 @@ fn shortcuts_record_mark_and_finish_and_say_so() {
     assert!(!r.e().paused());
     std::thread::sleep(Duration::from_millis(3300));
     r.e().press(Press::Record);
+    r.e().press(Press::Record);
     r.wait_idle();
     let t = titles(&n);
     assert_eq!(
@@ -835,4 +836,120 @@ fn no_offer_before_a_microphone_is_chosen() {
         e.mic_users(Duration::from_secs(s), &["Zoom.exe".into()]);
     }
     assert_eq!(*n.lock().unwrap(), 0);
+}
+
+/// Minutes written slowly: there is time to do something else meanwhile.
+fn slow_rig(mode: &str) -> Rig {
+    let r = rig(mode);
+    let dir = tempfile::tempdir().unwrap();
+    let s = {
+        let mut s = r.e().settings();
+        s.insert("record_dir".into(), json!(dir.path().join("rec").to_string_lossy()));
+        s.insert("output_dir".into(), json!(dir.path().join("out").to_string_lossy()));
+        s
+    };
+    let demo = Demo { word_ms: 40, ..Demo::default() };
+    let e = Engine::new(Box::new(demo), s, Some(dir.path().join("config.json")));
+    e.refresh_devices();
+    let api = Arc::new(Api::new(e, Box::new(Shared(r.win.clone())), "9.9.9"));
+    Rig { api, win: r.win, llm: r.llm, dir }
+}
+
+fn until(what: &str, ok: impl Fn() -> bool) {
+    let t = Instant::now();
+    while !ok() {
+        assert!(t.elapsed() < Duration::from_secs(20), "never: {what}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// The ids of the meetings with minutes, and of all of them.
+fn done(r: &Rig) -> (usize, usize) {
+    let l = r.call("meetings", json!([]));
+    let l = l.as_array().unwrap();
+    (l.iter().filter(|m| m["status"] == "summarized").count(), l.len())
+}
+
+#[test]
+fn a_new_recording_goes_first_and_the_last_meeting_goes_on_after_it() {
+    let r = slow_rig("auto");
+    r.record(0.4);
+    until("minutes being written", || r.events().iter().any(|e| e["name"] == "minutes_text"));
+    let first = r.only_meeting();
+    let t = Instant::now();
+    assert_eq!(r.call("start", json!([])), json!(true), "recording while the last one is at work");
+    assert!(t.elapsed() < Duration::from_secs(3), "{:?}", t.elapsed());
+    assert_eq!(r.e().phase(), Phase::Recording);
+    let events = r.events();
+    let phases: Vec<&str> =
+        events.iter().filter(|e| e["name"] == "phase").map(|e| e["data"]["phase"].as_str().unwrap()).collect();
+    assert_eq!(phases, ["starting", "recording"], "never idle in between: {events:?}");
+    let says = |t: &str| events.iter().any(|e| e["name"] == "toast" && e["data"]["msg"].as_str().unwrap().contains(t));
+    assert!(says("sera traitée après") && !says("Annulé"), "{events:?}");
+    // a crash now would lose nothing: it is offered again
+    let s = meetingai_core::library::find(&r.e().root(), &first).unwrap();
+    assert_eq!(s.active(), Some(&json!("llm")));
+    std::thread::sleep(Duration::from_millis(400));
+    r.call("stop", json!([]));
+    until("both meetings have their minutes", || done(&r) == (2, 2));
+    r.wait_idle();
+}
+
+#[test]
+fn a_question_left_without_an_answer_is_offered_again_not_done() {
+    let r = slow_rig("ask");
+    r.record(0.4);
+    until("the question", || !r.call("state", json!([]))["gate"].is_null());
+    let first = r.only_meeting();
+    assert_eq!(r.call("start", json!([])), json!(true));
+    r.call("cancel", json!([]));
+    r.wait_idle();
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(r.e().phase(), Phase::Idle, "nothing starts without the user's yes");
+    let l = r.call("meetings", json!([]));
+    let m = l.as_array().unwrap().iter().find(|m| m["id"] == json!(first)).unwrap().clone();
+    assert_eq!(m["status"], "interrupted", "{m}");
+}
+
+#[test]
+fn transcribing_again_goes_on_from_the_transcription() {
+    let r = slow_rig("auto");
+    r.record(0.4);
+    until("done once", || done(&r) == (1, 1));
+    r.wait_idle();
+    let id = r.only_meeting();
+    // stopped at the very start of the work: still the transcription
+    r.events();
+    assert_eq!(r.call("transcribe_again", json!([id])), json!(true));
+    assert_eq!(r.call("start", json!([])), json!(true));
+    r.events();
+    r.call("cancel", json!([]));
+    until("transcribed again", || r.events().iter().any(|e| e["name"] == "transcript" && e["data"]["id"] == json!(id)));
+    r.wait_idle();
+}
+
+#[test]
+fn a_file_being_imported_is_not_lost_to_a_recording() {
+    let r = slow_rig("auto");
+    let wav = r.dir.path().join("reunion.wav");
+    write_wav(&wav, 30.0);
+    *r.win.file.lock().unwrap() = Some(wav);
+    assert_eq!(r.call("import_audio", json!([])), json!(true));
+    assert_eq!(r.call("start", json!([])), json!(true));
+    assert_eq!(done(&r).0, 0, "the recording waits for the copy, not for the minutes");
+    std::thread::sleep(Duration::from_millis(400));
+    r.call("stop", json!([]));
+    until("both have their minutes", || done(&r) == (2, 2));
+}
+
+#[test]
+fn closing_while_a_meeting_waits_keeps_it() {
+    let r = slow_rig("auto");
+    r.record(0.4);
+    until("minutes being written", || r.events().iter().any(|e| e["name"] == "minutes_text"));
+    let first = r.only_meeting();
+    assert_eq!(r.call("start", json!([])), json!(true));
+    r.e().close();
+    let s = meetingai_core::library::find(&r.e().root(), &first).unwrap();
+    assert_eq!(s.active(), Some(&json!("llm")));
 }

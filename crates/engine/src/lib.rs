@@ -52,6 +52,9 @@ pub const MODES: [(&str, &str); 3] =
 pub const LANGUAGES: [&str; 14] =
     ["auto", "fr", "en", "es", "de", "it", "pt", "nl", "ar", "fa", "zh", "ja", "ru", "tr"];
 
+/// How long a new recording waits for the work in progress to stop.
+const HANDOVER: Duration = Duration::from_secs(20);
+
 /// Events kept for the page between two polls.
 const QUEUE: usize = 2000;
 
@@ -157,6 +160,18 @@ struct State {
     /// Transcribes what is already recorded (see `transcribe::ahead`).
     ahead: Option<Ahead>,
     marks: usize,
+    /// The work in progress stops for a new recording, and is kept for later.
+    yielding: bool,
+    /// ... and [`Engine::take_over`] still waits for the phase.
+    heir: bool,
+    /// A question to the user was on screen when that was asked.
+    unanswered: bool,
+    /// The device test, or the user's own voice: a few seconds, not interrupted.
+    trying: bool,
+    /// A file is being copied in: not stopped halfway.
+    importing: bool,
+    /// Meetings to go on with once nothing runs: id, stage.
+    postponed: VecDeque<(String, u8)>,
 }
 
 struct Inner {
@@ -175,6 +190,8 @@ struct Inner {
     notices: OnceLock<desk::Sink>,
     keys: Mutex<desk::Held>,
     calls: Mutex<desk::Calls>,
+    /// The last recording ended by a shortcut.
+    ended: Mutex<Option<Instant>>,
 }
 
 /// The engine; clones share it.
@@ -214,6 +231,12 @@ impl Engine {
                 card: None,
                 ahead: None,
                 marks: 0,
+                yielding: false,
+                heir: false,
+                unanswered: false,
+                trying: false,
+                importing: false,
+                postponed: VecDeque::new(),
             }),
             queue: Mutex::new(VecDeque::new()),
             ctl: Control::default(),
@@ -224,6 +247,7 @@ impl Engine {
             // the usual ones until the window has asked Windows
             keys: Mutex::new(desk::KEYS.map(|k| Some(k.1[0]))),
             calls: Mutex::default(),
+            ended: Mutex::default(),
         }))
     }
 
@@ -312,9 +336,97 @@ impl Engine {
         true
     }
 
+    /// The end of any work: the phase goes to the recording that waits for
+    /// it, else to idle, then to the next postponed meeting.
     fn idle(&self) {
         self.say_card(None);
-        self.enter(Phase::Idle, &[], true);
+        let (heir, next) = {
+            let mut st = self.st();
+            st.yielding = false;
+            st.trying = false;
+            let heir = std::mem::take(&mut st.heir) && !st.closing;
+            st.phase = if heir { Phase::Starting } else { Phase::Idle };
+            (heir, !heir && !st.closing && !st.postponed.is_empty())
+        };
+        let phase = if heir { Phase::Starting } else { Phase::Idle };
+        self.emit("phase", json!({"phase": phase.as_str(), "cancellable": true}));
+        if next {
+            let me = self.clone();
+            std::thread::spawn(move || me.go_on());
+        }
+    }
+
+    /// Goes on with the meeting postponed first. If something else has begun
+    /// meanwhile, it waits for the end of that.
+    fn go_on(&self) {
+        let (id, stage) = {
+            let mut st = self.st();
+            if st.closing || st.phase != Phase::Idle {
+                return;
+            }
+            let Some(next) = st.postponed.pop_front() else { return };
+            st.phase = Phase::Busy;
+            next
+        };
+        self.emit("phase", json!({"phase": "busy", "cancellable": true}));
+        // deleted, or taken by another window: nothing to do
+        let s = self.find(&id).filter(|s| s.audio().any() || stage == 3);
+        match s.and_then(|mut s| s.claim().then_some(s)) {
+            Some(mut s) => {
+                s.recovered = true;
+                log::info!("going on with {id} at stage {stage}");
+                self.begin(s, stage);
+            }
+            None => {
+                log::warn!("postponed meeting {id} is not available");
+                self.idle();
+            }
+        }
+    }
+
+    /// Before a work starts: nothing cancelled nor paused, unless a
+    /// recording already waits for its end.
+    fn arm(&self) {
+        let yielding = self.st().yielding;
+        self.0.ctl.cancel.store(yielding, Ordering::SeqCst);
+        self.0.ctl.pause.store(false, Ordering::SeqCst);
+    }
+
+    /// Stops the work in progress for a new recording: true once the phase
+    /// is Starting. The meeting is kept, and goes on afterwards.
+    fn take_over(&self) -> bool {
+        {
+            let mut st = self.st();
+            if st.closing || st.yielding || st.trying || !matches!(st.phase, Phase::Busy | Phase::Finishing) {
+                drop(st);
+                self.toast("Un traitement est déjà en cours", "warn");
+                return false;
+            }
+            st.yielding = true;
+            st.heir = true;
+            if !st.importing {
+                self.0.ctl.cancel.store(true, Ordering::SeqCst);
+            }
+        }
+        self.0.ctl.pause.store(false, Ordering::SeqCst);
+        self.status("Mise en attente du traitement…", "warn", true);
+        let t = Instant::now();
+        loop {
+            {
+                let mut st = self.st();
+                if !st.heir {
+                    return st.phase == Phase::Starting;
+                }
+                if t.elapsed() > HANDOVER {
+                    // it still ends, and is still kept for later
+                    st.heir = false;
+                    break;
+                }
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        self.toast("Le traitement en cours n'a pas pu s'arrêter à temps : réessayez", "err");
+        false
     }
 
     /// Takes `phase` from idle, or says why not.
@@ -569,7 +681,12 @@ impl Engine {
 
     /// The same with any field of the meeting; the empty ones are left out.
     pub fn start_about(&self, fields: &[(&'static str, &str)]) -> bool {
-        if !self.claim(Phase::Starting) {
+        // a meeting being processed waits: this one is happening now
+        let ready = match self.phase() {
+            Phase::Busy | Phase::Finishing => self.take_over(),
+            _ => self.claim(Phase::Starting),
+        };
+        if !ready {
             return false;
         }
         let fields = fields.iter().filter(|f| !f.1.is_empty()).map(|(k, v)| (*k, json!(v))).collect();
@@ -615,8 +732,7 @@ impl Engine {
     fn start_inner(&self, fields: Vec<(&'static str, Value)>) -> bool {
         let Some((spk, mic, settings)) = self.chosen_devices() else { return false };
         self.save_config();
-        self.0.ctl.cancel.store(false, Ordering::SeqCst);
-        self.0.ctl.pause.store(false, Ordering::SeqCst);
+        self.arm();
         let (out, inp) = self.0.back.open(&spk, mic.as_deref());
         let cfg = recorder::Config { fields, ..recorder::Config::from_settings(&settings) };
         let root = paths::record_dir(text(&settings, "record_dir"));
@@ -704,12 +820,12 @@ impl Engine {
         if !self.claim(Phase::Busy) {
             return false;
         }
+        self.st().trying = true;
         let Some((spk, mic, settings)) = self.chosen_devices() else {
             self.idle();
             return false;
         };
-        self.0.ctl.cancel.store(false, Ordering::SeqCst);
-        self.0.ctl.pause.store(false, Ordering::SeqCst);
+        self.arm();
         self.status("Essai des périphériques…", "accent", true);
         let (me, tmp) = (self.clone(), tmp.to_path_buf());
         std::thread::spawn(move || {
@@ -748,8 +864,7 @@ impl Engine {
             self.idle();
             return false;
         };
-        self.0.ctl.cancel.store(false, Ordering::SeqCst);
-        self.0.ctl.pause.store(false, Ordering::SeqCst);
+        self.arm();
         self.status("Enregistrement de votre voix…", "accent", true);
         let (me, tmp) = (self.clone(), tmp.to_path_buf());
         std::thread::spawn(move || {
@@ -940,7 +1055,8 @@ impl Engine {
         }
         let clear = |me: &Self| {
             if let Some(mut s) = Session::load(&out.folder) {
-                if !me.st().closing {
+                let kept = me.st().closing || me.st().yielding;
+                if !kept {
                     s.update([("active", Value::Null)]);
                 }
             }
@@ -1067,6 +1183,8 @@ impl Engine {
             let g = self.0.answer.lock().unwrap_or_else(|e| e.into_inner());
             let (g, _) = self.0.answered.wait_timeout(g, Duration::from_millis(200)).unwrap_or_else(|e| e.into_inner());
             if self.0.ctl.cancelled() {
+                let mut st = self.st();
+                st.unanswered = st.yielding;
                 break Err(Cancelled.into());
             }
             if let Some(a) = *g {
@@ -1101,9 +1219,18 @@ impl Engine {
         e.is::<Cancelled>() || e.is::<transcribe::Cancelled>() || e.is::<summary::Cancelled>() || self.0.ctl.cancelled()
     }
 
+    fn postpone(&self, s: &Session, stage: u8) {
+        log::info!("{} waits for the recording, stage {stage}", s.id());
+        self.st().postponed.push_back((s.id(), stage));
+        self.toast("La réunion précédente sera traitée après cet enregistrement", "ok");
+    }
+
     fn finish_cancel(&self) {
-        log::info!("work cancelled by the user");
-        self.status("Annulé", "err", false);
+        let yielding = self.st().yielding;
+        log::info!("work {}", if yielding { "stopped for a recording" } else { "cancelled by the user" });
+        if !yielding {
+            self.status("Annulé", "err", false);
+        }
         let running: Vec<String> = self
             .st()
             .stages
@@ -1114,7 +1241,9 @@ impl Engine {
         for k in running {
             self.set_stage(&k, "idle");
         }
-        self.toast("Annulé", "warn");
+        if !yielding {
+            self.toast("Annulé", "warn");
+        }
     }
 
     /// Transcription (stage 2) then minutes, or minutes only (stage 3), on a
@@ -1131,8 +1260,16 @@ impl Engine {
             Err(e) if self.is_cancel(&e) => {
                 // a recovered meeting stays offered until it is done; closing
                 // the window is not cancelling
-                let keep = s.recovered || self.st().closing;
+                let (yielding, asked) = {
+                    let mut st = self.st();
+                    (st.yielding, std::mem::take(&mut st.unanswered))
+                };
+                let keep = s.recovered || yielding || self.st().closing;
                 s.update([("active", if keep { json!(at) } else { Value::Null })]);
+                // a question without an answer: offered again on the home page
+                if yielding && !asked {
+                    self.postpone(&s, if at == "asr" { 2 } else { 3 });
+                }
                 self.finish_cancel();
             }
             Err(e) => {
@@ -1410,8 +1547,7 @@ impl Engine {
 
     /// Runs `work` with the phase already taken, then goes back to idle.
     fn answer_with(&self, what: &'static str, work: impl FnOnce(&Self) -> Result<()> + Send + 'static) {
-        self.0.ctl.cancel.store(false, Ordering::SeqCst);
-        self.0.ctl.pause.store(false, Ordering::SeqCst);
+        self.arm();
         let me = self.clone();
         std::thread::spawn(move || {
             let _awake = KeepAwake::new();
@@ -1482,8 +1618,7 @@ impl Engine {
     }
 
     fn begin(&self, s: Session, stage: u8) {
-        self.0.ctl.cancel.store(false, Ordering::SeqCst);
-        self.0.ctl.pause.store(false, Ordering::SeqCst);
+        self.arm();
         self.set_stage("rec", "done");
         self.set_stage("asr", if stage == 3 { "done" } else { "idle" });
         self.set_stage("llm", "idle");
@@ -1556,14 +1691,17 @@ impl Engine {
         if !self.claim(Phase::Busy) {
             return false;
         }
-        self.0.ctl.cancel.store(false, Ordering::SeqCst);
+        self.arm();
+        self.st().importing = true;
         let me = self.clone();
         let path = path.to_path_buf();
         std::thread::spawn(move || {
             me.status("Import du fichier…", "accent", true);
             let settings = me.settings();
             let root = paths::record_dir(text(&settings, "record_dir"));
-            match recorder::import(&root, text(&settings, "file_prefix"), &path, &me.0.ctl.cancel) {
+            let done = recorder::import(&root, text(&settings, "file_prefix"), &path, &me.0.ctl.cancel);
+            me.st().importing = false;
+            match done {
                 Ok(mut s) => {
                     log::info!("imported {} as {}", path.display(), s.id());
                     s.recovered = true;

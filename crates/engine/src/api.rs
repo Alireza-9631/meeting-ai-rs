@@ -122,6 +122,15 @@ pub trait Host: Send + Sync {
     /// The « save as » dialog for a Word file, opened in `start` with this
     /// name; it asks before replacing a file. None if cancelled.
     fn save_word(&self, start: &Path, name: &str) -> Option<PathBuf>;
+    /// The app opens when the user signs in to Windows (None: not an
+    /// installed app, nothing to open).
+    fn opens_with_windows(&self) -> Option<bool> {
+        None
+    }
+    /// Turns that on or off; false if it could not be done.
+    fn open_with_windows(&self, _on: bool) -> bool {
+        false
+    }
 }
 
 /// Updates of the installed app (`crates/update`, wired in the app).
@@ -550,6 +559,7 @@ impl Api {
             "call_reminder": st.bool("call_reminder"),
             "shortcuts": st.bool("shortcuts"),
             "keep_in_tray": st.bool("keep_in_tray"),
+            "open_with_windows": self.host.opens_with_windows(),
             "shortcut_keys": self.engine.shortcuts(),
             "limits": {"name": NAME_MAX, "prompt": PROMPT_MAX, "words": WORDS_MAX, "autostop": AUTOSTOP_MAX},
         })
@@ -561,7 +571,16 @@ impl Api {
         let refuse = |k: &str| json!({"ok": false, "error": k});
         let Some(map) = v.and_then(Value::as_object) else { return refuse("invalid") };
         let mut changes: Vec<(&str, Value)> = Vec::new();
+        // kept by Windows, not in our file
+        let mut with_windows = None;
         for (k, v) in map {
+            if k == "open_with_windows" {
+                with_windows = v.as_bool().filter(|_| self.host.opens_with_windows().is_some());
+                if with_windows.is_none() {
+                    return refuse(k);
+                }
+                continue;
+            }
             let checked = match k.as_str() {
                 "language" => v.as_str().filter(|l| LANGUAGES.contains(l)).map(|l| ("language", json!(l))),
                 "mode" => v.as_str().and_then(|m| MODES.iter().find(|x| x.0 == m)).map(|m| ("run_mode", json!(m.1))),
@@ -608,6 +627,11 @@ impl Api {
         }
         if !self.engine.update_settings(changes) {
             return refuse("busy");
+        }
+        if let Some(on) = with_windows {
+            if self.host.opens_with_windows() != Some(on) && !self.host.open_with_windows(on) {
+                return refuse("open_with_windows");
+            }
         }
         json!({"ok": true})
     }

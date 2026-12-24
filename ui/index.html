@@ -132,6 +132,8 @@
         <li data-stage="llm"><span></span>Compte-rendu</li>
       </ol>
       <div class="actions center"><button class="btn" id="pauseWork">Pause</button><button class="btn" id="cancelWork">Annuler le traitement</button></div>
+      <p class="center"><button class="btn" id="startNext"><svg><use href="#i-mic"/></svg>Enregistrer une autre réunion</button></p>
+      <p class="sub center small">Le traitement attend la fin de l'enregistrement, puis reprend tout seul.</p>
     </div>
   </section>
 
@@ -272,6 +274,7 @@
         <span></span><label class="check"><input type="checkbox" id="sNotify">Me prévenir quand le compte-rendu est prêt ou qu'une réponse est attendue</label>
         <span></span><label class="check"><input type="checkbox" id="sKeys"><span id="keysText">Raccourcis partout dans Windows</span></label>
         <span></span><label class="check"><input type="checkbox" id="sTray">Rester ouvert près de l'horloge quand je ferme la fenêtre</label>
+        <span class="boot"></span><label class="check boot"><input type="checkbox" id="sBoot">Ouvrir Meeting AI au démarrage de Windows</label>
       </div>
       <p class="notice" id="keysTaken" hidden></p>
       <p class="sub small">Ces rappels fonctionnent tant que Meeting AI est ouvert, même fenêtre fermée si la dernière case est cochée.</p>

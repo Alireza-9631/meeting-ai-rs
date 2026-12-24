@@ -112,11 +112,11 @@ Second list, chosen with the user on 24 December, in this order:
 - [ ] **F17. PDF export.**
 - [ ] **F18. Backup** of meetings, notes and settings to a drive.
 - [ ] **F19. Speaking time** of each person.
-
-- [ ] **F20. Open with Windows** (off by default), so that the reminder works
+- [x] **F20. Open with Windows** (off by default), so that the reminder works
   without thinking of it.
-- [ ] **F21. Record while the last meeting is processed**: today a second meeting
-  right after the first has to wait.
+- [x] **F21. Record while the last meeting is processed**: that one waits, then
+  goes on by itself.
+  F20 and F21: done on 24 December (decisions.md section 39). Not published.
 
 Left out: live text during the meeting (keeps the graphics card busy during
 calls), cloud or a bot that joins calls (everything stays on the PC).

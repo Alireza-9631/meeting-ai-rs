@@ -70,7 +70,7 @@ struct Items {
 pub fn start(app: &AppHandle, api: &Arc<Api>, app_dir: &Path) -> tauri::Result<()> {
     let engine = api.engine().clone();
     #[cfg(windows)]
-    if let Err(e) = win::register(APP_ID, "Meeting AI", app_dir) {
+    if let Err(e) = register(app_dir) {
         log::warn!("notifications: not registered: {e}");
     }
     #[cfg(not(windows))]
@@ -145,7 +145,7 @@ pub fn start(app: &AppHandle, api: &Arc<Api>, app_dir: &Path) -> tauri::Result<(
                 } else {
                     "Commencer l'enregistrement"
                 });
-                let _ = items.record.set_enabled(matches!(now.0, Phase::Idle | Phase::Recording));
+                let _ = items.record.set_enabled(now.0 != Phase::Starting);
                 let _ = items.mark.set_enabled(live);
                 let _ = items.pause.set_enabled(live);
                 let _ = items.pause.set_text(if live && now.1 { "Reprendre" } else { "Pause" });
@@ -254,47 +254,16 @@ fn toast(_: &AppHandle, _: &Engine, n: &Notice) {
     log::info!("notification: {} / {}", n.title, n.text);
 }
 
+/// Windows shows the notifications of a program without a package only
+/// under a name written here (removed by the uninstaller).
 #[cfg(windows)]
-mod win {
-    use std::io;
-    use std::path::Path;
-
-    use windows_sys::Win32::System::Registry::{RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ};
-
-    fn wide(s: &str) -> Vec<u16> {
-        s.encode_utf16().chain(Some(0)).collect()
-    }
-
-    /// Windows shows the notifications of a program without a package only
-    /// under a name written here (removed by the uninstaller).
-    pub fn register(id: &str, name: &str, app_dir: &Path) -> io::Result<()> {
-        let key = wide(&format!("Software\\Classes\\AppUserModelId\\{id}"));
-        let set = |value: &str, data: &str| {
-            let (value, data) = (wide(value), wide(data));
-            // SAFETY: NUL-terminated strings that outlive the call, and the
-            // size in bytes of the data.
-            let r = unsafe {
-                RegSetKeyValueW(
-                    HKEY_CURRENT_USER,
-                    key.as_ptr(),
-                    value.as_ptr(),
-                    REG_SZ,
-                    data.as_ptr().cast(),
-                    (data.len() * 2) as u32,
-                )
-            };
-            if r == 0 {
-                Ok(())
-            } else {
-                Err(io::Error::from_raw_os_error(r as i32))
-            }
-        };
-        set("DisplayName", name)?;
-        // installed: <root>/versions/<version>/, the icon is in <root>
-        let icon = app_dir.parent().and_then(Path::parent).map(|r| r.join("MeetingAI.ico"));
-        match icon.filter(|i| i.is_file()) {
-            Some(i) => set("IconUri", &i.to_string_lossy()),
-            None => Ok(()),
-        }
+fn register(app_dir: &Path) -> std::io::Result<()> {
+    let key = format!("Software\\Classes\\AppUserModelId\\{APP_ID}");
+    crate::autostart::set_text(&key, "DisplayName", "Meeting AI")?;
+    // installed: <root>/versions/<version>/, the icon is in <root>
+    let icon = app_dir.parent().and_then(Path::parent).map(|r| r.join("MeetingAI.ico"));
+    match icon.filter(|i| i.is_file()) {
+        Some(i) => crate::autostart::set_text(&key, "IconUri", &i.to_string_lossy()),
+        None => Ok(()),
     }
 }

@@ -1,5 +1,7 @@
 //! The app's real devices and models (the window is `main.rs`).
 
+#[cfg(windows)]
+pub mod autostart;
 pub mod backends;
 pub mod desk;
 pub mod updates;

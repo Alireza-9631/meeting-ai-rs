@@ -62,6 +62,8 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\MeetingAI.exe"; IconFilename:
 [Registry]
 ; le nom des notifications, écrit par l'appli à son démarrage
 Root: HKCU; Subkey: "Software\Classes\AppUserModelId\app.meetingai.desktop"; Flags: dontcreatekey uninsdeletekey
+; « Ouvrir au démarrage de Windows », écrit par l'appli si on le demande
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "MeetingAI-rs"; Flags: dontcreatekey uninsdeletevalue
 
 [Run]
 Filename: "{app}\MeetingAI.exe"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent

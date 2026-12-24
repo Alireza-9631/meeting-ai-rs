@@ -920,6 +920,7 @@
     $("start").disabled = $("import").disabled = $("restart").disabled = phase !== "idle";
     for (const id of ["pause", "mark", "stop", "cancel"]) $(id).disabled = phase !== "recording";
     $("pauseWork").disabled = phase !== "busy";
+    $("startNext").disabled = !["busy", "finishing"].includes(phase);
     drawSetBusy();
     drawWiz();
     if (phase === "recording" && before !== "recording") {
@@ -928,7 +929,8 @@
       for (const k of ["mic", "spk"]) show("l-" + k, false);
       go("record");
     }
-    if (phase === "idle") { Q.wait = null; H.wait = false; }
+    // une question s'arrête aussi quand un enregistrement prend la place
+    if (phase !== "busy") { Q.wait = null; H.wait = false; }
     drawAll();
     drawReplies();
     if (phase === "idle" && before !== "idle") finished();
@@ -1048,6 +1050,7 @@
                   call_reminder: set.call_reminder,
                   shortcuts: set.shortcuts,
                   keep_in_tray: set.keep_in_tray,
+                  open_with_windows: set.open_with_windows,
                   language: st.language, mode: st.mode };
     fillSettings(SET.saved);
     drawKeys(set.shortcut_keys);
@@ -1079,6 +1082,9 @@
     $("sCalls").checked = v.call_reminder;
     $("sKeys").checked = v.shortcuts;
     $("sTray").checked = v.keep_in_tray;
+    // seulement pour l'appli installée
+    for (const n of document.querySelectorAll(".boot")) n.hidden = v.open_with_windows === null;
+    $("sBoot").checked = v.open_with_windows === true;
     $("sLanguage").value = v.language;
     $("sMode").value = v.mode;
     syncPreset();
@@ -1099,6 +1105,7 @@
              call_reminder: $("sCalls").checked,
              shortcuts: $("sKeys").checked,
              keep_in_tray: $("sTray").checked,
+             open_with_windows: SET.saved.open_with_windows === null ? null : $("sBoot").checked,
              language: $("sLanguage").value, mode: $("sMode").value };
   }
   function setDirty() {
@@ -1161,7 +1168,8 @@
                    notifications: ["sNotify", "Valeur invalide."],
                    call_reminder: ["sCalls", "Valeur invalide."],
                    shortcuts: ["sKeys", "Valeur invalide."],
-                   keep_in_tray: ["sTray", "Valeur invalide."] };
+                   keep_in_tray: ["sTray", "Valeur invalide."],
+                   open_with_windows: ["sBoot", "Windows a refusé ce changement."] };
   function setError(key) {
     for (const k of Object.keys(FIELDS)) $(FIELDS[k][0]).classList.toggle("bad", k === key);
     if (!key) { show("setErr", false); return; }
@@ -1553,6 +1561,11 @@
     on("pause", () => call("pause"));
     on("pauseWork", () => call("pause"));
     on("cancelWork", () => call("cancel"));
+    on("startNext", async () => {
+      $("startNext").disabled = true;
+      showGate(null);
+      if (!await call("start")) $("startNext").disabled = !["busy", "finishing"].includes(S.phase);
+    });
     on("cancel", () => ask("Annuler l'enregistrement ?",
       "La capture s'arrête et rien n'est lancé. L'audio déjà enregistré est conservé.",
       "Arrêter", "Continuer", ok => { if (ok) call("cancel"); }));

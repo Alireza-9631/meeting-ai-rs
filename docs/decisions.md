@@ -1102,8 +1102,28 @@ is in `crates/app/src/desk.rs`.
   second start. Windows received every notification, but showed none on screen
   that day (probably « Ne pas déranger »): **a click on one is not tried**, nor
   the menu near the clock, nor a real Teams or Zoom call.
-- Limit: a new recording cannot start while the last meeting is being processed;
-  the call is offered once that is done.
+
+## 39. Back-to-back meetings, and opening with Windows (todo F21 and F20, 24 December)
+
+- **A new recording goes first.** Started while a meeting is processed (page,
+  shortcut, menu, call reminder), it stops that work and takes the phase straight
+  from it, never through idle (`Engine::take_over`). The meeting stays `active` on
+  the disk, so closing or a crash loses nothing, and the engine goes on with it by
+  itself when nothing runs. One thing at a time was kept on purpose: two at once
+  would fight for an 8 GB card and for the sound of the call.
+- The interrupted step starts again from its beginning (seconds, up to a minute
+  for a long meeting). A file being imported is first copied whole. The device
+  test and the recording of one's own voice (8 to 16 s) are not interrupted.
+- A question left without an answer (« Passer à la transcription ? ») is not
+  answered for the user: that meeting is « À reprendre » on the home page.
+- A second press of the shortcut within 3 s of the end does not start another
+  recording.
+- **Opening with Windows**: off by default, only in the installed app. The `Run`
+  key starts the launcher (`--silent`), so updates change nothing. Windows keeps
+  the choice, not `config.json`; one turned off in the Task Manager is shown off.
+  The window opens normally: the launcher, never updated, cannot tell the app to
+  start hidden. The registry part is tested on a key of its own, not the real one:
+  a real start of Windows is not tried.
 
 ## Still open (from the roadmap)
 

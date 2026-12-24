@@ -31,6 +31,11 @@ impl AppUpdates {
         Some(AppUpdates { up: Arc::new(up), confirmed: Arc::default() })
     }
 
+    /// The installed launcher, which starts the current version.
+    pub fn launcher(&self) -> std::path::PathBuf {
+        self.up.root().join(update::LAUNCHER_EXE)
+    }
+
     /// The page is up: this version works. Once.
     pub fn confirm(&self) {
         if !self.confirmed.swap(true, Ordering::SeqCst) {
@@ -63,7 +68,7 @@ impl engine::api::Updates for AppUpdates {
 
     /// The launcher waits for this process to end, then tries the new version.
     fn restart(&self) -> bool {
-        let launcher = self.up.root().join(update::LAUNCHER_EXE);
+        let launcher = self.launcher();
         match Command::new(&launcher).args(["--after", &std::process::id().to_string()]).spawn() {
             Ok(_) => {
                 log::info!("updates: restarting on {:?}", self.up.ready());
