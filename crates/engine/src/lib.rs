@@ -32,6 +32,7 @@ use transcribe::ahead::{Ahead, Heard, Recall};
 use transcribe::voices::{self, Book, Voices};
 use transcribe::{Asr, Control, Vad};
 
+mod agenda;
 pub mod api;
 pub mod desk;
 pub mod devices;

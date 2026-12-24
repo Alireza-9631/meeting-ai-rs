@@ -25,6 +25,7 @@ struct Window {
     file: Mutex<Option<PathBuf>>,
     /// The name proposed for the Word file, and where it goes.
     word: Mutex<(String, Option<PathBuf>)>,
+    calendar: Mutex<Option<PathBuf>>,
     /// If set, the dialog stays open until the test sends something.
     hold: Mutex<Option<Receiver<()>>>,
 }
@@ -32,6 +33,9 @@ struct Window {
 struct Shared(Arc<Window>);
 
 impl Host for Shared {
+    fn pick_calendar(&self) -> Option<PathBuf> {
+        self.0.calendar.lock().unwrap().clone()
+    }
     fn pick_audio(&self) -> Option<PathBuf> {
         self.0.picks.fetch_add(1, Ordering::SeqCst);
         // not under the lock: a second dialog must not wait for the first
@@ -136,7 +140,7 @@ fn only_the_commands_can_be_called() {
     for bad in ["", "emit", "close", "config", "_e", "state ", "STATE", "import", "__proto__"] {
         assert!(r.api.call(bad, &[]).is_err(), "{bad:?} was accepted");
     }
-    assert_eq!(COMMANDS.len(), 46);
+    assert_eq!(COMMANDS.len(), 47);
     // the commands that change nothing answer without error
     for ok in ["state", "poll", "meetings", "check_llm", "restart", "refresh_devices"] {
         assert!(r.api.call(ok, &[]).is_ok(), "{ok}");
@@ -952,4 +956,80 @@ fn closing_while_a_meeting_waits_keeps_it() {
     r.e().close();
     let s = meetingai_core::library::find(&r.e().root(), &first).unwrap();
     assert_eq!(s.active(), Some(&json!("llm")));
+}
+
+/// A calendar with meetings given as (title, minutes from now, length).
+fn ics(path: &Path, events: &[(&str, i64, i64)]) {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
+    let at = |m: i64| chrono::DateTime::from_timestamp(now + m * 60, 0).unwrap().format("%Y%m%dT%H%M%SZ").to_string();
+    let mut t = String::from("BEGIN:VCALENDAR\r\n");
+    for (title, start, len) in events {
+        let (s, e) = (at(*start), at(start + len));
+        t += &format!(
+            "BEGIN:VEVENT\r\nUID:{title}\r\nSUMMARY:{title}\r\nDTSTART:{s}\r\nDTEND:{e}\r\n\
+             ATTENDEE;CN=Marc Dubois:mailto:m@x.fr\r\nATTENDEE;CN=Zoé:mailto:z@x.fr\r\nEND:VEVENT\r\n"
+        );
+    }
+    std::fs::write(path, t + "END:VCALENDAR\r\n").unwrap();
+}
+
+#[test]
+fn the_calendar_gives_the_title_and_the_people() {
+    let r = rig("ask");
+    assert_eq!(r.call("calendar", json!([]))["file"], Value::Null);
+    assert_eq!(r.call("calendar", json!(["pick"])), Value::Null, "cancelled");
+    let f = r.dir.path().join("agenda.ics");
+    std::fs::write(&f, "pas un agenda").unwrap();
+    *r.win.calendar.lock().unwrap() = Some(f.clone());
+    assert_eq!(r.call("calendar", json!(["pick"])), json!("invalid"));
+    assert_eq!(r.call("calendar", json!([]))["file"], Value::Null, "a wrong file is not kept");
+    let long = "T".repeat(300);
+    ics(&f, &[("Budget", -20, 60), (&long, 24 * 60, 30), ("Loin", 30 * 24 * 60, 30), ("Finie", -300, 30)]);
+    let c = r.call("calendar", json!(["pick"]));
+    assert_eq!(c["file"], "agenda.ics");
+    let ev = c["events"].as_array().unwrap();
+    assert_eq!(ev.len(), 2, "{c}");
+    assert_eq!((&ev[0]["title"], &ev[0]["now"]), (&json!("Budget"), &json!(true)));
+    assert_eq!(ev[0]["people"], "Marc Dubois ; Zoé");
+    assert_eq!(ev[1]["now"], false);
+    // what the page proposes, the start accepts
+    let title = ev[1]["title"].as_str().unwrap();
+    assert_eq!(title.chars().count(), 120);
+    assert_eq!(r.call("start", json!(["", "", "", "", title])), json!(true));
+    std::thread::sleep(Duration::from_millis(400));
+    r.call("cancel", json!([]));
+    r.wait_idle();
+    assert_eq!(r.call("meetings", json!([]))[0]["title"], title);
+    // moved or deleted since
+    std::fs::remove_file(&f).unwrap();
+    let c = r.call("calendar", json!([]));
+    assert_eq!((&c["file"], &c["readable"]), (&json!("agenda.ics"), &json!(false)));
+    assert_eq!(r.call("calendar", json!(["forget"]))["file"], Value::Null);
+}
+
+#[test]
+fn a_shortcut_takes_the_meeting_of_the_calendar() {
+    let r = rig("manual");
+    let f = r.dir.path().join("agenda.ics");
+    ics(&f, &[("Budget", -20, 60)]);
+    *r.win.calendar.lock().unwrap() = Some(f.clone());
+    r.call("calendar", json!(["pick"]));
+    let n = notices(&r);
+    r.e().press(Press::Record);
+    assert_eq!(n.lock().unwrap()[0].text, "« Budget ». Prévenez les participants.");
+    std::thread::sleep(Duration::from_millis(400));
+    r.call("cancel", json!([]));
+    r.wait_idle();
+    let id = r.only_meeting();
+    let m = r.call("meeting", json!([id]));
+    assert_eq!((&m["title"], &m["participants"]), (&json!("Budget"), &json!("Marc Dubois ; Zoé")));
+    // two at once: the user chooses, nothing is guessed
+    ics(&f, &[("Budget", -20, 60), ("Autre", -10, 60)]);
+    r.e().press(Press::Record);
+    std::thread::sleep(Duration::from_millis(400));
+    r.call("cancel", json!([]));
+    r.wait_idle();
+    let titles: Vec<Value> =
+        r.call("meetings", json!([])).as_array().unwrap().iter().map(|m| m["title"].clone()).collect();
+    assert!(titles.contains(&json!("")), "{titles:?}");
 }

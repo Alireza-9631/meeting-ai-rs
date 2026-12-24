@@ -18,6 +18,7 @@
 //! ```
 
 pub mod actions;
+pub mod calendar;
 pub mod card;
 pub mod config;
 pub mod disk;

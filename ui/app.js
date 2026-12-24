@@ -103,7 +103,7 @@
     }
     document.querySelector("main").scrollTop = 0;
     if (page === "home") loadMeetings();
-    if (page === "record" && S.phase === "idle") fillTemplates("rTemplate", $("rTemplate").value);
+    if (page === "record" && S.phase === "idle") { fillTemplates("rTemplate", $("rTemplate").value); loadCalendar(); }
     if (page === "actions") loadActions();
     if (page === "settings") openSettings();
     if (page === "welcome") wizStep(W.step);
@@ -953,6 +953,39 @@
     show("update", !!v);
     if (v) setText("updTitle", "La version " + v + " est prête");
   }
+  // Le calendrier (.ics) : titre et participants de la réunion choisie.
+  const CAL = { events: [], filled: null };
+  async function loadCalendar() {
+    drawCalendar(await call("calendar"));
+  }
+  function drawCalendar(c) {
+    if (!c) return;
+    CAL.events = c.events;
+    const day = t => new Date(t * 1000).toLocaleString("fr-FR",
+      { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+    const none = Object.assign(el("option", "", "Choisir une réunion…"), { value: "" });
+    $("cEvents").replaceChildren(none, ...c.events.map((e, i) =>
+      Object.assign(el("option", "", (e.now ? "Maintenant" : day(e.start)) + " · " + (e.title || "Sans titre")), { value: String(i) })));
+    show("cEvents", c.events.length > 0);
+    show("cForget", !!c.file);
+    setText("cPick", c.file ? "Changer de fichier…" : "Choisir un fichier .ics…");
+    setText("cHint", !c.file ? "Le fichier est lu sur ce PC, jamais envoyé. Il ne suit pas les changements faits ensuite dans votre calendrier."
+      : !c.readable ? "Impossible de lire « " + c.file + " » : il a été déplacé, ou n'est plus un calendrier."
+      : c.events.length ? "D'après « " + c.file + " »." : "Aucune réunion dans les deux semaines qui viennent dans « " + c.file + " ».");
+    // la réunion en cours, sans remplacer ce qui est déjà tapé
+    const i = c.events.findIndex(e => e.now);
+    const typed = $("aTitle").value || $("aPeople").value;
+    if (i >= 0 && (!typed || same(CAL.filled))) { $("cEvents").value = String(i); useEvent(c.events[i]); }
+    else $("cEvents").value = String(c.events.findIndex(e => same(e)) + 1 ? c.events.findIndex(e => same(e)) : "");
+  }
+  const same = e => !!e && $("aTitle").value === e.title && $("aPeople").value === e.people;
+  function useEvent(e) {
+    if (!e) return;
+    $("aTitle").value = e.title;
+    $("aPeople").value = e.people;
+    $("aboutBox").open = !!e.people;
+    CAL.filled = e;
+  }
   // Notes tapées pendant l'enregistrement : gardées au fil de la frappe.
   const NOTE = { timer: 0, saved: "" };
   async function saveNotes() {
@@ -1545,10 +1578,11 @@
       b.addEventListener("click", () => go(b.dataset.go));
     const on = (id, f) => $(id).addEventListener("click", f);
     on("start", () => { $("start").disabled = true;
-      call("start", $("aPeople").value, $("aWords").value, $("rTemplate").value, $("rLabel").value).then(ok => {
+      call("start", $("aPeople").value, $("aWords").value, $("rTemplate").value, $("rLabel").value, $("aTitle").value).then(ok => {
         if (!ok) { $("start").disabled = S.phase !== "idle"; return; }
         // la réunion suivante a ses propres participants
-        $("aPeople").value = $("aWords").value = $("rLabel").value = "";
+        $("aPeople").value = $("aWords").value = $("rLabel").value = $("aTitle").value = "";
+        CAL.filled = null;
         $("rTemplate").value = "";
         $("aboutBox").open = false;
       }); });
@@ -1560,6 +1594,13 @@
     });
     on("pause", () => call("pause"));
     on("pauseWork", () => call("pause"));
+    on("cPick", async () => {
+      const c = await call("calendar", "pick");
+      if (c === "invalid") toast("Ce fichier n'est pas un calendrier .ics.", "err");
+      else if (c) drawCalendar(c);
+    });
+    on("cForget", async () => drawCalendar(await call("calendar", "forget")));
+    $("cEvents").addEventListener("change", () => useEvent(CAL.events[$("cEvents").value]));
     on("cancelWork", () => call("cancel"));
     on("startNext", async () => {
       $("startNext").disabled = true;

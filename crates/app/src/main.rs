@@ -31,6 +31,16 @@ impl Host for Window {
             .and_then(|f| f.into_path().ok())
     }
 
+    fn pick_calendar(&self) -> Option<PathBuf> {
+        self.0
+            .dialog()
+            .file()
+            .set_title("Choisir un calendrier")
+            .add_filter("Calendrier", &["ics"])
+            .blocking_pick_file()
+            .and_then(|f| f.into_path().ok())
+    }
+
     fn pick_folder(&self, start: &Path) -> Option<PathBuf> {
         let mut d = self.0.dialog().file().set_title("Choisir un dossier");
         if start.is_dir() {

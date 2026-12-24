@@ -81,8 +81,9 @@ impl Engine {
                 if self.0.ended.lock().unwrap_or_else(|e| e.into_inner()).is_some_and(|t| t.elapsed() < AGAIN) {
                     return;
                 }
-                if self.start() {
-                    say("Enregistrement commencé", "Prévenez les participants.");
+                if let Some(title) = self.start_now() {
+                    let name = if title.is_empty() { String::new() } else { format!("« {title} ». ") };
+                    say("Enregistrement commencé", &format!("{name}Prévenez les participants."));
                 } else {
                     say("L'enregistrement n'a pas commencé", "Ouvrez Meeting AI pour voir pourquoi.");
                 }

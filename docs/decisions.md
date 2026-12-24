@@ -1125,6 +1125,24 @@ is in `crates/app/src/desk.rs`.
   start hidden. The registry part is tested on a key of its own, not the real one:
   a real start of Windows is not tried.
 
+## 40. Calendar file (todo F14, 24 December)
+
+- An `.ics` file chosen on the Enregistrer page: title and participants of a
+  meeting from two hours ago to two weeks ahead. The one on now is filled in by
+  itself, never over what is typed. A recording started by the shortcut, the call
+  reminder or during another work takes it too. With two at once, nothing is
+  guessed.
+- `meetingai_core::calendar` is ours, without a library: repeated meetings
+  (days, weeks, months, years, « second Tuesday »), exceptions and moved ones,
+  the time zones written in the file (Outlook names them its own way), else the
+  zone of the PC. Left out: all-day events, cancelled ones, rooms. A rule it does
+  not follow shows its first meeting only.
+- The file is read on this PC each time and never written. No calendar address on
+  the Internet: the app would have to contact a server. So **the file does not
+  follow later changes** of the calendar, unless another program rewrites it.
+- Tested on files written like those of Outlook and Google, not yet on a real
+  export of the user.
+
 ## Still open (from the roadmap)
 
 - Minimum PC (GPU VRAM, RAM) — from the Windows numbers above (8 GB reference).

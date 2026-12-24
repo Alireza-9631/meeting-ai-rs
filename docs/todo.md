@@ -106,7 +106,8 @@ Second list, chosen with the user on 24 December, in this order:
   moment without leaving the call.
 - [x] **F13. Notification when the minutes are ready.**
   F11 to F13: done on 24 December (decisions.md section 38). Not published.
-- [ ] **F14. Calendar link**: title and participants from an `.ics` file.
+- [x] **F14. Calendar link**: title and participants from an `.ics` file: done on
+  24 December (decisions.md section 40). Not published.
 - [ ] **F15. Prepare the next meeting**: last decisions and open tasks of a folder.
 - [ ] **F16. Chapters**: a long meeting split by topic, click to play.
 - [ ] **F17. PDF export.**
@@ -179,3 +180,5 @@ To check with the installed app:
 - [ ] **B14. A real Teams or Zoom call** (F11 to F13): the reminder and its
   « Enregistrer » button, the menu near the clock, a click on « Le compte-rendu
   est prêt ».
+- [ ] **B15. A real calendar export** (F14), and two meetings in a row (F21).
+- [ ] **B16. « Ouvrir au démarrage de Windows »** (F20): tick it and restart the PC.

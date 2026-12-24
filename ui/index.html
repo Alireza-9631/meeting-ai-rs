@@ -85,6 +85,9 @@
     <div id="setup">
       <header class="head"><div class="grow"><h1 id="recHead">Nouvel enregistrement</h1><p class="sub">Vérifiez les périphériques, puis commencez.</p></div></header>
       <div class="form">
+        <label for="aTitle">Titre (facultatif)</label><input type="text" id="aTitle" maxlength="120" autocomplete="off" placeholder="Point budget, comité…">
+        <label for="cEvents" id="cLabel">Depuis le calendrier</label><div class="inline"><select id="cEvents" hidden></select><button class="btn" id="cPick" type="button">Choisir un fichier .ics…</button><button class="link" id="cForget" type="button" hidden>Retirer</button></div>
+        <span></span><p class="sub small" id="cHint" role="status"></p>
         <label for="mic" id="micLabel">Votre micro</label><select id="mic"></select>
         <label for="speaker">Le son des autres</label><select id="speaker"></select>
         <label for="language">Langue parlée</label><select id="language"></select>

@@ -73,6 +73,7 @@ pub fn defaults() -> Map<String, Value> {
         "call_reminder": true,
         "shortcuts": true,
         "keep_in_tray": false,
+        "calendar_file": "",
     });
     match v {
         Value::Object(m) => m,

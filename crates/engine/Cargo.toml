@@ -19,5 +19,6 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
 audio = { path = "../audio" }
+chrono = { version = "0.4", default-features = false, features = ["std"] }
 tempfile = "3"
 sha2 = "0.10"

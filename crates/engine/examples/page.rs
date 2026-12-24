@@ -47,6 +47,9 @@ const BRIDGE: &str = r#""use strict";
 struct Demo(Option<PathBuf>, PathBuf);
 
 impl Host for Demo {
+    fn pick_calendar(&self) -> Option<PathBuf> {
+        std::env::var_os("MEETINGAI_DEMO_ICS").map(PathBuf::from)
+    }
     fn opens_with_windows(&self) -> Option<bool> {
         Some(false)
     }

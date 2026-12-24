@@ -13,16 +13,18 @@ use std::time::Instant;
 use base64::Engine as _;
 use meetingai_core::config::{Get, PROMPT_PRESETS};
 use meetingai_core::editing::{self as e, EditError, MeetingView};
-use meetingai_core::{actions, library, paths, Session};
+use meetingai_core::{actions, calendar, library, paths, Session};
 use serde_json::{json, Value};
 use transcribe::voices::book;
 
+use crate::agenda;
 use crate::models::{part, Models};
 use crate::word;
 use crate::{Engine, Phase, Settings, AUDIO_DAYS, LANGUAGES, MODES};
 
 /// The only names the page may call.
-pub const COMMANDS: [&str; 46] = [
+pub const COMMANDS: [&str; 47] = [
+    "calendar",
     "state",
     "poll",
     "start",
@@ -83,6 +85,9 @@ pub const TRIAL: std::time::Duration = std::time::Duration::from_secs(8);
 /// The recording of the user's own voice lasts this many trials.
 const OWN_VOICE: u32 = 2;
 
+/// Meetings of the calendar offered on the page.
+const EVENTS_MAX: usize = 60;
+
 /// The user's templates of minutes: at most this many, with short names.
 pub const TEMPLATES_MAX: usize = 30;
 pub const TEMPLATE_NAME_MAX: usize = 60;
@@ -122,6 +127,10 @@ pub trait Host: Send + Sync {
     /// The « save as » dialog for a Word file, opened in `start` with this
     /// name; it asks before replacing a file. None if cancelled.
     fn save_word(&self, start: &Path, name: &str) -> Option<PathBuf>;
+    /// The dialog for a calendar file (`.ics`); None if cancelled.
+    fn pick_calendar(&self) -> Option<PathBuf> {
+        None
+    }
     /// The app opens when the user signs in to Windows (None: not an
     /// installed app, nothing to open).
     fn opens_with_windows(&self) -> Option<bool> {
@@ -239,16 +248,20 @@ impl Api {
                 v
             }
             "poll" => en.poll(),
+            // from the page of a work in progress: no form was shown
+            "start" if args.is_empty() => json!(en.start_now().is_some()),
             "start" => {
                 let list = |i| e::list(arg(args, i).unwrap_or(""), e::MAX_ABOUT);
                 let label = e::one_line(arg(args, 3).unwrap_or(""), e::MAX_LABEL);
-                match (list(0), list(1), self.template(arg(args, 2).unwrap_or("")), label) {
-                    (Ok(p), Ok(w), Some((name, text)), Ok(label)) => json!(en.start_about(&[
+                let title = e::one_line(arg(args, 4).unwrap_or(""), e::MAX_TITLE);
+                match (list(0), list(1), self.template(arg(args, 2).unwrap_or("")), label, title) {
+                    (Ok(p), Ok(w), Some((name, text)), Ok(label), Ok(title)) => json!(en.start_about(&[
                         ("participants", &p),
                         ("words", &w),
                         ("template", &name),
                         ("template_text", &text),
                         ("label", &label),
+                        ("title", &title),
                     ])),
                     _ => json!(false),
                 }
@@ -340,6 +353,7 @@ impl Api {
             "cancel_download" => json!(self.cancel_download()),
             "delete_model" => self.delete_model(arg(args, 0)),
             "trial" => json!(self.trial()),
+            "calendar" => self.calendar(arg(args, 0)),
             "voices" => json!(en
                 .voice_book()
                 .people()
@@ -634,6 +648,46 @@ impl Api {
             }
         }
         json!({"ok": true})
+    }
+
+    /// The meetings of the calendar file, from two hours ago to two weeks
+    /// ahead. "pick" chooses the file first, "forget" leaves it.
+    fn calendar(&self, what: Option<&str>) -> Value {
+        let en = &self.engine;
+        let now = agenda::now();
+        let events = |p: &Path| agenda::read(p, now - 2 * 3600, now + 14 * 86_400);
+        match what {
+            Some("pick") => {
+                if en.phase() != Phase::Idle || self.picking.swap(true, Ordering::SeqCst) {
+                    return Value::Null;
+                }
+                let picked = self.host.pick_calendar();
+                self.picking.store(false, Ordering::SeqCst);
+                let Some(p) = picked else { return Value::Null };
+                if events(&p).is_none() {
+                    return json!("invalid");
+                }
+                if !en.update_settings(vec![("calendar_file", json!(p.to_string_lossy()))]) {
+                    return Value::Null;
+                }
+            }
+            Some("forget") => {
+                en.update_settings(vec![("calendar_file", json!(""))]);
+            }
+            _ => {}
+        }
+        let Some(path) = en.calendar_file() else { return json!({"file": null, "events": []}) };
+        let list = events(&path);
+        let on = list.as_deref().and_then(|l| calendar::current(l, now)).cloned();
+        let show = |ev: &calendar::Event| {
+            let (title, people) = agenda::about(ev);
+            json!({"start": ev.start, "end": ev.end, "title": title, "people": people, "now": on.as_ref() == Some(ev)})
+        };
+        json!({
+            "file": path.file_name().map(|n| n.to_string_lossy()),
+            "readable": list.is_some(),
+            "events": list.iter().flatten().take(EVENTS_MAX).map(show).collect::<Vec<_>>(),
+        })
     }
 
     /// A folder for the recordings (`record_dir`) or the minutes
