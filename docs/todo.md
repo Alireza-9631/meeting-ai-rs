@@ -3,7 +3,7 @@
 From the M0 run on the desktop (25 min meeting: transcription 20.8 s,
 minutes 9.6 s). State on 23 December: Quality and Speed are done and
 published (0.1.6), except S3, measured and not worth building. Everyday use:
-F1 is published in 0.1.8, F2, F3 and F4 in 0.1.9, F5 to F10 in 0.2.0, F11 to F14, F20 and F21 in 0.3.0. What is left to do is in the beta, at the end.
+F1 is published in 0.1.8, F2, F3 and F4 in 0.1.9, F5 to F10 in 0.2.0, F11 to F14, F20 and F21 in 0.3.0, F15 to F19 in 0.4.0. What is left to do is in the beta, at the end.
 
 ## Quality
 
@@ -109,15 +109,15 @@ Second list, chosen with the user on 24 December, in this order:
 - [x] **F14. Calendar link**: title and participants from an `.ics` file: done on
   24 December (decisions.md section 40). Published in 0.3.0.
 - [x] **F15. Prepare the next meeting**: last decisions and open tasks of a folder.
-  Done on 24 December (decisions.md section 41). Not published.
+  Done on 24 December (decisions.md section 41). Published in 0.4.0.
 - [x] **F16. Chapters**: a long meeting split by topic, click to play.
-  Done on 24 December (decisions.md section 41). Not published.
+  Done on 24 December (decisions.md section 41). Published in 0.4.0.
 - [x] **F17. PDF export.**
-  Done on 24 December (decisions.md section 42). Not published.
+  Done on 24 December (decisions.md section 42). Published in 0.4.0.
 - [x] **F18. Backup** of meetings, notes and settings to a drive.
-  Done on 24 December (decisions.md section 42). Not published.
+  Done on 24 December (decisions.md section 42). Published in 0.4.0.
 - [x] **F19. Speaking time** of each person.
-  Done on 24 December (decisions.md section 42). Not published.
+  Done on 24 December (decisions.md section 42). Published in 0.4.0.
 - [x] **F20. Open with Windows** (off by default), so that the reminder works
   without thinking of it.
 - [x] **F21. Record while the last meeting is processed**: that one waits, then
