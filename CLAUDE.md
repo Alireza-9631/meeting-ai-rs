@@ -99,7 +99,9 @@ empreinte de voix par prise de parole, section 28) publiée le 23 décembre ; 0.
 export Word, section 30) publiée le 23 décembre ; 0.1.9 (supprimer,
 chercher et questionner les réunions, sections 31 à 33) publiée le 23 décembre ; 0.2.0
 (actions, textes tirés du compte-rendu, question à toutes les réunions, notes,
-modèles, dossiers, sections 34 à 37) publiée le 23 décembre. L'utilisateur
+modèles, dossiers, sections 34 à 37) publiée le 23 décembre ; 0.3.0
+(rappel d'appel, raccourcis, notifications, réunions à la suite, ouverture avec
+Windows, calendrier, sections 38 à 40) publiée le 24 décembre. L'utilisateur
 l'essaiera en réunion après les vacances. Signature du code
 non faite (certificat payant). Idées : `docs/todo.md`.
 

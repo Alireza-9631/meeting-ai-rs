@@ -3,7 +3,7 @@
 From the M0 run on the desktop (25 min meeting: transcription 20.8 s,
 minutes 9.6 s). State on 23 December: Quality and Speed are done and
 published (0.1.6), except S3, measured and not worth building. Everyday use:
-F1 is published in 0.1.8, F2, F3 and F4 in 0.1.9, F5 to F10 in 0.2.0. What is left to do is in the beta, at the end.
+F1 is published in 0.1.8, F2, F3 and F4 in 0.1.9, F5 to F10 in 0.2.0, F11 to F14, F20 and F21 in 0.3.0. What is left to do is in the beta, at the end.
 
 ## Quality
 
@@ -105,9 +105,9 @@ Second list, chosen with the user on 24 December, in this order:
 - [x] **F12. Keyboard shortcuts and an icon near the clock**: start, stop, mark a
   moment without leaving the call.
 - [x] **F13. Notification when the minutes are ready.**
-  F11 to F13: done on 24 December (decisions.md section 38). Not published.
+  F11 to F13: done on 24 December (decisions.md section 38). Published in 0.3.0.
 - [x] **F14. Calendar link**: title and participants from an `.ics` file: done on
-  24 December (decisions.md section 40). Not published.
+  24 December (decisions.md section 40). Published in 0.3.0.
 - [ ] **F15. Prepare the next meeting**: last decisions and open tasks of a folder.
 - [ ] **F16. Chapters**: a long meeting split by topic, click to play.
 - [ ] **F17. PDF export.**
@@ -117,7 +117,7 @@ Second list, chosen with the user on 24 December, in this order:
   without thinking of it.
 - [x] **F21. Record while the last meeting is processed**: that one waits, then
   goes on by itself.
-  F20 and F21: done on 24 December (decisions.md section 39). Not published.
+  F20 and F21: done on 24 December (decisions.md section 39). Published in 0.3.0.
 
 Left out: live text during the meeting (keeps the graphics card busy during
 calls), cloud or a bot that joins calls (everything stays on the PC).
