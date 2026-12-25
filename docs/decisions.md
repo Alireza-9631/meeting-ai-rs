@@ -1199,9 +1199,11 @@ is in `crates/app/src/desk.rs`.
   the releases folder as its source.
 - The 0.4.0 installer holds the same programs as the signed 0.4.0 update.
 - Commits use the GitHub no-reply address, not the personal one.
-- Licence: PolyForm Noncommercial 1.0.0 (the user wants free use for free
-  products, 25 December), plus free use of the app at work and a paid licence for
-  commercial products (`LICENSE-COMMERCIAL.md`). Installer not code-signed.
+- Licence: AGPL 3 with an exception for CUDA and WebView2 (`COPYRIGHT.md`), and a
+  paid licence for closed-source products (`LICENSE-COMMERCIAL.md`); chosen by the
+  user on 25 December, after a few hours under PolyForm Noncommercial. All 368
+  libraries are compatible. Code from others needs their written agreement
+  (`CONTRIBUTING.md`). Installer not code-signed.
 
 ## Still open (from the roadmap)
 

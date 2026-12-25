@@ -135,9 +135,9 @@ avertissement.
 C'est une version bêta : relisez le compte-rendu avant de l'envoyer, et demandez
 l'accord des participants avant d'enregistrer.
 
-Licence : l'appli est gratuite à la maison et au travail, et le code est gratuit
-pour les projets non commerciaux. Un produit ou service commercial demande une
-licence payante ([textes en anglais](LICENSE-COMMERCIAL.md)).
+Licence : logiciel libre sous [AGPL 3](LICENSE), gratuit à la maison et au travail.
+Pour utiliser le code dans un produit à code fermé, il faut une
+[licence commerciale payante](LICENSE-COMMERCIAL.md).
 
 **Pour soutenir le projet : [ko-fi.com/alireza74353](https://ko-fi.com/alireza74353). Merci !**
 
@@ -172,17 +172,17 @@ and measurements: [docs/decisions.md](docs/decisions.md). To do:
 
 ## Licence
 
-- **The app is free at home and at work.** Employees of companies may use it for
-  their own meetings and internal work.
-- **The code is free for non-commercial projects**: use it, change it, share it.
-- **Commercial products and services need a paid licence** from the author: please
-  ask in the [issues](https://github.com/Alireza-9631/meeting-ai-rs/issues) first.
+Copyright (C) 2026 Alireza. Meeting AI is **open source**, under the
+[GNU Affero General Public License, version 3](LICENSE), with an
+[exception for the NVIDIA and WebView2 libraries](COPYRIGHT.md).
 
-This is a summary. What counts is the
-[PolyForm Noncommercial License 1.0.0](LICENSE.md) with the
-[permission for work use and commercial terms](LICENSE-COMMERCIAL.md). It is not an "open source" licence in the strict
-sense, as commercial use is restricted.
+- **The app is free at home and at work.**
+- **The code is free to use, change and share.** If you distribute your version, or
+  let others use it over a network, you must offer them its source code under the
+  same licence.
+- **To use the code in a closed-source product, you need a
+  [paid commercial licence](LICENSE-COMMERCIAL.md).**
 
-The libraries and AI models used
-keep their own licences, listed in `THIRD-PARTY-NOTICES.txt` in the installed app
-and in [licences/](licences/).
+This is a summary; the licence text is what counts. The libraries and AI models
+used keep their own licences, listed in `THIRD-PARTY-NOTICES.txt` in the installed
+app and in [licences/](licences/).

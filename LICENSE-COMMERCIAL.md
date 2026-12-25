@@ -1,18 +1,16 @@
-# Use at work, and commercial licence
+# Commercial licence
 
-Meeting AI is under the [PolyForm Noncommercial License 1.0.0](LICENSE.md). The
-author adds the permission below to it.
+Meeting AI is free software under the [GNU Affero General Public License,
+version 3](LICENSE), with the exception in [COPYRIGHT.md](COPYRIGHT.md). Under it,
+anyone may use the app at home and at work, change it, share it and even sell it,
+as long as its conditions are met. In particular, whoever distributes the app or
+a product built on its code, or lets others use a modified version over a network,
+must offer those people the complete source code under the same licence.
 
-## Additional permission: use at work
-
-Anyone, including employees of companies, may install and run the unmodified
-Meeting AI app free of charge for their own meetings and internal work. This does
-not allow selling the app, offering it as a paid service, or using its code in a
-commercial product.
-
-## Commercial licence
-
-To use the code or the app in a commercial product or service, you need a paid
-licence from the author. Please get in touch before using it, by opening an
+If you do not want to meet those conditions, for example to put the code in a
+closed-source product, you need a paid commercial licence from the author. Please
+get in touch first by opening an
 [issue](https://github.com/Alireza-9631/meeting-ai-rs/issues). Issues are public:
 do not put confidential details in them. A donation is not a commercial licence.
+
+This page is a summary: it does not change or restrict the AGPL.
