@@ -135,7 +135,9 @@ avertissement.
 C'est une version bêta : relisez le compte-rendu avant de l'envoyer, et demandez
 l'accord des participants avant d'enregistrer.
 
-Licence : gratuit pour un usage non commercial ([texte en anglais](LICENSE.md)).
+Licence : l'appli est gratuite à la maison et au travail, et le code est gratuit
+pour les projets non commerciaux. Un produit ou service commercial demande une
+licence payante ([textes en anglais](LICENSE-COMMERCIAL.md)).
 
 **Pour soutenir le projet : [ko-fi.com/alireza74353](https://ko-fi.com/alireza74353). Merci !**
 
@@ -170,12 +172,15 @@ and measurements: [docs/decisions.md](docs/decisions.md). To do:
 
 ## Licence
 
-**Free for non-commercial use**, under the
-[PolyForm Noncommercial License 1.0.0](LICENSE.md): you may use, change and share
-Meeting AI, and build on it, for non-commercial purposes. Selling it, or using it
-in a paid product, needs the permission of the author: please ask in the
-[issues](https://github.com/Alireza-9631/meeting-ai-rs/issues). This is a summary;
-the licence text is what counts. It is not an "open source" licence in the strict
+- **The app is free at home and at work.** Employees of companies may use it for
+  their own meetings and internal work.
+- **The code is free for non-commercial projects**: use it, change it, share it.
+- **Commercial products and services need a paid licence** from the author: please
+  ask in the [issues](https://github.com/Alireza-9631/meeting-ai-rs/issues) first.
+
+This is a summary. What counts is the
+[PolyForm Noncommercial License 1.0.0](LICENSE.md) with the
+[permission for work use and commercial terms](LICENSE-COMMERCIAL.md). It is not an "open source" licence in the strict
 sense, as commercial use is restricted.
 
 The libraries and AI models used
