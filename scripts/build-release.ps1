@@ -23,7 +23,7 @@ param(
     [string]$Out = (Join-Path $env:USERPROFILE "MeetingAI-Releases-rs"),
     [string]$Key = (Join-Path $env:USERPROFILE ".meetingai\update-key"),
     # where installed apps look for versions (source.txt): a folder or an address
-    [string]$Source = "",
+    [string]$Source = "https://github.com/Alireza-9631/meeting-ai-rs/releases/latest/download",
     # every generation the app supports (CUDA 13: Turing and newer)
     [string]$CudaArch = "75-real;80-virtual;86-real;89-real;120a-real"
 )
@@ -32,7 +32,6 @@ $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false
 $Root = Split-Path -Parent $PSScriptRoot
 Set-Location $Root
-if (-not $Source) { $Source = $Out }
 
 function Fail($m) { Write-Host $m -ForegroundColor Red; exit 1 }
 

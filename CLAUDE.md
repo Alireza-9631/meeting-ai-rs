@@ -103,7 +103,8 @@ modèles, dossiers, sections 34 à 37) publiée le 23 décembre ; 0.3.0
 (rappel d'appel, raccourcis, notifications, réunions à la suite, ouverture avec
 Windows, calendrier, sections 38 à 40) publiée le 24 décembre ; 0.4.0
 (préparer la prochaine réunion, chapitres, temps de parole, PDF, sauvegarde,
-sections 41 et 42) publiée le 24 décembre. L'utilisateur
+sections 41 et 42) publiée le 24 décembre, et sur GitHub (public, avec
+installateur) le 25 décembre, section 43. L'utilisateur
 l'essaiera en réunion après les vacances. Signature du code
 non faite (certificat payant). Idées : `docs/todo.md`.
 

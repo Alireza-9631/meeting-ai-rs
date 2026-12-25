@@ -1188,6 +1188,19 @@ is in `crates/app/src/desk.rs`.
 - A recording started meanwhile stops it and says so; the next one goes on from
   there.
 
+## 43. Public on GitHub (25 December)
+
+- Source and releases: https://github.com/Alireza-9631/meeting-ai-rs. A release has
+  three files: the installer, `MeetingAI-x.y.z.zip` and `latest.json`.
+- Installed apps read `source.txt`, now
+  `…/releases/latest/download` (GitHub sends it to the newest release). So EVERY
+  release must carry the zip and `latest.json`, and never be a pre-release, or
+  installed apps no longer find updates. The desktop PC installed from 0.1.0 keeps
+  the releases folder as its source.
+- The 0.4.0 installer holds the same programs as the signed 0.4.0 update.
+- Commits use the GitHub no-reply address, not the personal one.
+- No licence chosen yet: all rights reserved. Installer not code-signed.
+
 ## Still open (from the roadmap)
 
 - Minimum PC (GPU VRAM, RAM) — from the Windows numbers above (8 GB reference).
