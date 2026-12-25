@@ -1,3 +1,5 @@
+<img src="ui/icon.svg" alt="" width="96" height="96">
+
 # Meeting AI
 
 **Records your meetings, writes down who said what, and drafts the minutes. Everything runs on your own PC.**
@@ -10,7 +12,10 @@
 [**Support the project on Ko-fi**](https://ko-fi.com/alireza74353) ·
 [En français](#en-français)
 
-![A meeting in Meeting AI: minutes, chapters and transcript (made-up example)](docs/images/meeting.png)
+![A meeting in Meeting AI: minutes, chapters and transcript](docs/images/meeting.png)
+
+*Made-up meeting. The screen is translated into English for this page: the app itself
+is in French for now.*
 
 Meeting AI is a Windows app written in Rust. It records your microphone and the
 sound of the PC as two separate tracks, so it works with Teams, Zoom, Meet or

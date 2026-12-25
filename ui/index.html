@@ -25,7 +25,7 @@
 </svg>
 
 <aside class="side">
-  <div class="brand">Meeting AI</div>
+  <div class="brand"><img src="icon.svg" alt="" width="28" height="28">Meeting AI</div>
   <nav aria-label="Navigation">
     <button class="nav" data-go="home"><svg><use href="#i-home"/></svg>Accueil</button>
     <button class="nav" data-go="record"><svg><use href="#i-mic"/></svg>Enregistrer<span class="live" id="navLive" hidden aria-label="enregistrement en cours"></span></button>
@@ -331,6 +331,12 @@
 
     <h2 class="sect">Premier lancement</h2>
     <div class="actions"><button class="btn" id="sWizard">Refaire l'essai des périphériques</button></div>
+
+    <h2 class="sect">À propos et licence</h2>
+    <p><b>Meeting AI</b> <span id="aVersion"></span></p>
+    <p class="sub">Copyright © 2026 Alireza. Logiciel libre sous licence GNU AGPL 3, fourni sans aucune garantie. Vous pouvez l'utiliser gratuitement, le modifier et le redistribuer selon les termes de cette licence. Pour utiliser son code dans un produit à code fermé, il faut une licence commerciale.</p>
+    <div class="actions" id="aLinks"><button class="btn" data-open="licence">Lire la licence</button><button class="btn" data-open="source">Code source</button><button class="btn" data-open="commercial">Licence commerciale</button><button class="btn" data-open="notices">Composants tiers</button></div>
+    <p class="sub small">« Code source » et « Licence commerciale » ouvrent GitHub dans votre navigateur.</p>
   </section>
 </main>
 

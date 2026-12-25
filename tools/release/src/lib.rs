@@ -15,7 +15,7 @@ use update::{archive_name, digest, hex, parse, write_text, Manifest, APP_EXE, MA
 
 /// The summary helper, next to the app.
 pub const LLM_EXE: &str = if cfg!(windows) { "meetingai-llm.exe" } else { "meetingai-llm" };
-pub const NOTICES: &str = "THIRD-PARTY-NOTICES.txt";
+pub use engine::api::{LICENCE, NOTICES};
 
 // ---------------------------------------------------------------- key
 
@@ -56,6 +56,14 @@ pub fn write_public(public_rs: &Path, pk: &VerifyingKey) -> Result<()> {
 
 // --------------------------------------------------------------- pack
 
+/// Our own licence, shipped with the app: who owns it and the exception
+/// (`COPYRIGHT.md`), then the whole text (`LICENSE`).
+pub fn licence(root: &Path) -> Result<String> {
+    let read = |n: &str| fs::read_to_string(root.join(n)).with_context(|| format!("{n} absent"));
+    let text = format!("{}\n{}\n\n{}", read("COPYRIGHT.md")?.trim_end(), "-".repeat(78), read("LICENSE")?);
+    Ok(text.replace("\r\n", "\n").replace('\n', "\r\n"))
+}
+
 pub struct Pack<'a> {
     pub version: &'a str,
     /// Where meetingai(.exe) and meetingai-llm(.exe) were built.
@@ -64,6 +72,8 @@ pub struct Pack<'a> {
     pub voices: &'a Path,
     /// The licence notices (`release licences`).
     pub notices: &'a Path,
+    /// Our own licence ([`licence`]).
+    pub licence: &'a str,
     /// The version folder to make (must not exist): the installer takes it.
     pub stage: &'a Path,
     /// The published versions (`source.txt` of installed apps).
@@ -99,6 +109,7 @@ pub fn pack(p: &Pack, key: &SigningKey, app_key: Option<&VerifyingKey>) -> Resul
         fs::copy(&from, p.stage.join(VOICES).join(m)).with_context(|| format!("{} absent", from.display()))?;
     }
     fs::copy(p.notices, p.stage.join(NOTICES)).with_context(|| format!("{} absent", p.notices.display()))?;
+    fs::write(p.stage.join(LICENCE), p.licence)?;
     fs::write(p.stage.join("version.txt"), p.version)?;
 
     fs::create_dir_all(p.out)?;

@@ -47,6 +47,10 @@ const BRIDGE: &str = r#""use strict";
 struct Demo(Option<PathBuf>, PathBuf);
 
 impl Host for Demo {
+    fn open(&self, target: &str) -> bool {
+        eprintln!("[page] opens {target}");
+        true
+    }
     fn pick_calendar(&self) -> Option<PathBuf> {
         std::env::var_os("MEETINGAI_DEMO_ICS").map(PathBuf::from)
     }
@@ -184,6 +188,7 @@ fn serve(mut s: TcpStream, api: &Api, ui: &Path) {
         Some("html") => "text/html; charset=utf-8",
         Some("css") => "text/css",
         Some("js") => "text/javascript",
+        Some("svg") => "image/svg+xml",
         _ => "application/octet-stream",
     };
     match (name.contains(".."), std::fs::read(ui.join(name))) {

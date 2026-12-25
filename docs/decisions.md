@@ -1205,6 +1205,21 @@ is in `crates/app/src/desk.rs`.
   libraries are compatible. Code from others needs their written agreement
   (`CONTRIBUTING.md`). Installer not code-signed.
 
+## 44. Licence in the app, icon (25 December, 0.4.1)
+
+- Réglages, « À propos et licence »: version, copyright, no warranty, and buttons
+  for the licence, the source code of this very version (`/tree/vX.Y.Z`, so every
+  release needs its tag), the commercial licence and the notices. The page only
+  names one of the four; the app knows the file or the address (command `open`).
+- `LICENSE.txt` (copyright, exception, AGPL text) is in each version, so in the
+  updates too, and in the installation folder.
+- Icon: `ui/icon.svg` (speech bubble, sound wave, spark), and `icon.ico` in nine
+  sizes, 32 first because Tauri shows the first one; up to 24 px a simpler drawing.
+  `MeetingAI.exe` has it too. The installer's `MeetingAI.ico` was never changed by
+  updates: each version now puts its own there at start.
+- The README screenshot is the real page with made-up data, its texts translated by
+  hand; the caption says so. The app has no English interface.
+
 ## Still open (from the roadmap)
 
 - Minimum PC (GPU VRAM, RAM) — from the Windows numbers above (8 GB reference).

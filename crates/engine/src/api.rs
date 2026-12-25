@@ -23,7 +23,8 @@ use crate::word;
 use crate::{Engine, Phase, Settings, AUDIO_DAYS, LANGUAGES, MODES};
 
 /// The only names the page may call.
-pub const COMMANDS: [&str; 51] = [
+pub const COMMANDS: [&str; 52] = [
+    "open",
     "backup",
     "export_pdf",
     "prepare",
@@ -76,6 +77,24 @@ pub const COMMANDS: [&str; 51] = [
     "forget_voice",
     "learn_me",
 ];
+
+/// Where the source code is published.
+pub const REPO: &str = "https://github.com/Alireza-9631/meeting-ai-rs";
+/// The licence and the notices of the libraries, next to the app.
+pub const LICENCE: &str = "LICENSE.txt";
+pub const NOTICES: &str = "THIRD-PARTY-NOTICES.txt";
+
+/// The source code of this very version (AGPL); a build of our own has no tag.
+fn source_of(version: &str) -> String {
+    let released = version.split('.').count() == 3
+        && version.split('.').all(|n| n.parse::<u32>().is_ok())
+        && !version.starts_with("0.0.");
+    if released {
+        format!("{REPO}/tree/v{version}")
+    } else {
+        REPO.into()
+    }
+}
 
 /// The longest name for « Moi » / « Autres », and the longest prompt.
 pub const NAME_MAX: usize = 40;
@@ -142,6 +161,12 @@ pub trait Host: Send + Sync {
     /// The dialog for a calendar file (`.ics`); None if cancelled.
     fn pick_calendar(&self) -> Option<PathBuf> {
         None
+    }
+    /// Opens one of our own files next to the app, or one of our own web
+    /// addresses (`https://`), in the user's program. Never a path or an
+    /// address given by the page. False if it could not be opened.
+    fn open(&self, _target: &str) -> bool {
+        false
     }
     /// The app opens when the user signs in to Windows (None: not an
     /// installed app, nothing to open).
@@ -367,6 +392,13 @@ impl Api {
             "cancel_download" => json!(self.cancel_download()),
             "delete_model" => self.delete_model(arg(args, 0)),
             "trial" => json!(self.trial()),
+            "open" => json!(match arg(args, 0) {
+                Some("licence") => self.host.open(LICENCE),
+                Some("notices") => self.host.open(NOTICES),
+                Some("source") => self.host.open(&source_of(&self.version)),
+                Some("commercial") => self.host.open(&format!("{REPO}/blob/main/LICENSE-COMMERCIAL.md")),
+                _ => false,
+            }),
             "backup" => self.backup(arg(args, 0)),
             "export_pdf" => self.export_pdf(args),
             "calendar" => self.calendar(arg(args, 0)),

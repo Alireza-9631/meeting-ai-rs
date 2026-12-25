@@ -33,7 +33,7 @@ tauri-winrt-notification = "0.9"
 # the versions Tauri uses
 webview2-com = "0.39"
 windows-core = "0.62"
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Registry", "Win32_System_Threading"] }
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
 audio = { path = "../audio" }

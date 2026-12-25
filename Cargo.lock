@@ -2672,6 +2672,7 @@ dependencies = [
 name = "meetingai-launcher"
 version = "0.0.1"
 dependencies = [
+ "tauri-winres",
  "tempfile",
  "update",
  "windows-sys 0.59.0",
@@ -3528,6 +3529,7 @@ dependencies = [
  "anyhow",
  "clap",
  "ed25519-dalek",
+ "engine",
  "serde_json",
  "tempfile",
  "transcribe",

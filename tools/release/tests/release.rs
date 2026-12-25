@@ -4,7 +4,7 @@ use std::fs;
 use std::path::Path;
 
 use ed25519_dalek::SigningKey;
-use release::{keygen, next_version, pack, Pack, LLM_EXE, NOTICES};
+use release::{keygen, next_version, pack, Pack, LICENCE, LLM_EXE, NOTICES};
 use transcribe::voices::remote::PROGRAM;
 use update::{archive_name, Updater, APP_EXE, LAUNCHER_EXE, MANIFEST};
 
@@ -37,7 +37,15 @@ impl Rig {
         let (bin, notices, stage, out) =
             (self.p("bin"), self.p("notices.txt"), self.p(&format!("stage/{v}")), self.p("out"));
         pack(
-            &Pack { version: v, bin: &bin, voices: &self.p("voices"), notices: &notices, stage: &stage, out: &out },
+            &Pack {
+                version: v,
+                bin: &bin,
+                voices: &self.p("voices"),
+                notices: &notices,
+                licence: "AGPL",
+                stage: &stage,
+                out: &out,
+            },
             k,
             Some(&key().verifying_key()),
         )
@@ -64,6 +72,7 @@ fn a_packed_version_is_accepted_by_installed_apps() {
     assert_eq!(fs::read(stage.join(APP_EXE)).unwrap(), b"the app");
     assert_eq!(fs::read(stage.join(LLM_EXE)).unwrap(), b"the helper");
     assert_eq!(fs::read_to_string(stage.join(NOTICES)).unwrap(), "MIT\r\n");
+    assert_eq!(fs::read_to_string(stage.join(LICENCE)).unwrap(), "AGPL");
     assert_eq!(fs::read_to_string(stage.join("version.txt")).unwrap(), "1.1.0");
 
     // the app finds them there
@@ -74,8 +83,16 @@ fn a_packed_version_is_accepted_by_installed_apps() {
     let u = Updater::installed(&exe, "1.0.0", key().verifying_key()).unwrap();
     assert_eq!(u.check().unwrap().as_deref(), Some("1.1.0"));
     let got = root.join("versions/1.1.0");
-    for n in [APP_EXE, LLM_EXE, PROGRAM, "voices/segmentation.onnx", "voices/fingerprint.onnx", NOTICES, "version.txt"]
-    {
+    for n in [
+        APP_EXE,
+        LLM_EXE,
+        PROGRAM,
+        "voices/segmentation.onnx",
+        "voices/fingerprint.onnx",
+        NOTICES,
+        LICENCE,
+        "version.txt",
+    ] {
         assert_eq!(fs::read(got.join(n)).unwrap(), fs::read(stage.join(n)).unwrap(), "{n}");
     }
     // nothing left in the published folder but the archive and the manifest
@@ -83,6 +100,17 @@ fn a_packed_version_is_accepted_by_installed_apps() {
         fs::read_dir(r.p("out")).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
     left.sort();
     assert_eq!(left, [archive_name("1.1.0"), MANIFEST.to_string()]);
+}
+
+#[test]
+fn the_licence_has_the_owner_the_exception_and_the_whole_text() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let t = release::licence(&root).unwrap();
+    let at = |s: &str| t.find(s).unwrap_or_else(|| panic!("{s:?} missing"));
+    assert!(at("Copyright (C) 2026 Alireza") < at("NVIDIA CUDA Toolkit"));
+    assert!(at("NVIDIA CUDA Toolkit") < at("GNU AFFERO GENERAL PUBLIC LICENSE\r\n"));
+    assert!(at("TERMS AND CONDITIONS") < at("END OF TERMS AND CONDITIONS"));
+    assert!(!t.replace("\r\n", "").contains('\n'), "Notepad line ends");
 }
 
 #[test]
@@ -97,6 +125,7 @@ fn only_the_apps_key_and_a_newer_version_are_published() {
             bin: &r.p("bin"),
             voices: &r.p("voices"),
             notices: &r.p("notices.txt"),
+            licence: "",
             stage: &r.p("s"),
             out: &r.p("out"),
         },

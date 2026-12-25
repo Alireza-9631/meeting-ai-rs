@@ -104,7 +104,8 @@ modèles, dossiers, sections 34 à 37) publiée le 23 décembre ; 0.3.0
 Windows, calendrier, sections 38 à 40) publiée le 24 décembre ; 0.4.0
 (préparer la prochaine réunion, chapitres, temps de parole, PDF, sauvegarde,
 sections 41 et 42) publiée le 24 décembre, et sur GitHub (public, avec
-installateur) le 25 décembre, section 43. L'utilisateur
+installateur) le 25 décembre, section 43, sous licence AGPL 3 ; 0.4.1 (licence
+dans l'appli, icône, section 44) publiée le 25 décembre. L'utilisateur
 l'essaiera en réunion après les vacances. Signature du code
 non faite (certificat payant). Idées : `docs/todo.md`.
 

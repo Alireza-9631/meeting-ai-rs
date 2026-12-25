@@ -79,6 +79,7 @@ fn main() -> Result<()> {
                     bin: &bin,
                     voices: &voices,
                     notices: &notices,
+                    licence: &release::licence(&root)?,
                     stage: &stage,
                     out: &out,
                 },

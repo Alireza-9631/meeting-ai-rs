@@ -27,6 +27,8 @@ struct Window {
     word: Mutex<(String, Option<PathBuf>)>,
     calendar: Mutex<Option<PathBuf>>,
     folder: Mutex<Option<PathBuf>>,
+    /// What was opened outside the app.
+    opened: Mutex<Vec<String>>,
     /// The PDF chosen, and whether printing works.
     pdf: Mutex<(String, Option<PathBuf>, bool)>,
     /// If set, the dialog stays open until the test sends something.
@@ -36,6 +38,10 @@ struct Window {
 struct Shared(Arc<Window>);
 
 impl Host for Shared {
+    fn open(&self, target: &str) -> bool {
+        self.0.opened.lock().unwrap().push(target.into());
+        true
+    }
     fn pick_calendar(&self) -> Option<PathBuf> {
         self.0.calendar.lock().unwrap().clone()
     }
@@ -154,11 +160,33 @@ fn only_the_commands_can_be_called() {
     for bad in ["", "emit", "close", "config", "_e", "state ", "STATE", "import", "__proto__"] {
         assert!(r.api.call(bad, &[]).is_err(), "{bad:?} was accepted");
     }
-    assert_eq!(COMMANDS.len(), 51);
+    assert_eq!(COMMANDS.len(), 52);
     // the commands that change nothing answer without error
     for ok in ["state", "poll", "meetings", "check_llm", "restart", "refresh_devices"] {
         assert!(r.api.call(ok, &[]).is_ok(), "{ok}");
     }
+}
+
+#[test]
+fn the_licence_and_the_source_of_this_version_can_be_opened() {
+    let r = rig("auto");
+    for what in ["licence", "notices", "source", "commercial"] {
+        assert_eq!(r.call("open", json!([what])), json!(true), "{what}");
+    }
+    let repo = "https://github.com/Alireza-9631/meeting-ai-rs";
+    let want = [
+        "LICENSE.txt".to_string(),
+        "THIRD-PARTY-NOTICES.txt".into(),
+        format!("{repo}/tree/v9.9.9"),
+        format!("{repo}/blob/main/LICENSE-COMMERCIAL.md"),
+    ];
+    assert_eq!(*r.win.opened.lock().unwrap(), want);
+    // the page never chooses the file or the address
+    for bad in [json!(["C:\\Windows\\notepad.exe"]), json!(["https://example.com"]), json!(["LICENSE.txt"]), json!([])]
+    {
+        assert_eq!(r.call("open", bad), json!(false));
+    }
+    assert_eq!(r.win.opened.lock().unwrap().len(), 4);
 }
 
 #[test]

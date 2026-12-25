@@ -263,7 +263,13 @@ fn register(app_dir: &Path) -> std::io::Result<()> {
     // installed: <root>/versions/<version>/, the icon is in <root>
     let icon = app_dir.parent().and_then(Path::parent).map(|r| r.join("MeetingAI.ico"));
     match icon.filter(|i| i.is_file()) {
-        Some(i) => crate::autostart::set_text(&key, "IconUri", &i.to_string_lossy()),
+        Some(i) => {
+            // the installer wrote it, updates never come here: ours is newer
+            if let Err(e) = crate::outside::refresh_icon(&i) {
+                log::warn!("shortcut icon not changed: {e}");
+            }
+            crate::autostart::set_text(&key, "IconUri", &i.to_string_lossy())
+        }
         None => Ok(()),
     }
 }

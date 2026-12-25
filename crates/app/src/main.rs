@@ -18,11 +18,16 @@ use tauri::{AppHandle, Manager, State, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
 
 /// The window, and the launcher of an installed app.
-struct Window(AppHandle, #[cfg_attr(not(windows), allow(dead_code))] Option<PathBuf>);
+#[cfg_attr(not(windows), allow(dead_code))]
+struct Window {
+    app: AppHandle,
+    launcher: Option<PathBuf>,
+    app_dir: PathBuf,
+}
 
 impl Host for Window {
     fn pick_audio(&self) -> Option<PathBuf> {
-        self.0
+        self.app
             .dialog()
             .file()
             .add_filter("Audio", &meetingai_core::session::AUDIO_EXT)
@@ -32,7 +37,7 @@ impl Host for Window {
     }
 
     fn pick_calendar(&self) -> Option<PathBuf> {
-        self.0
+        self.app
             .dialog()
             .file()
             .set_title("Choisir un calendrier")
@@ -42,7 +47,7 @@ impl Host for Window {
     }
 
     fn pick_folder(&self, start: &Path) -> Option<PathBuf> {
-        let mut d = self.0.dialog().file().set_title("Choisir un dossier");
+        let mut d = self.app.dialog().file().set_title("Choisir un dossier");
         if start.is_dir() {
             d = d.set_directory(start);
         }
@@ -50,7 +55,7 @@ impl Host for Window {
     }
 
     fn save_word(&self, start: &Path, name: &str) -> Option<PathBuf> {
-        let mut d = self.0.dialog().file().set_title("Exporter en Word").add_filter("Document Word", &["docx"]);
+        let mut d = self.app.dialog().file().set_title("Exporter en Word").add_filter("Document Word", &["docx"]);
         if start.is_dir() {
             d = d.set_directory(start);
         }
@@ -58,7 +63,7 @@ impl Host for Window {
     }
 
     fn save_pdf(&self, start: &Path, name: &str) -> Option<PathBuf> {
-        let mut d = self.0.dialog().file().set_title("Exporter en PDF").add_filter("Document PDF", &["pdf"]);
+        let mut d = self.app.dialog().file().set_title("Exporter en PDF").add_filter("Document PDF", &["pdf"]);
         if start.is_dir() {
             d = d.set_directory(start);
         }
@@ -67,18 +72,29 @@ impl Host for Window {
 
     #[cfg(windows)]
     fn print(&self, to: &Path) -> anyhow::Result<()> {
-        let w = self.0.get_webview_window("main").ok_or_else(|| anyhow::anyhow!("no window"))?;
+        let w = self.app.get_webview_window("main").ok_or_else(|| anyhow::anyhow!("no window"))?;
         meetingai::print::pdf(&w, to)
     }
 
     #[cfg(windows)]
+    fn open(&self, target: &str) -> bool {
+        match meetingai::outside::open(&self.app_dir, target) {
+            Ok(()) => true,
+            Err(e) => {
+                log::error!("{target} not opened: {e}");
+                false
+            }
+        }
+    }
+
+    #[cfg(windows)]
     fn opens_with_windows(&self) -> Option<bool> {
-        self.1.as_ref().map(|_| meetingai::autostart::on())
+        self.launcher.as_ref().map(|_| meetingai::autostart::on())
     }
 
     #[cfg(windows)]
     fn open_with_windows(&self, on: bool) -> bool {
-        let Some(launcher) = &self.1 else { return false };
+        let Some(launcher) = &self.launcher else { return false };
         match meetingai::autostart::set(launcher, on) {
             Ok(()) => {
                 log::info!("opens with Windows: {on}");
@@ -92,7 +108,7 @@ impl Host for Window {
     }
 
     fn close(&self) {
-        if let Some(w) = self.0.get_webview_window("main") {
+        if let Some(w) = self.app.get_webview_window("main") {
             // after this command has answered the page
             std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_millis(200));
@@ -160,7 +176,11 @@ fn main() {
             let engine = Engine::new(Box::new(backends::Real::new(app_dir.clone())), settings, Some(config_file));
             let mut api = Api::new(
                 engine.clone(),
-                Box::new(Window(app.handle().clone(), updates.as_ref().map(AppUpdates::launcher))),
+                Box::new(Window {
+                    app: app.handle().clone(),
+                    launcher: updates.as_ref().map(AppUpdates::launcher),
+                    app_dir: app_dir.clone(),
+                }),
                 VERSION,
             );
             if let Some(u) = &updates {

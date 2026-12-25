@@ -1669,6 +1669,7 @@
     for (const k of s.lost) show("l-" + k, true);
     showGate(s.gate);
     setText("version", s.version ? "Version " + s.version : "");
+    setText("aVersion", s.version ? "version " + s.version : "");
     drawUpdate(s.update);
     ON.llm({ ok: s.llm });
     ON.card({ text: s.card });
@@ -1776,6 +1777,9 @@
       else if (r) drawBackup(r);
     });
     on("bNow", () => startBackup("now"));
+    for (const b of $("aLinks").children) {
+      b.onclick = async () => { if (await call("open", b.dataset.open) === false) toast("Ouverture impossible.", "err"); };
+    }
     on("bBack", () => ask("Restaurer les réunions ?",
       "Les réunions de la sauvegarde qui ne sont plus sur ce PC reviennent, y compris celles que vous avez supprimées. "
       + "Celles qui sont ici ne changent pas.", "Restaurer", "Annuler", yes => { if (yes) startBackup("restore"); }));

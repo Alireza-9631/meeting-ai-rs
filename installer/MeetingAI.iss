@@ -50,6 +50,7 @@ Source: "{#Launcher}"; DestDir: "{app}"; DestName: "MeetingAI.exe"; Flags: ignor
 Source: "{#Icon}"; DestDir: "{app}"; DestName: "MeetingAI.ico"; Flags: ignoreversion
 Source: "{#Stage}\*"; DestDir: "{app}\versions\{#AppVersion}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#Stage}\THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Stage}\LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
 ; bibliothèques NVIDIA : dans l'installateur seulement, hors des mises à jour
 Source: "{#Cuda}\cudart64_13.dll"; DestDir: "{app}\components\cuda"; Flags: ignoreversion
 Source: "{#Cuda}\cublas64_13.dll"; DestDir: "{app}\components\cuda"; Flags: ignoreversion
