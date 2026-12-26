@@ -1,6 +1,7 @@
 //! The real devices and models behind the engine: WASAPI, Whisper in the
 //! app, the summary model in the `meetingai-llm` helper next to it.
 
+use meetingai_core::lang::tr;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -66,7 +67,7 @@ impl Backends for Real {
 
     #[cfg(not(windows))]
     fn devices(&self) -> Result<DeviceList> {
-        bail!("les périphériques audio ne sont lus que sous Windows")
+        bail!(tr("les périphériques audio ne sont lus que sous Windows", "audio devices are only read on Windows"))
     }
 
     fn open(&self, output: &str, mic: Option<&str>) -> (Box<dyn Device>, Option<Box<dyn Device>>) {
@@ -93,7 +94,10 @@ impl Backends for Real {
     fn load_asr(&self, _settings: &Settings, warn: &mut dyn FnMut(String)) -> Result<AsrPair> {
         let dir = models::whisper_dir();
         if !present(&WHISPER, &dir) {
-            bail!("Le modèle de transcription n'est pas installé : installez-le dans Réglages, Modèles d'IA.");
+            bail!(tr(
+                "Le modèle de transcription n'est pas installé : installez-le dans Réglages, Modèles d'IA.",
+                "The transcription model is not installed: install it in Settings, AI models."
+            ));
         }
         let asr = whisper::WhisperAsr::load(&dir.join(WHISPER.name), true, warn)?;
         let vad = match present(&VAD, &dir) {
@@ -132,7 +136,10 @@ impl Backends for Real {
 
     fn load_llm(&self, _settings: &Settings) -> Result<Box<dyn Llm>> {
         if !self.llm_ready() {
-            bail!("Le modèle de compte-rendu n'est pas installé : installez-le dans Réglages, Modèles d'IA.");
+            bail!(tr(
+                "Le modèle de compte-rendu n'est pas installé : installez-le dans Réglages, Modèles d'IA.",
+                "The minutes model is not installed: install it in Settings, AI models."
+            ));
         }
         let llm = RemoteLlm::spawn(&models::helper(&self.app_dir), &models::llm_dir().join(QWEN.name), 0.2, 0.9)?;
         Ok(Box::new(llm))

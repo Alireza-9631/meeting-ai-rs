@@ -3,12 +3,14 @@
 //! settings. An unreadable file is copied to `config.json.bad`, never
 //! silently overwritten.
 
+use crate::t;
 use std::fs;
 use std::path::Path;
 
 use serde_json::{json, Map, Value};
 
 use crate::files::write_atomic;
+use crate::lang::w;
 
 pub const PROMPT_PRESETS: [(&str, &str); 6] = [
     (
@@ -34,6 +36,59 @@ blocages. Cite l'horodatage entre crochets.",
     ("Traduction anglaise", "Translate and summarize this meeting into professional English minutes."),
     ("Q/R technique", "Reformate ce dialogue en questions/réponses techniques claires, en français."),
 ];
+
+/// The same in English, in the same order: [`preset`].
+const PRESETS_EN: [&str; 6] = [
+    "Analyse this meeting transcript and write professional minutes:\n\
+1. Main topics discussed\n2. Technical and operational decisions\n\
+3. Action items, owners and deadlines\n4. Open points\n\n\
+Write in English, concisely and factually. \
+Do not invent anything that is not in the transcript.",
+    "Summarise this meeting in 10 lines at most, in English.",
+    "Extract ONLY the action items: description, owner, deadline, priority. \
+Markdown table in English. If a piece of information is missing, write \"not specified\".",
+    "List in English: (a) the decisions made, (b) the risks and blockers. \
+Quote the timestamp in square brackets.",
+    PROMPT_PRESETS[4].1,
+    "Rewrite this conversation as clear technical questions and answers, in English.",
+];
+
+/// Text `i` of the app's own instructions, in the language of the minutes.
+/// Their names stay French on disk; the page translates them.
+pub fn preset(i: usize) -> &'static str {
+    w(PROMPT_PRESETS[i].1, PRESETS_EN[i])
+}
+
+/// The names of the two tracks and the instruction follow the language of
+/// the minutes as long as the user has not changed them. `out` has the
+/// language already.
+pub fn follow_language(out: &mut Map<String, Value>) {
+    let en = out.str("minutes_language") == "en";
+    for (key, fr, english) in [("name_me", "Moi", "Me"), ("name_others", "Autres", "Others")] {
+        let (from, to) = if en { (fr, english) } else { (english, fr) };
+        if out.str(key) == from {
+            out.insert(key.into(), json!(to));
+        }
+    }
+    let same = |i: &usize| [PROMPT_PRESETS[*i].1, PRESETS_EN[*i]].contains(&out.str("prompt"));
+    if let Some(i) = (0..PRESETS_EN.len()).find(same) {
+        let text = if en { PRESETS_EN[i] } else { PROMPT_PRESETS[i].1 };
+        out.insert("prompt".into(), json!(text));
+    }
+}
+
+/// The settings of a first launch (no file yet), in this language. The
+/// spoken language is then left for Whisper to find.
+pub fn first(lang: &str) -> Map<String, Value> {
+    let mut out = defaults();
+    out.insert("ui_language".into(), json!(lang));
+    out.insert("minutes_language".into(), json!(lang));
+    if lang != "fr" {
+        out.insert("language".into(), json!("auto"));
+    }
+    follow_language(&mut out);
+    out
+}
 
 /// The Python app's defaults, same keys and same JSON types (the type of a
 /// default decides how a stored value is read back).
@@ -66,6 +121,8 @@ pub fn defaults() -> Map<String, Value> {
         "theme": "Midnight", "accent": "Indigo", "log_font_size": 11,
         "autoscroll": true, "toasts": true,
         // this app only (the Python app keeps it untouched)
+        "ui_language": "fr",
+        "minutes_language": "fr",
         "transcribe_ahead": true,
         "separate_voices": true,
         "remember_voices": true,
@@ -143,7 +200,8 @@ pub fn load(path: &Path) -> (Map<String, Value>, Option<String>) {
             }
         }
     }
-    let warn = (!wrong.is_empty()).then(|| format!("Paramètres invalides ignorés : {}", wrong.join(", ")));
+    let warn = (!wrong.is_empty())
+        .then(|| t!("Paramètres invalides ignorés : {}", "Invalid settings ignored: {}", wrong.join(", ")));
     (out, warn)
 }
 
@@ -151,9 +209,10 @@ fn unreadable(path: &Path, why: &str) -> String {
     let mut bad = path.as_os_str().to_owned();
     bad.push(".bad");
     let kept = fs::copy(path, &bad).is_ok();
-    format!(
+    t!(
         "Paramètres illisibles ({why}) — valeurs par défaut{}",
-        if kept { format!(", copie gardée : {}", Path::new(&bad).display()) } else { String::new() }
+        "Unreadable settings ({why}): default values used{}",
+        if kept { t!(", copie gardée : {}", "; copy kept: {}", Path::new(&bad).display()) } else { String::new() }
     )
 }
 

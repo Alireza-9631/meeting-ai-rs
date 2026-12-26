@@ -1,6 +1,8 @@
 //! The model files and their first-run download: progress, resume after a
 //! cut, SHA-256 check, cancel. Nothing is sent but the file request.
 
+use meetingai_core::lang::tr;
+use meetingai_core::t;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -94,7 +96,7 @@ pub fn download(
     on_progress: &mut dyn FnMut(u64, u64),
 ) -> Result<()> {
     let dir = dest.parent().context("dossier de destination")?;
-    fs::create_dir_all(dir).with_context(|| format!("Création de {}", dir.display()))?;
+    fs::create_dir_all(dir).with_context(|| t!("Création de {}", "Creating {}", dir.display()))?;
     let part = dest.with_file_name(format!("{}.part", dest.file_name().unwrap_or_default().to_string_lossy()));
     let mut have = fs::metadata(&part).map_or(0, |m| m.len());
     if have > size {
@@ -103,23 +105,31 @@ pub fn download(
     }
     let need = size - have;
     if meetingai_core::disk::free_bytes(dir).is_some_and(|f| f < need + meetingai_core::disk::REFUSE) {
-        bail!(
+        bail!(t!(
             "Pas assez de place sur le disque pour le modèle ({} à télécharger).",
+            "Not enough room on the disk for the model ({} to download).",
             meetingai_core::text::human_size(Some(need))
-        );
+        ));
     }
     if have < size {
         let mut req = agent.get(url);
         if have > 0 {
             req = req.header("Range", format!("bytes={have}-"));
         }
-        let resp =
-            req.call().map_err(|e| anyhow::anyhow!("Téléchargement impossible ({e}). Vérifiez la connexion."))?;
+        let resp = req.call().map_err(|e| {
+            anyhow::anyhow!(t!(
+                "Téléchargement impossible ({e}). Vérifiez la connexion.",
+                "Download failed ({e}). Check the connection."
+            ))
+        })?;
         let status = resp.status().as_u16();
         let append = match status {
             206 => true,
             200 => false, // the server ignores Range: start over
-            _ => bail!("Téléchargement refusé par le serveur (HTTP {status})."),
+            _ => bail!(t!(
+                "Téléchargement refusé par le serveur (HTTP {status}).",
+                "Download refused by the server (HTTP {status})."
+            )),
         };
         if !append {
             have = 0;
@@ -133,14 +143,20 @@ pub fn download(
                 f.flush()?;
                 bail!(Cancelled);
             }
-            let n = body.read(&mut buf).context("Téléchargement interrompu, il reprendra au prochain essai")?;
+            let n = body.read(&mut buf).context(tr(
+                "Téléchargement interrompu, il reprendra au prochain essai",
+                "Download interrupted; it will resume at the next try",
+            ))?;
             if n == 0 {
                 break;
             }
             if have + n as u64 > size {
                 drop(f);
                 fs::remove_file(&part)?;
-                bail!("Le fichier téléchargé est plus gros que prévu : supprimé, réessayez.");
+                bail!(tr(
+                    "Le fichier téléchargé est plus gros que prévu : supprimé, réessayez.",
+                    "The downloaded file is larger than expected: deleted, try again."
+                ));
             }
             f.write_all(&buf[..n])?;
             have += n as u64;
@@ -148,14 +164,20 @@ pub fn download(
         }
         f.sync_all()?;
         if have < size {
-            bail!("Téléchargement interrompu ({have} sur {size} octets), il reprendra au prochain essai.");
+            bail!(t!(
+                "Téléchargement interrompu ({have} sur {size} octets), il reprendra au prochain essai.",
+                "Download interrupted ({have} of {size} bytes); it will resume at the next try."
+            ));
         }
     }
     if hash(&part)? != sha256 {
         fs::remove_file(&part)?;
-        bail!("Le modèle téléchargé est abîmé (empreinte différente) : supprimé, réessayez.");
+        bail!(tr(
+            "Le modèle téléchargé est abîmé (empreinte différente) : supprimé, réessayez.",
+            "The downloaded model is damaged (wrong fingerprint): deleted, try again."
+        ));
     }
-    fs::rename(&part, dest).with_context(|| format!("Enregistrement de {}", dest.display()))?;
+    fs::rename(&part, dest).with_context(|| t!("Enregistrement de {}", "Saving {}", dest.display()))?;
     Ok(())
 }
 

@@ -1,9 +1,10 @@
 //! What the user knows about the meeting, given to the model with the
 //! transcript (todo Q2 and Q3): date, title, participants, vocabulary.
 
+use meetingai_core::lang::{w, writes_english};
 use meetingai_core::Session;
 
-/// « mardi 22 décembre 2026 » from a session's `2026-12-22_14-00-59`.
+/// « mardi 22 décembre 2026 », "Tuesday 22 December 2026", from a session's `2026-12-22_14-00-59`.
 pub(crate) fn date(ts: &str) -> Option<String> {
     const DAYS: [&str; 7] = ["samedi", "dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi"];
     const MONTHS: [&str; 12] = [
@@ -27,7 +28,26 @@ pub(crate) fn date(ts: &str) -> Option<String> {
     }
     // Zeller's rule: January and February belong to the year before
     let (zy, zm) = if m < 3 { (y - 1, m + 12) } else { (y, m) };
-    let day = DAYS[(d + 13 * (zm + 1) / 5 + zy + zy / 4 - zy / 100 + zy / 400) % 7];
+    let day = (d + 13 * (zm + 1) / 5 + zy + zy / 4 - zy / 100 + zy / 400) % 7;
+    if writes_english() {
+        const DAYS: [&str; 7] = ["Saturday", "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday"];
+        const MONTHS: [&str; 12] = [
+            "January",
+            "February",
+            "March",
+            "April",
+            "May",
+            "June",
+            "July",
+            "August",
+            "September",
+            "October",
+            "November",
+            "December",
+        ];
+        return Some(format!("{} {d} {} {y}", DAYS[day], MONTHS[m - 1]));
+    }
+    let day = DAYS[day];
     let nth = if d == 1 { "1er".to_string() } else { d.to_string() };
     Some(format!("{day} {nth} {} {y}", MONTHS[m - 1]))
 }
@@ -61,15 +81,21 @@ impl About {
         // an import is dated by the day it was imported, not the meeting's
         let imported = s.data.get("imported") == Some(&serde_json::Value::Bool(true));
         if let Some(d) = date(s.ts()).filter(|_| !imported) {
-            known.push(format!("- Date de l'enregistrement : {d}"));
+            known.push(format!("- {} : {d}", w("Date de l'enregistrement", "Date of the recording")));
         }
         let lists = [s.words(), vocabulary].map(line);
         let words = lists.into_iter().filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ; ");
         let people = line(s.participants());
         for (label, text) in [
-            ("Titre", &line(s.title())),
+            (w("Titre", "Title"), &line(s.title())),
             ("Participants", &people),
-            ("Autres noms et mots, à écrire ainsi (pas des participants)", &words),
+            (
+                w(
+                    "Autres noms et mots, à écrire ainsi (pas des participants)",
+                    "Other names and words, to be spelt this way (not participants)",
+                ),
+                &words,
+            ),
         ] {
             if !text.is_empty() {
                 known.push(format!("- {label} : {text}"));
@@ -78,15 +104,22 @@ impl About {
         // each in quotes: as plain lines, « livraison par Morel » then « Zoé
         // appelle jeudi » became a delivery on Thursday
         let notes = s.notes().replace("\"\"\"", "\"");
-        let notes: String =
-            notes.lines().map(str::trim).filter(|l| !l.is_empty()).map(|l| format!("\n- Note : « {l} »")).collect();
+        let notes: String = notes
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map(|l| if writes_english() { format!("\n- Note: “{l}”") } else { format!("\n- Note : « {l} »") })
+            .collect();
         let notes = if notes.is_empty() {
             notes
         } else {
             format!(
-                "\n\nNotes prises par l'utilisateur pendant la réunion, plus sûres que la transcription. Tiens compte \
+                "\n\n{}{notes}",
+                w("Notes prises par l'utilisateur pendant la réunion, plus sûres que la transcription. Tiens compte \
                  de chacune, séparément : une date, une personne ou un montant ne vaut que pour la note où il est \
-                 écrit.{notes}"
+                 écrit.",
+                "Notes taken by the user during the meeting, more reliable than the transcript. Take each one into \
+                 account, separately: a date, a person or an amount only holds for the note it is written in.")
             )
         };
         if known.is_empty() {
@@ -94,18 +127,29 @@ impl About {
         }
         let mut rules = String::new();
         if !(people.is_empty() && words.is_empty()) {
-            rules.push_str("\nÉcris les noms comme ci-dessus, même quand la transcription les déforme.");
+            rules.push_str(w(
+                "\nÉcris les noms comme ci-dessus, même quand la transcription les déforme.",
+                "\nSpell the names as above, even when the transcript gets them wrong.",
+            ));
         }
         let mut header = String::new();
         if !people.is_empty() {
-            rules.push_str(
+            rules.push_str(w(
                 " Le titre, la date et les participants sont déjà écrits en tête : \
                  commence directement par le contenu demandé, sans les répéter.",
-            );
-            header = format!("**Participants :** {people}\n\n");
+                " The title, the date and the participants are already written at the top: \
+                 start directly with what is asked for, without repeating them.",
+            ));
+            header = format!("**Participants{}** {people}\n\n", w(" :", ":"));
         }
         let known = known.join("\n");
-        let facts = format!("Informations sur la réunion, plus sûres que la transcription automatique :\n{known}");
+        let facts = format!(
+            "{}\n{known}",
+            w(
+                "Informations sur la réunion, plus sûres que la transcription automatique :",
+                "Facts about the meeting, more reliable than the automatic transcript:"
+            )
+        );
         Self { block: format!("{facts}{rules}"), facts, notes, header, names: format!("{people} {words}") }
     }
 

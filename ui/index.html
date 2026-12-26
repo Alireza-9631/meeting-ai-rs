@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="fr">
+<html lang="fr" class="wait">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -131,7 +131,7 @@
       <p class="notice" id="card" role="alert" hidden><svg><use href="#i-alert"/></svg><span id="cardText"></span></p>
       <ol class="steps">
         <li data-stage="rec"><span></span>Enregistrement</li>
-        <li data-stage="asr"><span></span>Transcription</li>
+        <li data-stage="asr"><span></span><span class="name" data-en="Transcription">Transcription</span></li>
         <li data-stage="llm"><span></span>Compte-rendu</li>
       </ol>
       <div class="actions center"><button class="btn" id="pauseWork">Pause</button><button class="btn" id="cancelWork">Annuler le traitement</button></div>
@@ -174,10 +174,10 @@
     <div id="qList" aria-live="polite"></div>
     <div class="cols">
       <article>
-        <div class="bar"><h2>Compte-rendu</h2><select class="make" id="sMake" aria-label="Préparer un texte à partir du compte-rendu" hidden><option value="">Préparer…</option><option value="mail">E-mail de suivi</option><option value="short">Résumé court</option><option value="en">Version anglaise</option><option value="es">Version espagnole</option><option value="de">Version allemande</option></select><button class="link" id="sCopy" aria-label="Copier le compte-rendu">Copier</button><button class="link" id="sEdit">Modifier</button></div>
+        <div class="bar"><h2>Compte-rendu</h2><select class="make" id="sMake" aria-label="Préparer un texte à partir du compte-rendu" hidden><option value="">Préparer…</option><option value="mail">E-mail de suivi</option><option value="short">Résumé court</option><option value="fr">Version française</option><option value="en">Version anglaise</option><option value="es">Version espagnole</option><option value="de">Version allemande</option></select><button class="link" id="sCopy" aria-label="Copier le compte-rendu">Copier</button><button class="link" id="sEdit">Modifier</button></div>
         <div class="text md" id="mSummary"></div>
         <textarea id="sArea" aria-label="Compte-rendu" spellcheck="true" hidden></textarea>
-        <div class="actions" id="sActs" hidden><button class="btn primary" id="sSave">Enregistrer</button><button class="btn" id="sCancel">Annuler</button></div>
+        <div class="actions" id="sActs" hidden><button class="btn primary" id="sSave" data-en="Save">Enregistrer</button><button class="btn" id="sCancel">Annuler</button></div>
       </article>
       <article>
         <div class="bar"><h2>Transcription</h2><button class="link" id="tCopy" aria-label="Copier la transcription">Copier</button><button class="link" id="tAgain" title="Transcrire à nouveau">Retranscrire</button><button class="link" id="tEdit">Modifier</button></div>
@@ -186,7 +186,7 @@
         <p class="sub hint" id="tHint" hidden>Cliquez dans le texte pour le corriger. Une ligne vidée est retirée.</p>
         <ol class="segs" id="mSegs"></ol>
         <div class="text none" id="mText" hidden></div>
-        <div class="actions" id="tActs" hidden><button class="btn primary" id="tSave">Enregistrer</button><button class="btn" id="tCancel">Annuler</button></div>
+        <div class="actions" id="tActs" hidden><button class="btn primary" id="tSave" data-en="Save">Enregistrer</button><button class="btn" id="tCancel">Annuler</button></div>
       </article>
     </div>
   </section>
@@ -194,6 +194,7 @@
     <header class="head"><div class="grow"><p class="sub" id="wCount"></p><h1 id="wHead">Bienvenue dans Meeting AI</h1></div><button class="btn" id="wLater">Plus tard</button></header>
 
     <div class="wstep" data-step="1">
+      <div class="form wlang"><label for="wUi">Langue de l'appli</label><select id="wUi"><option value="fr">Français</option><option value="en">English</option></select></div>
       <p>Meeting AI enregistre vos réunions, les transcrit et rédige le compte-rendu. Tout se fait sur ce PC : rien n'est envoyé sur Internet, sauf le téléchargement des modèles d'IA, une seule fois.</p>
       <ol class="wlist">
         <li>Choisir votre micro et le son du PC.</li>
@@ -216,7 +217,7 @@
 
     <div class="wstep" data-step="3" hidden>
       <div class="wmodels">
-        <div class="wmodel"><div class="grow"><strong>Transcription</strong><p class="mstate" id="wms-asr" role="status"></p></div><div class="bar-track" id="wmb-asr" hidden><div class="bar-fill" id="wmf-asr"></div></div></div>
+        <div class="wmodel"><div class="grow"><strong data-en="Transcription">Transcription</strong><p class="mstate" id="wms-asr" role="status"></p></div><div class="bar-track" id="wmb-asr" hidden><div class="bar-fill" id="wmf-asr"></div></div></div>
         <div class="wmodel"><div class="grow"><strong>Compte-rendu</strong><p class="mstate" id="wms-llm" role="status"></p></div><div class="bar-track" id="wmb-llm" hidden><div class="bar-fill" id="wmf-llm"></div></div></div>
       </div>
       <p class="sub small">Les modèles viennent de Hugging Face. Vous pouvez fermer l'appli : le téléchargement reprendra où il s'est arrêté.</p>
@@ -243,7 +244,7 @@
     <h2 class="sect">Modèles d'IA</h2>
     <div class="cards">
       <div class="card" id="mc-asr">
-        <h3>Transcription</h3><p class="sub">Whisper large-v3-turbo, avec la détection de la voix.</p>
+        <h3 data-en="Transcription">Transcription</h3><p class="sub">Whisper large-v3-turbo, avec la détection de la voix.</p>
         <p class="mstate" id="ms-asr" role="status"></p>
         <div class="bar-track" id="mb-asr" hidden><div class="bar-fill" id="mf-asr"></div></div>
         <div class="actions"><button class="btn primary" id="md-asr">Télécharger</button><button class="btn" id="mx-asr" hidden>Annuler</button><button class="btn" id="mr-asr" hidden>Supprimer</button></div>
@@ -258,6 +259,13 @@
     <p class="sub small">Les modèles viennent de Hugging Face ; seul le fichier est demandé. Un téléchargement coupé reprend où il s'est arrêté.</p>
 
     <form id="setForm" novalidate>
+      <h2 class="sect">Langue</h2>
+      <div class="form">
+        <label for="sUi">Langue de l'appli</label><select id="sUi"><option value="fr">Français</option><option value="en">English</option></select>
+        <label for="sMinutes">Langue des comptes-rendus</label><select id="sMinutes"><option value="fr">Français</option><option value="en">English</option></select>
+      </div>
+      <p class="sub small">Les réunions déjà faites ne changent pas. La langue parlée se choisit plus bas, dans Transcription.</p>
+
       <h2 class="sect">Enregistrement</h2>
       <div class="form">
         <label for="sNameMe">Nom de votre piste</label><input type="text" id="sNameMe" autocomplete="off">
@@ -286,7 +294,7 @@
       <p class="notice" id="keysTaken" hidden></p>
       <p class="sub small">Ces rappels fonctionnent tant que Meeting AI est ouvert, même fenêtre fermée si la dernière case est cochée.</p>
 
-      <h2 class="sect">Transcription</h2>
+      <h2 class="sect" data-en="Transcription">Transcription</h2>
       <div class="form">
         <label for="sLanguage">Langue parlée</label><select id="sLanguage"></select>
         <label for="sMode">Après la réunion</label>
@@ -343,10 +351,11 @@
 <article id="paper" aria-hidden="true"></article>
 <div class="toasts" id="toasts" aria-live="polite"></div>
 <dialog id="ask"><h2 id="askTitle"></h2><p id="askText"></p><div class="actions end"><button class="btn" id="askNo"></button><button class="btn primary" id="askYes"></button></div></dialog>
-<dialog id="aboutDlg" aria-labelledby="aboutTitle"><h2 id="aboutTitle">Détails de la réunion</h2><label for="dLabel">Dossier</label><input type="text" id="dLabel" list="labels" maxlength="40" autocomplete="off" placeholder="Client, projet…"><label for="dTemplate">Modèle de compte-rendu</label><select id="dTemplate"></select><label for="dPeople">Participants, avec leur rôle</label><textarea id="dPeople" rows="4" maxlength="1000"></textarea><label for="dWords">Autres noms et mots à bien écrire</label><textarea id="dWords" rows="3" maxlength="1000"></textarea><label for="dNotes">Vos notes</label><textarea id="dNotes" rows="4" maxlength="4000"></textarea><p class="sub" id="dHint">Le modèle, les noms et les notes servent au prochain compte-rendu. La transcription ne change pas.</p><div class="actions end"><button class="btn" id="dCancel">Annuler</button><button class="btn" id="dRewrite">Enregistrer et refaire le compte-rendu</button><button class="btn primary" id="dSave">Enregistrer</button></div></dialog>
+<dialog id="aboutDlg" aria-labelledby="aboutTitle"><h2 id="aboutTitle">Détails de la réunion</h2><label for="dLabel">Dossier</label><input type="text" id="dLabel" list="labels" maxlength="40" autocomplete="off" placeholder="Client, projet…"><label for="dTemplate">Modèle de compte-rendu</label><select id="dTemplate"></select><label for="dPeople">Participants, avec leur rôle</label><textarea id="dPeople" rows="4" maxlength="1000"></textarea><label for="dWords">Autres noms et mots à bien écrire</label><textarea id="dWords" rows="3" maxlength="1000"></textarea><label for="dNotes">Vos notes</label><textarea id="dNotes" rows="4" maxlength="4000"></textarea><p class="sub" id="dHint">Le modèle, les noms et les notes servent au prochain compte-rendu. La transcription ne change pas.</p><div class="actions end"><button class="btn" id="dCancel">Annuler</button><button class="btn" id="dRewrite">Enregistrer et refaire le compte-rendu</button><button class="btn primary" id="dSave" data-en="Save">Enregistrer</button></div></dialog>
 <datalist id="labels"></datalist>
 <dialog id="nameDlg" aria-labelledby="nameTitle"><h2 id="nameTitle"></h2><label class="sub" for="nameInput" id="nameLabel"></label><input type="text" id="nameInput" autocomplete="off" spellcheck="false"><p class="sub" id="nameHint"></p><label class="check" id="nameKeepRow" hidden><input type="checkbox" id="nameKeep">Reconnaître cette voix dans les prochaines réunions</label><div class="actions end"><button class="btn" id="nameNo">Annuler</button><button class="btn primary" id="nameYes">Renommer</button></div></dialog>
 <script src="bridge.js"></script>
+<script src="lang.js"></script>
 <script src="markdown.js"></script>
 <script src="app.js"></script>
 </body>

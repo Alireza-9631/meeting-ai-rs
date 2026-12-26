@@ -11,8 +11,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use base64::Engine as _;
-use meetingai_core::config::{Get, PROMPT_PRESETS};
+use meetingai_core::config::{self, Get, PROMPT_PRESETS};
 use meetingai_core::editing::{self as e, EditError, MeetingView};
+use meetingai_core::lang::LANGS;
 use meetingai_core::{actions, calendar, library, paths, Session};
 use serde_json::{json, Value};
 use transcribe::voices::book;
@@ -119,6 +120,11 @@ pub const TEMPLATE_NAME_MAX: usize = 60;
 fn templates(settings: &Settings) -> Vec<(String, String)> {
     let read = |t: &Value| Some((t.get("name")?.as_str()?.to_string(), t.get("text")?.as_str()?.to_string()));
     settings.get("templates").and_then(Value::as_array).into_iter().flatten().filter_map(read).collect()
+}
+
+/// The app's own instructions, in the language of the minutes.
+fn presets() -> impl Iterator<Item = (&'static str, &'static str)> {
+    PROMPT_PRESETS.iter().enumerate().map(|(i, p)| (p.0, config::preset(i)))
 }
 
 /// The whole list from the page, checked: one name, one template.
@@ -598,7 +604,7 @@ impl Api {
             return Some(Default::default());
         }
         let own = templates(&self.engine.settings());
-        let all = PROMPT_PRESETS.iter().map(|(n, t)| (n.to_string(), t.to_string())).chain(own);
+        let all = presets().map(|(n, t)| (n.to_string(), t.to_string())).chain(own);
         all.into_iter().find(|t| t.0 == name)
     }
 
@@ -663,7 +669,7 @@ impl Api {
         let st = self.engine.settings();
         let me = |n: &str| n == st.str("name_me");
         // a name that says nothing of who it is
-        let nobody = new == st.str("name_others") || new.starts_with("Intervenant ");
+        let nobody = new == st.str("name_others") || ["Intervenant ", "Speaker "].iter().any(|p| new.starts_with(p));
         let voice = voice.filter(|v| remember && !nobody && v.seconds >= book::ENOUGH);
         self.engine.change_voices(|b| {
             b.unlearn(old, me(old), &s.id());
@@ -684,7 +690,7 @@ impl Api {
             "name_me": st.str("name_me"), "name_others": st.str("name_others"),
             "prompt": st.str("prompt"),
             "words": st.str("initial_prompt"),
-            "presets": PROMPT_PRESETS.iter().map(|(n, t)| json!({"name": n, "text": t})).collect::<Vec<_>>(),
+            "presets": presets().map(|(n, t)| json!({"name": n, "text": t})).collect::<Vec<_>>(),
             "templates": templates(&st).iter().map(|(n, t)| json!({"name": n, "text": t})).collect::<Vec<_>>(),
             "record_dir": paths::record_dir(st.str("record_dir")).to_string_lossy(),
             "output_dir": paths::output_dir(st.str("output_dir")).to_string_lossy(),
@@ -721,6 +727,10 @@ impl Api {
                 continue;
             }
             let checked = match k.as_str() {
+                "ui_language" | "minutes_language" => v
+                    .as_str()
+                    .filter(|l| LANGS.contains(l))
+                    .map(|l| (if k == "ui_language" { "ui_language" } else { "minutes_language" }, json!(l))),
                 "language" => v.as_str().filter(|l| LANGUAGES.contains(l)).map(|l| ("language", json!(l))),
                 "mode" => v.as_str().and_then(|m| MODES.iter().find(|x| x.0 == m)).map(|m| ("run_mode", json!(m.1))),
                 "name_me" | "name_others" => {
@@ -752,8 +762,20 @@ impl Api {
                 None => return refuse(k),
             }
         }
-        // the two tracks keep two names
         let cur = self.engine.settings();
+        // the names and the instruction never touched follow the language of
+        // the minutes; one just typed by the user stays
+        if changes.iter().any(|c| c.0 == "minutes_language") {
+            let mut next = cur.clone();
+            next.extend(changes.iter().map(|c| (c.0.to_string(), c.1.clone())));
+            config::follow_language(&mut next);
+            for k in ["name_me", "name_others", "prompt"] {
+                if !changes.iter().any(|c| c.0 == k) && next[k] != cur[k] {
+                    changes.push((k, next[k].clone()));
+                }
+            }
+        }
+        // the two tracks keep two names
         let after = |key: &str| {
             changes
                 .iter()

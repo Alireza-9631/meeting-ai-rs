@@ -10,6 +10,7 @@
 //! → the end of the pipe: stop
 //! ```
 
+use meetingai_core::lang::tr;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -64,7 +65,7 @@ impl Voices for Remote {
             const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x4000;
             cmd.creation_flags(CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS);
         }
-        let mut child = cmd.spawn().context("démarrage de meetingai-voices")?;
+        let mut child = cmd.spawn().context(tr("démarrage de meetingai-voices", "starting meetingai-voices"))?;
         let mut input = child.stdin.take().context("stdin")?;
         // written by a thread: a program that reads no more must not hold
         // a cancel back. Both threads end with the process.
@@ -109,11 +110,15 @@ impl Listen for Link {
                     if let Some(e) = v["error"].as_str() {
                         bail!("{e}");
                     }
-                    return Block::from_json(&v).ok_or_else(|| anyhow!("réponse de meetingai-voices illisible"));
+                    return Block::from_json(&v).ok_or_else(|| {
+                        anyhow!(tr("réponse de meetingai-voices illisible", "unreadable answer from meetingai-voices"))
+                    });
                 }
                 Err(RecvTimeoutError::Timeout) if stop() => bail!(Cancelled),
                 Err(RecvTimeoutError::Timeout) => {}
-                Err(RecvTimeoutError::Disconnected) => bail!("meetingai-voices s'est arrêté"),
+                Err(RecvTimeoutError::Disconnected) => {
+                    bail!(tr("meetingai-voices s'est arrêté", "meetingai-voices has stopped"))
+                }
             }
         }
     }

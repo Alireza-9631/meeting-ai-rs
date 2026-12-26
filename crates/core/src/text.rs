@@ -1,5 +1,6 @@
 //! Text layout and parsing, as the Python app does it.
 
+use crate::lang::english;
 use serde::{Deserialize, Serialize};
 
 /// One line of a transcript.
@@ -11,13 +12,14 @@ pub struct Segment {
     pub text: String,
 }
 
-/// `1.5 Mo`, as the Python app shows sizes.
+/// `1.5 Mo`, as the Python app shows sizes; `1.5 MB` in English.
 pub fn human_size(n: Option<u64>) -> String {
     let Some(n) = n else { return "—".into() };
     let mut v = n as f64;
-    for u in ["o", "Ko", "Mo", "Go"] {
-        if v < 1024.0 || u == "Go" {
-            return if u == "o" { format!("{v:.0} {u}") } else { format!("{v:.1} {u}") };
+    let units = if english() { ["B", "KB", "MB", "GB"] } else { ["o", "Ko", "Mo", "Go"] };
+    for (i, u) in units.into_iter().enumerate() {
+        if v < 1024.0 || i == 3 {
+            return if i == 0 { format!("{v:.0} {u}") } else { format!("{v:.1} {u}") };
         }
         v /= 1024.0;
     }

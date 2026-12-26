@@ -2,6 +2,7 @@
 //! a translation. Only the minutes are given, so what the user corrected in
 //! them is what gets sent.
 
+use meetingai_core::lang::{tr, writes_english};
 use std::sync::atomic::AtomicBool;
 
 use anyhow::{bail, Result};
@@ -12,6 +13,7 @@ use crate::{split, wrap, Llm, Run, SEED};
 pub enum Kind {
     Mail,
     Short,
+    French,
     English,
     Spanish,
     German,
@@ -23,6 +25,7 @@ impl Kind {
         Some(match name {
             "mail" => Self::Mail,
             "short" => Self::Short,
+            "fr" => Self::French,
             "en" => Self::English,
             "es" => Self::Spanish,
             "de" => Self::German,
@@ -33,16 +36,18 @@ impl Kind {
     /// Shown above the text.
     pub fn title(self) -> &'static str {
         match self {
-            Self::Mail => "E-mail de suivi",
-            Self::Short => "Résumé court",
-            Self::English => "Compte-rendu en anglais",
-            Self::Spanish => "Compte-rendu en espagnol",
-            Self::German => "Compte-rendu en allemand",
+            Self::Mail => tr("E-mail de suivi", "Follow-up e-mail"),
+            Self::Short => tr("Résumé court", "Short summary"),
+            Self::French => tr("Compte-rendu en français", "Minutes in French"),
+            Self::English => tr("Compte-rendu en anglais", "Minutes in English"),
+            Self::Spanish => tr("Compte-rendu en espagnol", "Minutes in Spanish"),
+            Self::German => tr("Compte-rendu en allemand", "Minutes in German"),
         }
     }
 
     fn language(self) -> Option<&'static str> {
         match self {
+            Self::French => Some("français"),
             Self::English => Some("anglais"),
             Self::Spanish => Some("espagnol"),
             Self::German => Some("allemand"),
@@ -53,7 +58,22 @@ impl Kind {
     fn instruction(self) -> String {
         const ONLY: &str = "Utilise uniquement ce qui est écrit dans le compte-rendu : n'ajoute aucun fait, nom, date \
                             ni engagement.";
+        const ONLY_EN: &str = "Use only what is written in the minutes: do not add any fact, name, date or commitment.";
         match self.language() {
+            None if writes_english() && self == Self::Mail => format!(
+                "Write the follow-up e-mail to send to the participants after this meeting, from its minutes. {ONLY_EN}\n\
+                 - First line: \"Subject:\" followed by a short subject.\n\
+                 - Then \"Hello everyone,\", one sentence of introduction, the decisions, then the actions as a list with \
+                 the owner and the deadline when they are given.\n\
+                 - End with \"Best regards,\" without a signature or a name.\n\
+                 - Professional and direct tone, 200 words at most, in English, without headings or tables.\n\
+                 Write only the e-mail."
+            ),
+            None if writes_english() => format!(
+                "Summarise these meeting minutes in English, in 5 sentences at most, in a single paragraph: \
+                 first the essential, then what is decided and what remains to be done. {ONLY_EN} \
+                 Write only the summary."
+            ),
             Some(l) => format!(
                 "Traduis ce compte-rendu de réunion en {l}. Traduis tout, titres et tableaux compris, sans rien résumer \
                  ni ajouter. Garde la même mise en forme Markdown, les noms propres et les chiffres. \
@@ -97,7 +117,7 @@ pub fn compose(
 ) -> Result<Text> {
     let minutes = minutes.replace("\"\"\"", "\"");
     if minutes.trim().is_empty() {
-        bail!("Aucun compte-rendu à utiliser.");
+        bail!(tr("Aucun compte-rendu à utiliser.", "No minutes to use."));
     }
     // a translation needs nothing else, and would copy the facts
     let facts = if facts.is_empty() || kind.language().is_some() { String::new() } else { format!("\n\n{facts}") };
@@ -110,7 +130,7 @@ pub fn compose(
         // text, 3 for what is written
         let room = left * 2 / 5;
         if room < 128 {
-            bail!("Contexte du modèle trop petit.");
+            bail!(tr("Contexte du modèle trop petit.", "The model's context is too small."));
         }
         let parts = split(&*run.llm, &minutes, room);
         let mut out = Vec::new();
@@ -124,7 +144,7 @@ pub fn compose(
     } else {
         const ANSWER: usize = 1024;
         if run.llm.count_tokens(&minutes) + ANSWER > left {
-            bail!("Compte-rendu trop long pour ce texte.");
+            bail!(tr("Compte-rendu trop long pour ce texte.", "The minutes are too long for this text."));
         }
         run.call(&wrap(&instruction, &minutes), ANSWER, None)?
     };

@@ -20,8 +20,9 @@ use crate::session::{sessions, Session};
 
 pub const ACTIONS: &str = "actions.json";
 
-const TASK: [&str; 8] = ["tache", "taches", "action", "actions", "task", "tasks", "todo", "etapes"];
-const WHO: [&str; 10] = [
+const TASK: [&str; 9] = ["tache", "taches", "action", "actions", "task", "tasks", "todo", "etapes", "steps"];
+const WHO: [&str; 11] = [
+    "who",
     "responsable",
     "responsables",
     "qui",
@@ -33,9 +34,15 @@ const WHO: [&str; 10] = [
     "owners",
     "responsible",
 ];
-const DUE: [&str; 8] = ["echeance", "echeances", "delai", "delais", "date", "quand", "deadline", "due"];
+const DUE: [&str; 10] =
+    ["echeance", "echeances", "delai", "delais", "date", "quand", "deadline", "deadlines", "due", "when"];
 /// Cells that say nothing.
-const EMPTY: [&str; 9] = [
+const EMPTY: [&str; 14] = [
+    "not specified",
+    "unspecified",
+    "not defined",
+    "none",
+    "n a",
     "",
     "non precise",
     "non precisee",

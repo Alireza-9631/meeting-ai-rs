@@ -1,5 +1,6 @@
 //! Writing the minutes of a meeting folder, as the Python app's step 3.
 
+use meetingai_core::lang::{tr, w};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -41,7 +42,7 @@ pub fn summarize_session(
     on_event: &mut dyn FnMut(Event),
 ) -> Result<Saved> {
     let opts = &Options { about: About::of(s, vocabulary), ..opts.clone() };
-    let Some((text, _)) = s.transcript() else { bail!("Aucun texte à analyser.") };
+    let Some((text, _)) = s.transcript() else { bail!(tr("Aucun texte à analyser.", "No text to analyse.")) };
     s.update([("active", json!("llm"))]);
     // the meeting's own template, or the usual one
     let prompt = Some(s.template().1).filter(|t| !t.trim().is_empty()).unwrap_or(prompt).to_string();
@@ -57,7 +58,10 @@ pub fn summarize_session(
     };
     let kept_edit = keep_edited(&s.folder)?;
     if !s.save_minutes(&format!("{}\n", minutes.text), minutes.truncated) {
-        bail!("Compte-rendu non enregistré dans le dossier de la réunion.");
+        bail!(tr(
+            "Compte-rendu non enregistré dans le dossier de la réunion.",
+            "Minutes not saved in the meeting's folder."
+        ));
     }
     s.update([("state", json!("summarized")), ("active", Value::Null)]);
     let mut exports = Vec::new();
@@ -93,8 +97,11 @@ fn export(
     let mut out = vec![dir.join(write_new(dir, &format!("{base}_minutes.txt"), minutes)?)];
     if md {
         let page = format!(
-            "# Compte-rendu de réunion\n\n**Date :** {}  \n**LLM :** {model}\n\n---\n\n{minutes}\n\n---\n\n## Transcription\n\n```\n{transcript}```\n",
-            ts.replace('_', " ")
+            "# {}\n\n**Date{colon}** {}  \n**LLM{colon}** {model}\n\n---\n\n{minutes}\n\n---\n\n## {}\n\n```\n{transcript}```\n",
+            w("Compte-rendu de réunion", "Meeting minutes"),
+            ts.replace('_', " "),
+            w("Transcription", "Transcript"),
+            colon = w(" :", ":"),
         );
         out.push(dir.join(write_new(dir, &format!("{base}_minutes.md"), &page)?));
     }

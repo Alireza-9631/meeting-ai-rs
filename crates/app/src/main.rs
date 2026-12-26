@@ -6,6 +6,7 @@ use meetingai::backends;
 use meetingai::desk;
 use meetingai::updates::AppUpdates;
 use meetingai::VERSION;
+use meetingai_core::lang::tr;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -31,7 +32,7 @@ impl Host for Window {
             .dialog()
             .file()
             .add_filter("Audio", &meetingai_core::session::AUDIO_EXT)
-            .add_filter("Tous les fichiers", &["*"])
+            .add_filter(tr("Tous les fichiers", "All files"), &["*"])
             .blocking_pick_file()
             .and_then(|f| f.into_path().ok())
     }
@@ -40,14 +41,14 @@ impl Host for Window {
         self.app
             .dialog()
             .file()
-            .set_title("Choisir un calendrier")
-            .add_filter("Calendrier", &["ics"])
+            .set_title(tr("Choisir un calendrier", "Choose a calendar"))
+            .add_filter(tr("Calendrier", "Calendar"), &["ics"])
             .blocking_pick_file()
             .and_then(|f| f.into_path().ok())
     }
 
     fn pick_folder(&self, start: &Path) -> Option<PathBuf> {
-        let mut d = self.app.dialog().file().set_title("Choisir un dossier");
+        let mut d = self.app.dialog().file().set_title(tr("Choisir un dossier", "Choose a folder"));
         if start.is_dir() {
             d = d.set_directory(start);
         }
@@ -55,7 +56,12 @@ impl Host for Window {
     }
 
     fn save_word(&self, start: &Path, name: &str) -> Option<PathBuf> {
-        let mut d = self.app.dialog().file().set_title("Exporter en Word").add_filter("Document Word", &["docx"]);
+        let mut d = self
+            .app
+            .dialog()
+            .file()
+            .set_title(tr("Exporter en Word", "Export to Word"))
+            .add_filter(tr("Document Word", "Word document"), &["docx"]);
         if start.is_dir() {
             d = d.set_directory(start);
         }
@@ -63,7 +69,12 @@ impl Host for Window {
     }
 
     fn save_pdf(&self, start: &Path, name: &str) -> Option<PathBuf> {
-        let mut d = self.app.dialog().file().set_title("Exporter en PDF").add_filter("Document PDF", &["pdf"]);
+        let mut d = self
+            .app
+            .dialog()
+            .file()
+            .set_title(tr("Exporter en PDF", "Export to PDF"))
+            .add_filter(tr("Document PDF", "PDF document"), &["pdf"]);
         if start.is_dir() {
             d = d.set_directory(start);
         }
@@ -161,7 +172,12 @@ fn main() {
     let exe = std::env::current_exe().unwrap_or_default();
     let app_dir = exe.parent().map(PathBuf::from).unwrap_or_default();
     let config_file = paths::config_file();
-    let (settings, _) = config::load(&config_file);
+    // a first launch speaks the language of Windows; then it is a setting
+    let settings = if config_file.exists() {
+        config::load(&config_file).0
+    } else {
+        config::first(meetingai_core::lang::of_windows())
+    };
 
     tauri::Builder::default()
         // a second start shows the open window instead

@@ -1,5 +1,7 @@
 //! Transcribing a meeting folder, as the Python app's `do_asr`.
 
+use meetingai_core::lang::{tr, w};
+use meetingai_core::t;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -91,7 +93,7 @@ pub fn transcribe_voices(
 ) -> Result<Saved> {
     let tracks = s.audio();
     if !tracks.any() {
-        bail!("Aucun enregistrement disponible dans cette réunion.");
+        bail!(tr("Aucun enregistrement disponible dans cette réunion.", "No recording available in this meeting."));
     }
     s.update([("active", json!("asr"))]);
     let r = run(&tracks, asr, vad, voices, opts, ctl, on_event);
@@ -112,7 +114,10 @@ pub fn transcribe_voices(
     }
     let kept_edit = keep_edited(&s.folder)?;
     if !s.save_transcript(&text, &serde_json::to_value(&merged)?) {
-        bail!("Transcription non enregistrée dans le dossier de la réunion.");
+        bail!(tr(
+            "Transcription non enregistrée dans le dossier de la réunion.",
+            "Transcript not saved in the meeting's folder."
+        ));
     }
     // the names in the transcript are new: so are their voices
     if let Err(e) = book::keep_heard(&s.folder, &voices) {
@@ -144,7 +149,7 @@ fn run(
         if ctl.cancelled() {
             bail!(Cancelled);
         }
-        let p = audio::decode_16k_mono(path).with_context(|| format!("Lecture de {}", name(path)))?;
+        let p = audio::decode_16k_mono(path).with_context(|| t!("Lecture de {}", "Reading {}", name(path)))?;
         pcm.push((key, p));
     }
     let echo_s = remove_echo(&mut pcm, ctl, on_event)?;
@@ -185,7 +190,7 @@ fn run(
                 if !w.is_finished() {
                     on_event(Event::Voices);
                 }
-                match w.join().unwrap_or_else(|_| Err(anyhow!("arrêt inattendu"))) {
+                match w.join().unwrap_or_else(|_| Err(anyhow!(tr("arrêt inattendu", "stopped unexpectedly")))) {
                     Ok(v) => v,
                     Err(e) if e.is::<Cancelled>() => return Err(e),
                     // the text is worth more than the names
@@ -204,7 +209,7 @@ fn run(
         let mut keep = book::Heard::new();
         for (((key, speaker, pieces), who), known) in heard.into_iter().zip(who).zip(known) {
             // people around the mic, when there are others on the PC too
-            let suffix = if key == "mic" && !spk.is_empty() { ROOM } else { "" };
+            let suffix = if key == "mic" && !spk.is_empty() { w(ROOM, " (room)") } else { "" };
             let names = Names { alone: speaker, suffix, known: &known };
             let named = name_lines(&pieces, &who.turns, opts.gap, &names, numbered + 1);
             numbered += named.numbered;

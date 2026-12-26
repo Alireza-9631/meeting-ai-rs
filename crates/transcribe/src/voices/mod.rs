@@ -9,6 +9,7 @@
 //! The blocks do not depend on each other: several are worked on at once,
 //! and the helper of [`crate::ahead`] does them during the recording.
 
+use meetingai_core::lang::{tr, w};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
@@ -126,7 +127,9 @@ pub(crate) fn listen(
         let all: Vec<_> = (0..threads.max(1).min(parts.len())).map(|_| s.spawn(work)).collect();
         let mut r = Ok(());
         for w in all {
-            r = r.and(w.join().unwrap_or_else(|_| Err(anyhow!("séparation des voix interrompue"))));
+            r = r.and(w.join().unwrap_or_else(|_| {
+                Err(anyhow!(tr("séparation des voix interrompue", "telling the voices apart was interrupted")))
+            }));
         }
         r
     })
@@ -268,7 +271,7 @@ pub(crate) fn name_lines(pieces: &[Piece], turns: &[Turn], gap: f64, names: &Nam
         .map(|&v| {
             let name = known(v).unwrap_or_else(|| {
                 numbered += 1;
-                format!("Intervenant {}{}", first + numbered - 1, names.suffix)
+                format!("{} {}{}", w("Intervenant", "Speaker"), first + numbered - 1, names.suffix)
             });
             (name, v)
         })

@@ -38,8 +38,19 @@ SignedUninstaller=yes
 #endif
 
 [Languages]
-Name: "fr"; MessagesFile: "compiler:Languages\French.isl"
+; la première sert aux Windows qui ne sont ni en français ni en anglais
 Name: "en"; MessagesFile: "compiler:Default.isl"
+Name: "fr"; MessagesFile: "compiler:Languages\French.isl"
+
+[CustomMessages]
+fr.NoDriver=Meeting AI a besoin d'une carte graphique NVIDIA (RTX 20, GTX 16 ou plus récente) et de son pilote.%nAucun pilote NVIDIA n'a été trouvé sur ce PC.
+en.NoDriver=Meeting AI needs an NVIDIA graphics card (RTX 20, GTX 16 or newer) and its driver.%nNo NVIDIA driver was found on this PC.
+fr.OldDriver=Le pilote NVIDIA de ce PC est trop ancien (version %1).%nInstallez la version %2 ou plus récente depuis le site de NVIDIA, puis relancez.
+en.OldDriver=The NVIDIA driver of this PC is too old (version %1).%nInstall version %2 or newer from the NVIDIA website, then start again.
+fr.NoWebView=Meeting AI a besoin de Microsoft Edge WebView2, absent de ce PC.%nInstallez-le depuis le site de Microsoft, puis relancez.
+en.NoWebView=Meeting AI needs Microsoft Edge WebView2, which is not on this PC.%nInstall it from the Microsoft website, then start again.
+fr.Kept=Vos réunions sont conservées dans :%n%1
+en.Kept=Your meetings are kept in:%n%1
 
 [Tasks]
 Name: "desktop"; Description: "{cm:CreateDesktopIcon}"
@@ -116,21 +127,18 @@ begin
   D := NvidiaDriver;
   if D = 0 then
   begin
-    SuppressibleMsgBox('Meeting AI a besoin d''une carte graphique NVIDIA (RTX 20, GTX 16 ou plus récente) et de son pilote.'
-      + #13#10 + 'Aucun pilote NVIDIA n''a été trouvé sur ce PC.', mbError, MB_OK, IDOK);
+    SuppressibleMsgBox(CustomMessage('NoDriver'), mbError, MB_OK, IDOK);
     Result := False;
   end
   else if D < NeedDriver then
   begin
-    SuppressibleMsgBox('Le pilote NVIDIA de ce PC est trop ancien (version ' + IntToStr(D) + ').'
-      + #13#10 + 'Installez la version ' + IntToStr(NeedDriver) + ' ou plus récente depuis le site de NVIDIA, puis relancez.',
+    SuppressibleMsgBox(FmtMessage(CustomMessage('OldDriver'), [IntToStr(D), IntToStr(NeedDriver)]),
       mbError, MB_OK, IDOK);
     Result := False;
   end
   else if not HasWebView2 then
   begin
-    SuppressibleMsgBox('Meeting AI a besoin de Microsoft Edge WebView2, absent de ce PC.'
-      + #13#10 + 'Installez-le depuis le site de Microsoft, puis relancez.', mbError, MB_OK, IDOK);
+    SuppressibleMsgBox(CustomMessage('NoWebView'), mbError, MB_OK, IDOK);
     Result := False;
   end;
 end;
@@ -147,6 +155,5 @@ end;
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if (CurUninstallStep = usPostUninstall) and not UninstallSilent then
-    MsgBox('Vos réunions sont conservées dans :' + #13#10
-      + GetEnv('USERPROFILE') + '\MeetingAI', mbInformation, MB_OK);
+    MsgBox(FmtMessage(CustomMessage('Kept'), [GetEnv('USERPROFILE') + '\MeetingAI']), mbInformation, MB_OK);
 end;

@@ -1220,6 +1220,31 @@ is in `crates/app/src/desk.rs`.
 - The README screenshot is the real page with made-up data, its texts translated by
   hand; the caption says so. The app has no English interface.
 
+## 45. English interface (26 December)
+
+- Two settings, French or English: `ui_language` (page, messages, notifications,
+  menu near the clock) and `minutes_language` (minutes, headings, exports,
+  « Intervenant 1 » or "Speaker 1", e-mails). The spoken language stays a third one,
+  for Whisper. A meeting in English can so have French minutes, and the reverse.
+- An existing installation stays in French. A first launch follows Windows: French on
+  a French Windows, else English. The assistant's first screen has the choice too.
+- The names Moi / Autres and the instruction follow the language of the minutes unless
+  the user changed them.
+- French stays in the code with its English beside it (`tr`, `t!`, `w` in
+  `core/src/lang.rs`); the page has a table, `ui/lang.js`, keyed by the French text.
+  Tests refuse a text that has only one language. The language is one for the whole
+  program, so tests in English have their own file (`tests/english.rs`).
+- Kept as they are: names on disk and in `config.json` (shared with the Python app),
+  the log, and the prompts of questions, which answer in the question's language.
+- Found with the real models, on a made-up conversation read by a Windows voice: with
+  the spoken language left on French, Whisper half translates English into French. So
+  English chosen in the assistant also sets the spoken language to automatic detection,
+  as on an English Windows. Then all 11 turns were right but for a missing comma, which
+  made "We approve the stand, Mark" a "stand mark" in the minutes.
+- A changed language reloads the page. Asking the engine for `state` empties the event
+  queue: a test script that calls it takes the page's answers away.
+- The installer speaks both; English for any Windows that is not in French.
+
 ## Still open (from the roadmap)
 
 - Minimum PC (GPU VRAM, RAM) — from the Windows numbers above (8 GB reference).

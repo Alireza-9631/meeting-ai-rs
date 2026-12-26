@@ -13,6 +13,7 @@
 //! - A watchdog keeps the PC awake, stops cleanly before the disk is full,
 //!   and stops after `autostop_min` minutes if set.
 
+use meetingai_core::t;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -164,7 +165,14 @@ impl std::fmt::Display for StartError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::DiskFull(_) => write!(f, "espace disque insuffisant"),
-            Self::NoDevice(a, b) => write!(f, "aucun périphérique ne s'ouvre (Autres : {a} ; Moi : {b})"),
+            Self::NoDevice(a, b) => write!(
+                f,
+                "{}",
+                t!(
+                    "aucun périphérique ne s'ouvre (Autres : {a} ; Moi : {b})",
+                    "no device opens (Others: {a}; Me: {b})"
+                )
+            ),
             Self::Io(e) => write!(f, "{e:#}"),
         }
     }

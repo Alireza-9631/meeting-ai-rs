@@ -123,6 +123,8 @@ Second list, chosen with the user on 24 December, in this order:
 - [x] **F21. Record while the last meeting is processed**: that one waits, then
   goes on by itself.
   F20 and F21: done on 24 December (decisions.md section 39). Published in 0.3.0.
+- [x] **F22. English interface**, and minutes in English: done on 26 December
+  (decisions.md section 45). Not published yet.
 
 Left out: live text during the meeting (keeps the graphics card busy during
 calls), cloud or a bot that joins calls (everything stays on the PC).
@@ -189,3 +191,5 @@ To check with the installed app:
 - [ ] **B16. « Ouvrir au démarrage de Windows »** (F20): tick it and restart the PC.
 - [ ] **B17. Backup to a real external drive** (F18), and « Restaurer » from it.
 - [ ] **B18. Chapters and preparation** (F15, F16) on real meetings of an hour or more.
+- [ ] **B19. A real meeting in English** (F22), with « Langue parlée » on English or
+  automatic detection: only a made-up conversation, read by one Windows voice, was tried.

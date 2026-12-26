@@ -4,6 +4,7 @@
 //! "Autres" opens an OUTPUT device for capture: that is loopback, what the
 //! PC plays. It sends nothing while the PC is silent; the recorder pads.
 
+use meetingai_core::t;
 use std::collections::VecDeque;
 
 use anyhow::{anyhow, bail, Result};
@@ -83,7 +84,7 @@ impl Wasapi {
                 return Ok(all.into_iter().nth(d).unwrap());
             }
             // the chosen device is gone: do not record from another one
-            bail!("périphérique absent : {}", self.name);
+            bail!(t!("périphérique absent : {}", "device missing: {}", self.name));
         }
         Ok(en.get_default_device(dir)?)
     }

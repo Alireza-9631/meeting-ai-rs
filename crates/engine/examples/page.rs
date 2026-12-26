@@ -207,7 +207,8 @@ fn main() {
     let import = a.get(1).map(PathBuf::from);
     let ui = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui");
     let dir = tempfile::tempdir().unwrap();
-    let mut s = meetingai_core::config::defaults();
+    // MEETINGAI_DEMO_LANG=en: a first launch on an English Windows
+    let mut s = meetingai_core::config::first(&std::env::var("MEETINGAI_DEMO_LANG").unwrap_or("fr".into()));
     s.insert("record_dir".into(), json!(dir.path().join("rec").to_string_lossy()));
     s.insert("output_dir".into(), json!(dir.path().join("out").to_string_lossy()));
     let llm_file = dir.path().join("models/llm").join(MODEL_SIZES[2].0);

@@ -6,6 +6,7 @@ use std::fmt::Write as _;
 use std::io::{Cursor, Write as _};
 
 use anyhow::Result;
+use meetingai_core::lang;
 use meetingai_core::text::Segment;
 use serde_json::Value;
 use zip::write::SimpleFileOptions;
@@ -197,10 +198,11 @@ fn clock(s: f64) -> String {
 }
 
 fn styles() -> String {
+    let lang = lang::w("fr-FR", "en-GB");
     let mut out = format!(
         "{HEAD}<w:styles xmlns:w=\"{NS}\"><w:docDefaults><w:rPrDefault><w:rPr>\
          <w:rFonts w:ascii=\"Calibri\" w:hAnsi=\"Calibri\" w:eastAsia=\"Calibri\" w:cs=\"Calibri\"/>\
-         <w:sz w:val=\"22\"/><w:szCs w:val=\"22\"/><w:lang w:val=\"fr-FR\"/></w:rPr></w:rPrDefault>\
+         <w:sz w:val=\"22\"/><w:szCs w:val=\"22\"/><w:lang w:val=\"{lang}\"/></w:rPr></w:rPrDefault>\
          <w:pPrDefault><w:pPr><w:spacing w:after=\"120\" w:line=\"264\" w:lineRule=\"auto\"/></w:pPr></w:pPrDefault>\
          </w:docDefaults><w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/></w:style>"
     );
@@ -260,11 +262,11 @@ pub fn docx(p: &Page) -> Result<Vec<u8>> {
         d.body += &para(&style("Subtitle"), &run(p.about, ""));
     }
     if !p.minutes.is_empty() {
-        d.body += &para(&style("Heading1"), &run("Compte-rendu", ""));
+        d.body += &para(&style("Heading1"), &run(lang::w("Compte-rendu", "Minutes"), ""));
         p.minutes.iter().for_each(|b| d.block(b));
     }
     if !p.lines.is_empty() {
-        d.body += &para(&style("Heading1"), &run("Transcription", ""));
+        d.body += &para(&style("Heading1"), &run(lang::w("Transcription", "Transcript"), ""));
         for l in p.lines {
             let at = run(&format!("{}  ", clock(l.start)), "<w:color w:val=\"5F6B68\"/>");
             let who = run(&format!("{} : ", l.speaker), "<w:b/>");
@@ -320,7 +322,7 @@ pub fn file_name(title: &str) -> String {
     let bad = |c: char| c.is_control() || r#"<>:"/\|?*"#.contains(c);
     let t: String = title.chars().map(|c| if bad(c) { '-' } else { c }).take(100).collect();
     // never empty or a reserved name (CON…): the start is ours
-    format!("Compte-rendu - {}.docx", t.trim().trim_end_matches('.'))
+    format!("{} - {}.docx", lang::w("Compte-rendu", "Minutes"), t.trim().trim_end_matches('.'))
 }
 
 #[cfg(test)]

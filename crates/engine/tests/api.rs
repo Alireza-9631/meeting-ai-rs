@@ -541,7 +541,7 @@ fn a_text_is_made_from_the_minutes_and_nothing_is_saved() {
     assert_eq!((&d["id"], &d["question"], &d["times"]), (&json!(id), &json!("E-mail de suivi"), &json!({})));
     assert!(!d["text"].as_str().unwrap().is_empty());
     assert_eq!(["session.json", "transcript.json", "minutes.json"].map(read), before);
-    for bad in [json!([id, "fr"]), json!(["nope", "mail"]), json!([id]), json!([])] {
+    for bad in [json!([id, "it"]), json!(["nope", "mail"]), json!([id]), json!([])] {
         assert_eq!(r.call("compose", bad), json!(false));
         assert_eq!(r.e().phase(), Phase::Idle);
     }

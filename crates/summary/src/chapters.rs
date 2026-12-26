@@ -1,6 +1,7 @@
 //! A long meeting cut by subject: the model gives the line where each
 //! chapter begins and a short title.
 
+use meetingai_core::lang::{tr, writes_english};
 use std::sync::atomic::AtomicBool;
 
 use anyhow::{bail, Result};
@@ -27,6 +28,22 @@ pub struct Chapter {
 /// The rules come again after the text: a small model forgets them on the
 /// way, and copies lines instead of writing titles.
 fn prompt(count: usize, part: bool, text: &str) -> String {
+    if writes_english() {
+        let what = if part { "a PART" } else { "the transcript" };
+        let rules = format!(
+            "Write one line per chapter, and nothing else: the number of its first line in square brackets, then a \
+             title that you write. Example:\n[1] Opening and agenda\n[48] Late deliveries\n\n\
+             - About {count} chapters, in order; the first one starts at the first line.\n\
+             - Title: 2 to 7 words in English, the precise subject being discussed. Never copy a sentence that was \
+             said, nor the name of the person speaking.\n\
+             - Do not invent anything."
+        );
+        let first = format!(
+            "Here is {what} of a meeting, one numbered line for each time someone speaks. Divide it into chapters, one \
+             per subject.\n\n{rules}"
+        );
+        return format!("{}\n\nNow divide this meeting into chapters.\n{rules}", wrap(&first, text));
+    }
     let what = if part { "une PARTIE" } else { "la transcription" };
     let rules = format!(
         "Écris une ligne par chapitre, et rien d'autre : le numéro de sa première ligne entre crochets, puis un titre \
@@ -59,7 +76,7 @@ pub fn chapters(
     run.llm.set_seed(SEED);
     let room = run.llm.context_limit().saturating_sub(ANSWER + run.llm.count_tokens(&prompt(99, true, "")) + 64);
     if segs.len() < 2 || room < 128 {
-        bail!("Réunion trop courte pour des chapitres.");
+        bail!(tr("Réunion trop courte pour des chapitres.", "The meeting is too short for chapters."));
     }
     let length = segs[segs.len() - 1].end - segs[0].start;
     // one for about 3 minutes: with fewer, subjects are joined
@@ -76,7 +93,7 @@ pub fn chapters(
     found.retain(|(n, title)| !copied(title, *n, segs));
     let out = tidy(found, segs);
     if out.len() < 2 {
-        bail!("Un seul sujet trouvé : pas de chapitres.");
+        bail!(tr("Un seul sujet trouvé : pas de chapitres.", "Only one subject found: no chapters."));
     }
     Ok(out)
 }

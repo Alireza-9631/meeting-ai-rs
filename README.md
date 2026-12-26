@@ -14,8 +14,7 @@
 
 ![A meeting in Meeting AI: minutes, chapters and transcript](docs/images/meeting.png)
 
-*Made-up meeting. The screen is translated into English for this page: the app itself
-is in French for now.*
+*A made-up meeting, in the English interface.*
 
 Meeting AI is a Windows app written in Rust. It records your microphone and the
 sound of the PC as two separate tracks, so it works with Teams, Zoom, Meet or
@@ -24,7 +23,8 @@ call. When you stop, it transcribes the meeting, tells the voices apart and
 writes the minutes with AI models that run on your NVIDIA graphics card: no
 account, no subscription, no cloud service.
 
-**The app's interface is in French.** It is a beta: check the minutes before you
+**The app is in English and in French.** The language of the screen and the language
+of the minutes are two separate settings. It is a beta: check the minutes before you
 send them.
 
 ## What it does
@@ -102,7 +102,7 @@ need to download them.
 
 ## Known limits
 
-- Windows and NVIDIA only, with a French interface.
+- Windows and NVIDIA only.
 - Voices can be mixed up when people talk at the same time, sound alike or are
   far from the microphone. Speaking time depends on this too.
 - AI makes mistakes: in our test meeting, some tasks went to the wrong person.
@@ -137,7 +137,7 @@ puis laissez l'appli télécharger ses modèles (environ 6,6 Go) au premier
 démarrage. L'installateur n'étant pas signé, Windows peut afficher un
 avertissement.
 
-C'est une version bêta : relisez le compte-rendu avant de l'envoyer, et demandez
+L'appli existe en français et en anglais. C'est une version bêta : relisez le compte-rendu avant de l'envoyer, et demandez
 l'accord des participants avant d'enregistrer.
 
 Licence : logiciel libre sous [AGPL 3](LICENSE), gratuit à la maison et au travail.

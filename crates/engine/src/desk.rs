@@ -2,6 +2,8 @@
 //! (shown by Windows), the shortcuts, and the reminder that a call has
 //! started without a recording. The window side is `crates/app/src/desk.rs`.
 
+use meetingai_core::lang::tr;
+use meetingai_core::t;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
@@ -82,10 +84,16 @@ impl Engine {
                     return;
                 }
                 if let Some(title) = self.start_now() {
-                    let name = if title.is_empty() { String::new() } else { format!("« {title} ». ") };
-                    say("Enregistrement commencé", &format!("{name}Prévenez les participants."));
+                    let name = if title.is_empty() { String::new() } else { t!("« {title} ». ", "“{title}”. ") };
+                    say(
+                        tr("Enregistrement commencé", "Recording started"),
+                        &t!("{name}Prévenez les participants.", "{name}Tell the participants."),
+                    );
                 } else {
-                    say("L'enregistrement n'a pas commencé", "Ouvrez Meeting AI pour voir pourquoi.");
+                    say(
+                        tr("L'enregistrement n'a pas commencé", "The recording did not start"),
+                        tr("Ouvrez Meeting AI pour voir pourquoi.", "Open Meeting AI to see why."),
+                    );
                 }
             }
             (Press::Record, Phase::Recording) => {
@@ -99,9 +107,15 @@ impl Engine {
             (Press::Mark, _) => match self.mark() {
                 Some(at) => {
                     let at = at as u64;
-                    say("Moment marqué", &format!("à {:02}:{:02}:{:02}", at / 3600, at / 60 % 60, at % 60))
+                    say(
+                        tr("Moment marqué", "Moment marked"),
+                        &t!("à {:02}:{:02}:{:02}", "at {:02}:{:02}:{:02}", at / 3600, at / 60 % 60, at % 60),
+                    )
                 }
-                None => say("Moment non marqué", "Aucun enregistrement n'est en cours."),
+                None => say(
+                    tr("Moment non marqué", "Moment not marked"),
+                    tr("Aucun enregistrement n'est en cours.", "No recording is in progress."),
+                ),
             },
             (Press::Pause, Phase::Recording) => self.pause(),
             (Press::Pause, _) => {}
@@ -137,13 +151,19 @@ impl Engine {
         let Some(app) = calls.seen(now, programs, phase) else { return };
         drop(calls);
         self.show(Notice {
-            title: format!("{app} utilise votre micro"),
-            text: "Enregistrer cette réunion ? Prévenez les participants.".into(),
+            title: t!("{app} utilise votre micro", "{app} is using your microphone"),
+            text: tr(
+                "Enregistrer cette réunion ? Prévenez les participants.",
+                "Record this meeting? Tell the participants.",
+            )
+            .into(),
             meeting: None,
             offer: true,
         });
     }
 }
+
+const BROWSER: &str = "Votre navigateur";
 
 /// The programs people call with, in lower case, and their names.
 const CALL_APPS: [(&str, &str); 22] = [
@@ -163,18 +183,19 @@ const CALL_APPS: [(&str, &str); 22] = [
     ("signal.exe", "Signal"),
     ("telegram.exe", "Telegram"),
     // Google Meet and the web versions of the others
-    ("chrome.exe", "Votre navigateur"),
-    ("msedge.exe", "Votre navigateur"),
-    ("firefox.exe", "Votre navigateur"),
-    ("brave.exe", "Votre navigateur"),
-    ("opera.exe", "Votre navigateur"),
-    ("vivaldi.exe", "Votre navigateur"),
-    ("arc.exe", "Votre navigateur"),
+    ("chrome.exe", BROWSER),
+    ("msedge.exe", BROWSER),
+    ("firefox.exe", BROWSER),
+    ("brave.exe", BROWSER),
+    ("opera.exe", BROWSER),
+    ("vivaldi.exe", BROWSER),
+    ("arc.exe", BROWSER),
 ];
 
 fn call_app(program: &str) -> Option<&'static str> {
     let p = program.to_lowercase();
-    CALL_APPS.iter().find(|a| a.0 == p).map(|a| a.1)
+    let name = CALL_APPS.iter().find(|a| a.0 == p)?.1;
+    Some(if name == BROWSER { tr(BROWSER, "Your browser") } else { name })
 }
 
 /// The microphone must be held this long: not a test of the settings, nor a

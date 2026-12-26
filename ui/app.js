@@ -2,6 +2,7 @@
 // Règle de sécurité : aucun HTML n'est construit à partir d'une chaîne.
 // Titres, transcriptions et comptes-rendus passent toujours par textContent.
 (() => {
+  const { t: tr, many } = Lang;
   const $ = id => document.getElementById(id);
   const BARS = 40;
   const S = { page: "home", phase: "idle", meetings: [], meeting: null,
@@ -33,7 +34,7 @@
       return await api[name](...args);
     } catch (e) {
       console.error(name, e);
-      if (name !== "poll") toast("Cette action a échoué. Réessayez.", "err");
+      if (name !== "poll") toast(tr("Cette action a échoué. Réessayez."), "err");
       return null;
     }
   }
@@ -68,10 +69,10 @@
       return;
     }
     const asr = q.startsWith("①");
-    ask(asr ? "Enregistrement terminé" : "Transcription terminée",
-        asr ? "Lancer la transcription maintenant ?"
-            : "Rédiger le compte-rendu maintenant ?",
-        asr ? "Transcrire" : "Rédiger", "Plus tard", gateAnswer);
+    ask(asr ? tr("Enregistrement terminé") : tr("Transcription terminée"),
+        asr ? tr("Lancer la transcription maintenant ?")
+            : tr("Rédiger le compte-rendu maintenant ?"),
+        asr ? tr("Transcrire") : tr("Rédiger"), tr("Plus tard"), gateAnswer);
   }
   function gateAnswer(v) {
     if (v === undefined) return;
@@ -82,14 +83,14 @@
   // ---------------------------------------------------------- navigation
   function go(page, sure) {
     if (S.page === "settings" && page !== "settings" && !sure && setDirty()) {
-      return ask("Abandonner les modifications ?",
-        "Les réglages modifiés ne sont pas enregistrés.", "Abandonner", "Continuer",
+      return ask(tr("Abandonner les modifications ?"),
+        tr("Les réglages modifiés ne sont pas enregistrés."), tr("Abandonner"), tr("Continuer"),
         ok => { if (ok) go(page, true); });
     }
     if (S.page === "meeting" && page !== "meeting") {
       if (!sure && dirty()) {
-        return ask("Abandonner les modifications ?",
-          "Le texte modifié n'est pas enregistré.", "Abandonner", "Continuer",
+        return ask(tr("Abandonner les modifications ?"),
+          tr("Le texte modifié n'est pas enregistré."), tr("Abandonner"), tr("Continuer"),
           ok => { if (ok) go(page, true); });
       }
       E.text = E.summary = false;
@@ -113,23 +114,25 @@
   const TAGS = { recorded: "À transcrire", transcribed: "À résumer",
                  summarized: "Compte-rendu prêt", interrupted: "À reprendre",
                  working: "En cours", recording: "En cours" };
-  const when = ts => {
+  const locale = () => Lang.code() === "en" ? "en-GB" : "fr-FR";
+  const DAY = { weekday: "long", day: "numeric", month: "long", year: "numeric" };
+  const HOUR = { hour: "2-digit", minute: "2-digit" };
+  // only: {} for the day alone
+  const when = (ts, only = HOUR) => {
     const m = /^(\d{4})-(\d\d)-(\d\d)_(\d\d)-(\d\d)/.exec(ts);
     if (!m) return ts;
-    return new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5]).toLocaleString("fr-FR",
-      { weekday: "long", day: "numeric", month: "long", year: "numeric",
-        hour: "2-digit", minute: "2-digit" });
+    return new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5]).toLocaleString(locale(), { ...DAY, ...only });
   };
-  const nameOf = m => m.title || "Réunion du " + when(m.ts).split(" à ")[0];
-  const size = n => n >= 1e6 ? (n / 1e6).toFixed(1).replace(".", ",") + " Mo"
-                             : Math.max(1, Math.round(n / 1e3)) + " Ko";
+  const nameOf = m => m.title || tr("Réunion du {0}", when(m.ts, {}));
+  const comma = n => Lang.code() === "en" ? n : n.replace(".", ",");
+  const size = n => n >= 1e6 ? tr("{0} Mo", comma((n / 1e6).toFixed(1)))
+                             : tr("{0} Ko", Math.max(1, Math.round(n / 1e3)));
   function details(m) {
-    const full = when(m.ts);
     // sans titre, la date est déjà dans le nom
-    const p = [m.title ? full : full.split(" à ")[1] || full];
+    const p = [m.title ? when(m.ts) : m.ts.split("_")[1] ? m.ts.split("_")[1].slice(0, 5).replace("-", ":") : m.ts];
     if (m.minutes >= 1 && !m.title) p.push(Math.round(m.minutes) + " min");
     if (m.size) p.push(size(m.size));
-    if (m.marks) p.push(m.marks + (m.marks > 1 ? " moments marqués" : " moment marqué"));
+    if (m.marks) p.push(many(m.marks, "{0} moment marqué", "{0} moments marqués"));
     return p.join(" · ");
   }
 
@@ -139,11 +142,11 @@
   }
   // Dossiers : un nom libre par réunion, pour trier (client, projet).
   function drawLabels() {
-    const names = [...new Set(S.meetings.map(m => m.label).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
+    const names = [...new Set(S.meetings.map(m => m.label).filter(Boolean))].sort((a, b) => a.localeCompare(b, Lang.code()));
     const opt = (v, t) => { const o = el("option", "", t); o.value = v; return o; };
     $("labels").replaceChildren(...names.map(n => opt(n, n)));
     const was = $("label").value;
-    $("label").replaceChildren(opt("", "Tous les dossiers"), ...names.map(n => opt(n, n)));
+    $("label").replaceChildren(opt("", tr("Tous les dossiers")), ...names.map(n => opt(n, n)));
     $("label").value = names.includes(was) ? was : "";
     show("labelRow", names.length > 0);
   }
@@ -174,8 +177,8 @@
   function drawAll() {
     const label = $("label").value;
     show("hForm", S.meetings.some(m => m.has_text || m.has_minutes));
-    $("hText").placeholder = label ? "Poser une question aux réunions du dossier « " + label + " »"
-      : "Poser une question à toutes vos réunions";
+    $("hText").placeholder = label ? tr("Poser une question aux réunions du dossier « {0} »", label)
+      : tr("Poser une question à toutes vos réunions");
     $("hSend").disabled = S.phase !== "idle" || H.wait;
     $("hText").readOnly = H.wait;
     show("prep", !!label && S.meetings.some(m => m.label === label && m.has_minutes));
@@ -187,22 +190,24 @@
       const known = new Map(S.meetings.map(m => [m.id, m]));
       const link = c => {
         const m = known.get(c.id);
-        if (!m) return "[réunion supprimée]";
+        if (!m) return tr("[réunion supprimée]");
         const b = el("button", "at", shortName(m) + (c.start === null ? "" : " · " + mmss(c.start)));
         b.addEventListener("click", async () => { await openMeeting(c.id); if (c.start !== null) showAt(c.start); });
         return b;
       };
-      const read = d.prepared ? "D'après " + (d.read > 1 ? "les " + d.read + " derniers comptes-rendus" : "le dernier compte-rendu")
-          + " du dossier « " + d.label + " ». Les tâches sont celles de la page Actions."
-        : "Réponse d'après " + (d.read < d.of ? d.read + " réunions sur " + d.of + ", les plus proches de la question"
-        : d.of > 1 ? "les " + d.of + " réunions" : "une réunion") + (d.label ? " du dossier « " + d.label + " »." : ".");
+      const read = d.prepared ? tr(d.read > 1
+          ? "D'après les {1} derniers comptes-rendus du dossier « {0} ». Les tâches sont celles de la page Actions."
+          : "D'après le dernier compte-rendu du dossier « {0} ». Les tâches sont celles de la page Actions.", d.label, d.read)
+        : (d.read < d.of ? tr("Réponse d'après {0} réunions sur {1}, les plus proches de la question", d.read, d.of)
+        : d.of > 1 ? tr("Réponse d'après les {0} réunions", d.of) : tr("Réponse d'après une réunion"))
+          + (d.label ? tr(" du dossier « {0} »", d.label) : "") + ".";
       return replyBox(d, () => { H.list = H.list.filter(o => o !== d); drawAll(); },
         t => linkLines(t, n => n in d.cited ? link(d.cited[n]) : null), read);
     }));
   }
   const shortName = m => {
     const d = /^\d{4}-(\d\d)-(\d\d)_(\d\d)-(\d\d)/.exec(m.ts);
-    return m.title || (d ? d[2] + "/" + d[1] + " à " + d[3] + ":" + d[4] : nameOf(m));
+    return m.title || (d ? tr("{0} à {1}", Lang.code() === "en" ? when(m.ts, {}).split(" ").slice(1, 3).join(" ") : d[2] + "/" + d[1], d[3] + ":" + d[4]) : nameOf(m));
   };
   // Recherche dans les paroles et les comptes-rendus : R est la dernière
   // réponse, pour la recherche R.q.
@@ -221,14 +226,14 @@
     const ul = el("ul", "hits");
     for (const p of hit.passages) {
       const b = el("button", "hit");
-      b.append(el("b", "", p.line === null ? "Compte-rendu : " : mmss(p.start) + " " + p.speaker + " : "),
+      b.append(el("b", "", p.line === null ? tr("Compte-rendu : ") : mmss(p.start) + " " + p.speaker + tr(" : ")),
         ...p.text.map(([t, on]) => on ? el("mark", "", t) : t));
       b.addEventListener("click", () => openMeeting(m.id, p.line));
       const li = el("li");
       li.append(b);
       ul.append(li);
     }
-    if (hit.more) ul.append(el("li", "sub", hit.more + (hit.more > 1 ? " autres passages" : " autre passage")));
+    if (hit.more) ul.append(el("li", "sub", many(hit.more, "{0} autre passage", "{0} autres passages")));
     return ul;
   }
   function drawMeetings() {
@@ -245,11 +250,11 @@
     const found = S.meetings.filter(m => (!label || m.label === label)
       && (plain(nameOf(m) + " " + details(m)).includes(q) || inside(m)));
     const n = S.meetings.length;
-    setText("count", n ? n + (n > 1 ? " réunions" : " réunion") : "");
+    setText("count", n ? many(n, "{0} réunion", "{0} réunions") : "");
     show("q", n > 0);
     const broken = S.meetings.filter(m => m.status === "interrupted").length;
     show("recovery", broken > 0);
-    setText("recTitle", broken > 1 ? broken + " réunions interrompues" : "Une réunion interrompue");
+    setText("recTitle", many(broken, "Une réunion interrompue", "{0} réunions interrompues"));
     const rows = found.map(m => {
       const li = el("li", "row");
       const b = el("button", "open");
@@ -257,17 +262,17 @@
       t.append(el("b", "", nameOf(m)), el("span", "", details(m) + (m.label ? " · " + m.label : "")));
       b.append(icon("file"), t);
       b.addEventListener("click", () => openMeeting(m.id));
-      li.append(b, el("span", "tag " + m.status, TAGS[m.status] || ""));
+      li.append(b, el("span", "tag " + m.status, TAGS[m.status] ? tr(TAGS[m.status]) : ""));
       if (m.status === "interrupted") {
-        const r = el("button", "btn", "Reprendre");
-        r.setAttribute("aria-label", "Reprendre : " + nameOf(m));
+        const r = el("button", "btn", tr("Reprendre"));
+        r.setAttribute("aria-label", tr("Reprendre : {0}", nameOf(m)));
         r.disabled = S.phase !== "idle";
         r.addEventListener("click", () => resume(m.id));
-        const x = el("button", "link", "Ignorer");
-        x.setAttribute("aria-label", "Ignorer : " + nameOf(m));
-        x.addEventListener("click", () => ask("Ignorer cette réunion ?",
-          "Elle ne sera plus signalée. Ses fichiers sont conservés.",
-          "Ignorer", "Retour", async ok => {
+        const x = el("button", "link", tr("Ignorer"));
+        x.setAttribute("aria-label", tr("Ignorer : {0}", nameOf(m)));
+        x.addEventListener("click", () => ask(tr("Ignorer cette réunion ?"),
+          tr("Elle ne sera plus signalée. Ses fichiers sont conservés."),
+          tr("Ignorer"), tr("Retour"), async ok => {
             if (ok) { await call("dismiss", m.id); loadMeetings(); }
           }));
         li.append(r, x);
@@ -278,9 +283,9 @@
     });
     $("list").replaceChildren(...rows);
     show("empty", !found.length && (known || q.length < 2));
-    setText("emptyTitle", n ? "Aucun résultat" : "Enregistrez votre première réunion");
-    setText("emptyText", n ? "Essayez d'autres mots."
-      : "Ou importez un fichier audio. Tout reste sur votre PC.");
+    setText("emptyTitle", n ? tr("Aucun résultat") : tr("Enregistrez votre première réunion"));
+    setText("emptyText", n ? tr("Essayez d'autres mots.")
+      : tr("Ou importez un fichier audio. Tout reste sur votre PC."));
   }
   async function resume(id) {
     if (await call("resume", id)) go("record");
@@ -296,10 +301,10 @@
     if (!list) return;
     A.list = list;
     const names = [...new Set(list.flatMap(m => m.actions.map(a => a.who)).filter(Boolean))]
-      .sort((a, b) => a.localeCompare(b, "fr"));
+      .sort((a, b) => a.localeCompare(b, Lang.code()));
     const was = $("actWho").value;
-    const all = [["", "Tous les responsables"], ...names.map(n => [n, n])];
-    if (list.some(m => m.actions.some(a => !a.who))) all.push([NOBODY, "Sans responsable"]);
+    const all = [["", tr("Tous les responsables")], ...names.map(n => [n, n])];
+    if (list.some(m => m.actions.some(a => !a.who))) all.push([NOBODY, tr("Sans responsable")]);
     $("actWho").replaceChildren(...all.map(([v, t]) => { const o = el("option", "", t); o.value = v; return o; }));
     $("actWho").value = all.some(o => o[0] === was) ? was : "";
     drawActions();
@@ -311,12 +316,12 @@
       (!who || a.who === (who === NOBODY ? "" : who))) })).filter(g => g.actions.length);
   }
   // deux réunions du même jour : l'heure les distingue
-  const fullName = m => m.title || "Réunion du " + when(m.ts);
+  const fullName = m => m.title || tr("Réunion du {0}", when(m.ts));
   const extra = a => [a.who, a.due].filter(Boolean).join(" · ");
   function drawActions() {
     const every = A.list.flatMap(m => m.actions);
     const left = every.filter(a => !a.done).length;
-    setText("actCount", every.length ? left + " à faire sur " + every.length : "");
+    setText("actCount", every.length ? tr("{0} à faire sur {1}", left, every.length) : "");
     show("actFilters", every.length > 0);
     const groups = shownActions();
     $("actCopy").disabled = !groups.length;
@@ -345,9 +350,9 @@
       return box;
     }));
     show("actEmpty", !groups.length);
-    setText("actEmptyTitle", every.length ? "Rien dans cette liste" : "Aucune action pour l'instant");
-    setText("actEmptyText", every.length ? "Changez les choix ci-dessus."
-      : "Les tâches notées dans vos comptes-rendus apparaîtront ici.");
+    setText("actEmptyTitle", every.length ? tr("Rien dans cette liste") : tr("Aucune action pour l'instant"));
+    setText("actEmptyText", every.length ? tr("Changez les choix ci-dessus.")
+      : tr("Les tâches notées dans vos comptes-rendus apparaîtront ici."));
   }
   // La ligne reste en place jusqu'au prochain affichage : un clic de travers
   // se corrige sur le moment.
@@ -358,13 +363,13 @@
     box.disabled = false;
     if (r !== "ok") {
       box.checked = !done;
-      if (r) toast(ERR[r] || ERR.io, "err");
+      if (r) toast(tr(ERR[r] || ERR.io), "err");
       return r === "stale" || r === "missing" ? loadActions() : undefined;
     }
     a.done = done;
     row.classList.toggle("done", done);
     const every = A.list.flatMap(x => x.actions);
-    setText("actCount", every.filter(x => !x.done).length + " à faire sur " + every.length);
+    setText("actCount", tr("{0} à faire sur {1}", every.filter(x => !x.done).length, every.length));
   }
   function copyActions() {
     const all = document.createDocumentFragment();
@@ -375,7 +380,7 @@
       all.append(el("h3", "", fullName(m)), ul);
       text.push(fullName(m) + "\n" + [...ul.children].map(l => l.textContent).join("\n"));
     }
-    copy("Actions", all, text.join("\n\n"), "Liste copiée");
+    copy(tr("Actions"), all, text.join("\n\n"), tr("Liste copiée"));
   }
 
   // ------------------------------------------------------------- réunion
@@ -400,7 +405,7 @@
   // line : la ligne de la transcription à montrer
   async function openMeeting(id, line) {
     const m = await call("meeting", id);
-    if (!m) { toast("Cette réunion est introuvable.", "err"); return loadMeetings(); }
+    if (!m) { toast(tr("Cette réunion est introuvable."), "err"); return loadMeetings(); }
     if (!S.meeting || S.meeting.id !== m.id) E.text = E.summary = false;
     applyMeeting(m);
     if (S.page !== "meeting") go("meeting");
@@ -415,7 +420,7 @@
     if (!E.summary) {
       // le compte-rendu en titres, listes et tableaux (textContent seulement)
       if (m.summary) $("mSummary").replaceChildren(Markdown.render(m.summary));
-      else $("mSummary").textContent = "Pas encore de compte-rendu.";
+      else $("mSummary").textContent = tr("Pas encore de compte-rendu.");
       $("mSummary").classList.toggle("none", !m.summary);
     }
     if (!E.text) drawTranscript();
@@ -485,18 +490,18 @@
   function replyBox(d, remove, links, note) {
     const box = el("article", "reply");
     const bar = el("div", "bar");
-    const c = el("button", "link", "Copier");
-    c.setAttribute("aria-label", "Copier : " + d.question);
+    const c = el("button", "link", tr("Copier"));
+    c.setAttribute("aria-label", tr("Copier : {0}", d.question));
     c.addEventListener("click", () => copyReply(d));
-    const x = el("button", "link", "Retirer");
-    x.setAttribute("aria-label", "Retirer la réponse : " + d.question);
+    const x = el("button", "link", tr("Retirer"));
+    x.setAttribute("aria-label", tr("Retirer la réponse : {0}", d.question));
     x.addEventListener("click", remove);
     bar.append(el("b", "", d.question), c, x);
     const t = el("div", "text md");
     t.append(Markdown.render(d.text));
     links(t);
     box.append(bar, t);
-    if (d.truncated) box.append(el("p", "sub small", "Réponse peut-être incomplète."));
+    if (d.truncated) box.append(el("p", "sub small", tr("Réponse peut-être incomplète.")));
     if (note) box.append(el("p", "sub small", note));
     return box;
   }
@@ -515,14 +520,14 @@
     const link = (d, n) => {
       if (!(n in d.times)) return null;
       const b = el("button", "at", mmss(d.times[n]));
-      b.setAttribute("aria-label", "Voir la transcription à " + mmss(d.times[n]));
+      b.setAttribute("aria-label", tr("Voir la transcription à {0}", mmss(d.times[n])));
       b.addEventListener("click", () => showAt(d.times[n]));
       return b;
     };
     $("qList").replaceChildren(...(Q.by.get(m.id) || []).map(d => replyBox(d,
       () => { Q.by.set(d.id, Q.by.get(d.id).filter(o => o !== d)); drawReplies(); },
       box => linkLines(box, n => link(d, n)),
-      d.made ? "Relisez avant d'envoyer : une erreur est toujours possible." : "")));
+      d.made ? tr("Relisez avant d'envoyer : une erreur est toujours possible.") : "")));
   }
   function fill(id, text, none) {
     $(id).textContent = text || none;
@@ -533,7 +538,7 @@
     const can = m && m.next_stage && m.status !== "working" && m.status !== "recording"
       && !(m.has_minutes && m.status === "summarized");
     show("mNext", !!can);
-    if (can) setText("mNext", m.next_stage === 3 ? "Rédiger le compte-rendu" : "Transcrire");
+    if (can) setText("mNext", m.next_stage === 3 ? tr("Rédiger le compte-rendu") : tr("Transcrire"));
     $("mNext").disabled = S.phase !== "idle" || E.text || E.summary;
   }
   const voice = (m, name) => "who s" + Math.max(0, m.speakers.indexOf(name)) % 4;
@@ -541,11 +546,11 @@
     const m = S.meeting;
     const segs = m.segments || [];
     show("mText", !segs.length);
-    fill("mText", "", "Pas encore de transcription.");
+    fill("mText", "", tr("Pas encore de transcription."));
     $("mSegs").replaceChildren(...segs.map(g => {
       const li = el("li", "seg");
       const at = el("button", "at", mmss(g.start));
-      at.setAttribute("aria-label", "Écouter à partir de " + mmss(g.start));
+      at.setAttribute("aria-label", tr("Écouter à partir de {0}", mmss(g.start)));
       at.addEventListener("click", () => playAt(g.start));
       li.append(at, el("span", voice(m, g.speaker), g.speaker), el("span", "say", g.text));
       return li;
@@ -556,17 +561,17 @@
   function drawSpeakers() {
     const m = S.meeting;
     show("mSpeakers", m.speakers.length > 0);
-    $("mSpeakers").replaceChildren(el("span", "sub", "Intervenants"), ...m.speakers.map(n => {
+    $("mSpeakers").replaceChildren(el("span", "sub", tr("Intervenants")), ...m.speakers.map(n => {
       const b = el("button", "chip " + voice(m, n), n);
       b.append(icon("edit"));
-      b.setAttribute("aria-label", "Renommer l'intervenant " + n);
+      b.setAttribute("aria-label", tr("Renommer l'intervenant {0}", n));
       b.disabled = E.text || busy(m);
-      b.addEventListener("click", () => askName("Renommer l'intervenant",
-        "Nom affiché dans la transcription", n, 40,
-        "Remplace « " + n + " » partout. Un nom déjà présent réunit les deux.",
+      b.addEventListener("click", () => askName(tr("Renommer l'intervenant"),
+        tr("Nom affiché dans la transcription"), n, 40,
+        tr("Remplace « {0} » partout. Un nom déjà présent réunit les deux.", n),
         async (v, keep) => {
           const r = await edit("rename_speaker", n, v, S.meeting.rev, keep);
-          if (r) { applyMeeting(r); toast("Intervenant renommé"); }
+          if (r) { applyMeeting(r); toast(tr("Intervenant renommé")); }
         }, (m.voices || []).includes(n)));
       return b;
     }));
@@ -580,17 +585,17 @@
       const li = el("li"), bar = el("div", "bar-track"), full = el("div", "bar-fill");
       full.style.width = part + "%";
       bar.append(full);
-      li.append(el("span", "", name), bar, el("span", "sub", part + " % · " + mmss(secs)));
+      li.append(el("span", "", name), bar, el("span", "sub", tr("{0} %", part) + " · " + mmss(secs)));
       return li;
     }));
   }
   function drawMoments() {
     const mo = S.meeting.moments || [];
     show("mMoments", mo.length > 0);
-    $("mMoments").replaceChildren(el("span", "sub", "Moments marqués"), ...mo.map(t => {
+    $("mMoments").replaceChildren(el("span", "sub", tr("Moments marqués")), ...mo.map(t => {
       const b = el("button", "chip", mmss(t));
       b.prepend(icon("flag"));
-      b.setAttribute("aria-label", "Écouter le moment marqué à " + mmss(t));
+      b.setAttribute("aria-label", tr("Écouter le moment marqué à {0}", mmss(t)));
       // quelques secondes avant : on entend ce qui a fait marquer l'instant
       b.addEventListener("click", () => playAt(t - 5));
       return b;
@@ -617,7 +622,7 @@
     const m = S.meeting;
     show("chMakeRow", !!m && m.segments.length > 1);
     if (!m) return;
-    setText("chMake", m.chapters.length ? "Refaire les chapitres" : "Découper en chapitres");
+    setText("chMake", m.chapters.length ? tr("Refaire les chapitres") : tr("Découper en chapitres"));
     $("chMake").disabled = S.phase !== "idle" || E.text || E.summary || busy(m);
   }
   function drawEditing() {
@@ -659,7 +664,7 @@
     const r = await call(name, id, ...args);
     if (r && typeof r === "object") return r;
     if (typeof r === "string") {
-      toast(ERR[r] || ERR.io, "err");
+      toast(tr(ERR[r] || ERR.io), "err");
       if (r === "stale") { E.text = E.summary = false; await openMeeting(id); }
       if (r === "missing") go("home", true);
     }
@@ -673,7 +678,7 @@
   }
   async function saveSummary() {
     const r = await edit("save_summary", $("sArea").value, S.meeting.rev);
-    if (r) { E.summary = false; applyMeeting(r); toast("Compte-rendu enregistré"); }
+    if (r) { E.summary = false; applyMeeting(r); toast(tr("Compte-rendu enregistré")); }
   }
   function editText(on) {
     E.text = on;
@@ -685,7 +690,7 @@
   async function saveText() {
     const texts = [...$("mSegs").querySelectorAll(".say")].map(s => s.textContent);
     const r = await edit("save_transcript", texts, S.meeting.rev);
-    if (r) { E.text = false; applyMeeting(r); toast("Transcription enregistrée"); }
+    if (r) { E.text = false; applyMeeting(r); toast(tr("Transcription enregistrée")); }
   }
 
   // Copie avec la mise en forme (Word, Outlook) et en texte simple. Par
@@ -705,72 +710,77 @@
     };
     document.addEventListener("copy", put, true);
     try { document.execCommand("copy"); } finally { document.removeEventListener("copy", put, true); }
-    toast(ok ? done : "Copie impossible", ok ? "" : "err");
+    toast(ok ? done : tr("Copie impossible"), ok ? "" : "err");
   }
   function copySummary() {
     const m = S.meeting;
-    copy(nameOf(m), Markdown.render(m.summary), Markdown.plain(m.summary), "Compte-rendu copié");
+    copy(nameOf(m), Markdown.render(m.summary), Markdown.plain(m.summary), tr("Compte-rendu copié"));
   }
   // Sans titre au-dessus : le texte part tel quel dans un e-mail.
   function copyReply(d) {
     const text = d.text.replace(/\s*\[(\d+)\]/g, (all, n) => n in (d.times || d.cited) ? "" : all);
-    copy("", Markdown.render(text), Markdown.plain(text), "Texte copié");
+    copy("", Markdown.render(text), Markdown.plain(text), tr("Texte copié"));
   }
   function copyText() {
     const m = S.meeting;
     const all = document.createDocumentFragment();
     all.append(...m.segments.map(g => {
       const p = el("p", "", mmss(g.start) + "  ");
-      p.append(el("strong", "", g.speaker + " : "), g.text);
+      p.append(el("strong", "", g.speaker + tr(" : ")), g.text);
       return p;
     }));
-    const text = m.segments.map(g => "[" + mmss(g.start) + "] " + g.speaker + " : " + g.text).join("\n");
-    copy(nameOf(m), all, text, "Transcription copiée");
+    const text = m.segments.map(g => "[" + mmss(g.start) + "] " + g.speaker + tr(" : ") + g.text).join("\n");
+    copy(nameOf(m), all, text, tr("Transcription copiée"));
   }
+  // Un fichier est dans la langue des comptes-rendus, pas dans celle de la page.
+  const inMinutes = make => Lang.within(S.minutes, make);
   async function exportWord() {
     const m = S.meeting;
-    const r = await edit("export_word", nameOf(m), when(m.ts), Markdown.parse(m.summary));
-    if (r) toast("Enregistré : " + r.file);
+    const [name, date] = inMinutes(() => [nameOf(m), when(m.ts)]);
+    const r = await edit("export_word", name, date, Markdown.parse(m.summary));
+    if (r) toast(tr("Enregistré : {0}", r.file));
   }
 
   // Le PDF : la page met la réunion en forme dans #paper, l'appli l'imprime.
   async function exportPdf() {
     const m = S.meeting;
     const box = $("paper");
-    box.replaceChildren(el("h1", "", nameOf(m)), el("p", "sub", when(m.ts)));
-    if (m.participants) box.append(el("p", "sub", "Participants : " + m.participants));
-    if (m.summary) {
-      const t = el("div", "text md");
-      t.append(Markdown.render(m.summary));
-      box.append(el("h2", "", "Compte-rendu"), t);
-    }
-    if (m.segments.length) box.append(el("h2", "", "Transcription"), ...m.segments.map(g => {
-      const p = el("p", "line");
-      p.append(el("span", "sub", mmss(g.start) + "  "), el("b", "", g.speaker + " : "), g.text);
-      return p;
-    }));
+    const name = inMinutes(() => { layOut(m, box); return nameOf(m); });
     $("mPdf").disabled = true;
-    const r = await edit("export_pdf", nameOf(m));
+    const r = await edit("export_pdf", name);
     $("mPdf").disabled = false;
     box.replaceChildren();
-    if (r) toast("Enregistré : " + r.file);
+    if (r) toast(tr("Enregistré : {0}", r.file));
+  }
+  function layOut(m, box) {
+    box.replaceChildren(el("h1", "", nameOf(m)), el("p", "sub", when(m.ts)));
+    if (m.participants) box.append(el("p", "sub", tr("Participants : {0}", m.participants)));
+    if (m.summary) {
+      const text = el("div", "text md");
+      text.append(Markdown.render(m.summary));
+      box.append(el("h2", "", tr("Compte-rendu")), text);
+    }
+    if (m.segments.length) box.append(el("h2", "", tr("Transcription")), ...m.segments.map(g => {
+      const p = el("p", "line");
+      p.append(el("span", "sub", mmss(g.start) + "  "), el("b", "", g.speaker + tr(" : ")), g.text);
+      return p;
+    }));
   }
 
   function deleteMeeting() {
     const m = S.meeting;
-    ask("Supprimer « " + nameOf(m) + " » ?",
-      "L'audio, la transcription et le compte-rendu vont dans la Corbeille de Windows. "
-      + "Les fichiers déjà exportés dans le dossier des comptes-rendus restent, ainsi que les voix connues.",
-      "Supprimer", "Garder", async yes => {
+    ask(tr("Supprimer « {0} » ?", nameOf(m)),
+      tr("L'audio, la transcription et le compte-rendu vont dans la Corbeille de Windows. Les fichiers déjà exportés dans le dossier des comptes-rendus restent, ainsi que les voix connues."),
+      tr("Supprimer"), tr("Garder"), async yes => {
         if (!yes) return;
         dropAudio();
         const r = await call("delete_meeting", m.id);
         if (r === true) {
           E.text = E.summary = false;
-          toast("Réunion mise à la Corbeille");
+          toast(tr("Réunion mise à la Corbeille"));
           go("home", true);
         } else {
-          toast(ERR[r] || ERR.io, "err");
+          toast(tr(ERR[r] || ERR.io), "err");
           loadAudio(m);
         }
       });
@@ -778,11 +788,9 @@
 
   function transcribeAgain() {
     const id = S.meeting.id;
-    ask("Transcrire à nouveau ?",
-      "La nouvelle transcription remplace celle-ci, puis le compte-rendu est refait selon vos réglages. "
-      + "Les noms donnés aux intervenants sont à redonner, sauf les voix connues. "
-      + "Un texte que vous avez corrigé reste dans le dossier de la réunion.",
-      "Transcrire", "Annuler", async yes => {
+    ask(tr("Transcrire à nouveau ?"),
+      tr("La nouvelle transcription remplace celle-ci, puis le compte-rendu est refait selon vos réglages. Les noms donnés aux intervenants sont à redonner, sauf les voix connues. Un texte que vous avez corrigé reste dans le dossier de la réunion."),
+      tr("Transcrire"), tr("Annuler"), async yes => {
         if (!yes) return;
         S.last = id;
         if (await call("transcribe_again", id)) go("record");
@@ -791,14 +799,16 @@
 
   // Participants et noms : pour le compte-rendu.
   // Les modèles de l'appli et ceux de l'utilisateur ; vide : celui des Réglages.
+  // ceux de l'appli gardent leur nom français dans les fichiers
+  const templateName = n => Lang.has(n) ? tr(n) : n;
   async function fillTemplates(id, value) {
     const set = await call("settings");
     if (!set) return;
-    const names = [...set.presets, ...set.templates].map(t => t.name);
+    const names = [...set.presets, ...set.templates].map(p => p.name);
     // un modèle supprimé depuis reste celui de sa réunion
     if (value && !names.includes(value)) names.push(value);
     $(id).replaceChildren(...["", ...names].map(n => {
-      const o = el("option", "", n || "Celui des Réglages"); o.value = n; return o;
+      const o = el("option", "", n ? templateName(n) : tr("Celui des Réglages")); o.value = n; return o;
     }));
     $(id).value = value;
   }
@@ -819,7 +829,7 @@
     if (!r) return;
     $("aboutDlg").close();
     applyMeeting(r);
-    if (!again) return toast("Détails enregistrés");
+    if (!again) return toast(tr("Détails enregistrés"));
     S.last = r.id;
     if (await call("rewrite", r.id)) go("record");
   }
@@ -827,7 +837,7 @@
   // Petite fenêtre pour un nom (réunion, intervenant).
   // voice : proposer aussi de reconnaître la voix plus tard
   function askName(title, label, value, max, hint, then, voice, yes) {
-    setText("nameYes", yes || "Renommer");
+    setText("nameYes", yes || tr("Renommer"));
     show("nameKeepRow", !!voice);
     $("nameKeep").checked = !!voice;
     setText("nameTitle", title);
@@ -905,7 +915,7 @@
       if (ok) els.push(a);
     }
     show("pLoad", false);
-    if (!els.length) { toast("L'audio de cette réunion ne peut pas être lu.", "warn"); return; }
+    if (!els.length) { toast(tr("L'audio de cette réunion ne peut pas être lu."), "warn"); return; }
     P.els = els;
     P.main = els.reduce((x, y) => dur(y) > dur(x) ? y : x);
     P.main.addEventListener("timeupdate", tick);
@@ -927,7 +937,7 @@
   function drawPlaying() {
     const on = playing();
     $("pIcon").setAttribute("href", on ? "#i-pause" : "#i-play");
-    $("pPlay").setAttribute("aria-label", on ? "Pause" : "Lire");
+    $("pPlay").setAttribute("aria-label", on ? tr("Pause") : tr("Lire"));
   }
   function seekTo(t) {
     t = Math.max(0, Math.min(t, dur(P.main)));
@@ -1030,7 +1040,7 @@
   }
   function drawUpdate(v) {
     show("update", !!v);
-    if (v) setText("updTitle", "La version " + v + " est prête");
+    if (v) setText("updTitle", tr("La version {0} est prête", v));
   }
   // Le calendrier (.ics) : titre et participants de la réunion choisie.
   const CAL = { events: [], filled: null };
@@ -1040,17 +1050,17 @@
   function drawCalendar(c) {
     if (!c) return;
     CAL.events = c.events;
-    const day = t => new Date(t * 1000).toLocaleString("fr-FR",
+    const day = at => new Date(at * 1000).toLocaleString(locale(),
       { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-    const none = Object.assign(el("option", "", "Choisir une réunion…"), { value: "" });
+    const none = Object.assign(el("option", "", tr("Choisir une réunion…")), { value: "" });
     $("cEvents").replaceChildren(none, ...c.events.map((e, i) =>
-      Object.assign(el("option", "", (e.now ? "Maintenant" : day(e.start)) + " · " + (e.title || "Sans titre")), { value: String(i) })));
+      Object.assign(el("option", "", (e.now ? tr("Maintenant") : day(e.start)) + " · " + (e.title || tr("Sans titre"))), { value: String(i) })));
     show("cEvents", c.events.length > 0);
     show("cForget", !!c.file);
-    setText("cPick", c.file ? "Changer de fichier…" : "Choisir un fichier .ics…");
-    setText("cHint", !c.file ? "Le fichier est lu sur ce PC, jamais envoyé. Il ne suit pas les changements faits ensuite dans votre calendrier."
-      : !c.readable ? "Impossible de lire « " + c.file + " » : il a été déplacé, ou n'est plus un calendrier."
-      : c.events.length ? "D'après « " + c.file + " »." : "Aucune réunion dans les deux semaines qui viennent dans « " + c.file + " ».");
+    setText("cPick", c.file ? tr("Changer de fichier…") : tr("Choisir un fichier .ics…"));
+    setText("cHint", !c.file ? tr("Le fichier est lu sur ce PC, jamais envoyé. Il ne suit pas les changements faits ensuite dans votre calendrier.")
+      : !c.readable ? tr("Impossible de lire « {0} » : il a été déplacé, ou n'est plus un calendrier.", c.file)
+      : c.events.length ? tr("D'après « {0} ».", c.file) : tr("Aucune réunion dans les deux semaines qui viennent dans « {0} ».", c.file));
     // la réunion en cours, sans remplacer ce qui est déjà tapé
     const i = c.events.findIndex(e => e.now);
     const typed = $("aTitle").value || $("aPeople").value;
@@ -1073,7 +1083,7 @@
     if (S.phase !== "recording" || text === NOTE.saved) return;
     const ok = await call("note", text);
     if (ok) NOTE.saved = text;
-    if (text === $("notes").value) setText("notesState", ok ? "Notes enregistrées" : "Notes non enregistrées");
+    if (text === $("notes").value) setText("notesState", ok ? tr("Notes enregistrées") : tr("Notes non enregistrées"));
   }
   function setNotes(text) {
     $("notes").value = NOTE.saved = text;
@@ -1085,17 +1095,18 @@
   }
   function drawPaused(p) {
     S.paused = p;
-    setText("pause", p ? "Reprendre" : "Pause");
-    setText("pauseWork", p ? "Reprendre" : "Pause");
-    setText("liveLabel", p ? "En pause" : "Enregistrement en cours");
+    setText("pause", p ? tr("Reprendre") : tr("Pause"));
+    setText("pauseWork", p ? tr("Reprendre") : tr("Pause"));
+    setText("liveLabel", p ? tr("En pause") : tr("Enregistrement en cours"));
   }
   function drawStatus(s) {
-    const t = s.text.startsWith("Interrompu après") ? "En attente" : s.text;
-    setText("status", t);
+    // « Interrompu après l'étape 1 » : la suite attend l'utilisateur
+    const now = /^(Interrompu après|Stopped after)/.test(s.text) ? tr("En attente") : s.text;
+    setText("status", now);
     $("dot").className = "dot " + s.kind;
-    setText("workText", t);
-    setText("qWait", t);
-    setText("hWait", t);
+    setText("workText", now);
+    setText("qWait", now);
+    setText("hWait", now);
   }
   function drawStage(stage, state) {
     S.stages[stage] = state;
@@ -1123,21 +1134,21 @@
       o.value = v;
       return o;
     }));
-    if (!values.length) $(id).append(el("option", "", "Aucun périphérique détecté"));
+    if (!values.length) $(id).append(el("option", "", tr("Aucun périphérique détecté")));
     $(id).value = current;
   }
   const device = v => v.replace(/\s+·\S+(\s\(.*\))?$/, "");
   const devices = list => v =>
     list.filter(x => device(x) === device(v)).length > 1 ? v : device(v);
   const tongue = c => {
-    if (c === "auto") return "Détection automatique";
-    const n = new Intl.DisplayNames(["fr"], { type: "language" }).of(c);
+    if (c === "auto") return tr("Détection automatique");
+    const n = new Intl.DisplayNames([Lang.code()], { type: "language" }).of(c);
     return n[0].toUpperCase() + n.slice(1);
   };
 
   // ------------------------------------------------------------ réglages
   const SET = { saved: null, presets: [], own: [], apps: [], models: {}, limits: {} };
-  const mb = n => (n / 1e6 >= 1000 ? (n / 1e9).toFixed(1) + " Go" : Math.round(n / 1e6) + " Mo").replace(".", ",");
+  const mb = n => n / 1e6 >= 1000 ? tr("{0} Go", comma((n / 1e9).toFixed(1))) : tr("{0} Mo", Math.round(n / 1e6));
   const pct = (a, b) => Math.floor(a * 100 / Math.max(1, b));
 
   async function openSettings() {
@@ -1154,7 +1165,7 @@
     $("sPrompt").maxLength = set.limits.prompt;
     $("sWords").maxLength = set.limits.words;
     $("sAutostop").max = set.limits.autostop;
-    SET.saved = { name_me: set.name_me, name_others: set.name_others, prompt: set.prompt, words: set.words,
+    SET.saved = { ui_language: st.ui_language, minutes_language: st.minutes_language, name_me: set.name_me, name_others: set.name_others, prompt: set.prompt, words: set.words,
                   autostop_min: set.autostop_min, warn_same_device: set.warn_same_device,
                   transcribe_ahead: set.transcribe_ahead, audio_days: set.audio_days,
                   separate_voices: set.separate_voices,
@@ -1174,13 +1185,15 @@
   }
   // Une combinaison déjà prise par un autre logiciel est remplacée ou absente.
   function drawKeys([rec, mark]) {
-    const does = [rec && rec + " commence ou termine", mark && mark + " marque un moment"].filter(Boolean);
-    setText("keysText", "Raccourcis partout dans Windows" + (does.length ? " : " + does.join(", ") : ""));
+    const does = [rec && tr("{0} commence ou termine", rec), mark && tr("{0} marque un moment", mark)].filter(Boolean);
+    setText("keysText", does.length ? tr("Raccourcis partout dans Windows : {0}", does.join(", ")) : tr("Raccourcis partout dans Windows"));
     show("keysTaken", does.length < 2);
-    setText("keysTaken", "D'autres logiciels occupent " + (does.length ? "une combinaison" : "ces combinaisons")
-      + " de touches. Utilisez l'icône près de l'horloge.");
+    setText("keysTaken", does.length ? tr("D'autres logiciels occupent une combinaison de touches. Utilisez l'icône près de l'horloge.")
+      : tr("D'autres logiciels occupent ces combinaisons de touches. Utilisez l'icône près de l'horloge."));
   }
   function fillSettings(v) {
+    $("sUi").value = v.ui_language;
+    $("sMinutes").value = v.minutes_language;
     $("sNameMe").value = v.name_me;
     $("sNameOthers").value = v.name_others;
     $("sPrompt").value = v.prompt;
@@ -1205,7 +1218,7 @@
   }
   function readSettings() {
     const n = $("sAutostop").value.trim();
-    return { name_me: $("sNameMe").value.trim(), name_others: $("sNameOthers").value.trim(),
+    return { ui_language: $("sUi").value, minutes_language: $("sMinutes").value, name_me: $("sNameMe").value.trim(), name_others: $("sNameOthers").value.trim(),
              prompt: $("sPrompt").value.trim(),
              words: $("sWords").value.split("\n").map(l => l.trim().replace(/\s+/g, " ")).filter(Boolean).join(" ; "),
              autostop_min: /^\d+$/.test(n) ? Number(n) : NaN,
@@ -1229,15 +1242,15 @@
   function fillPresets() {
     SET.presets = [...SET.apps, ...SET.own];
     $("sPreset").replaceChildren(...SET.presets.map((p, i) => {
-      const o = el("option", "", p.name); o.value = String(i); return o;
-    }), Object.assign(el("option", "", "Personnalisée"), { value: "custom" }));
+      const o = el("option", "", templateName(p.name)); o.value = String(i); return o;
+    }), Object.assign(el("option", "", tr("Personnalisée")), { value: "custom" }));
   }
   // Les modèles sont enregistrés tout de suite, à part du reste des réglages.
   async function saveTemplates(own, done) {
     const r = await call("save_settings", { templates: own });
     if (!r || !r.ok) {
-      return toast(r && r.error === "busy" ? "Un enregistrement ou un traitement est en cours : réessayez ensuite."
-        : "Modèle non enregistré : choisissez un autre nom, et une consigne non vide.", "err");
+      return toast(r && r.error === "busy" ? tr("Un enregistrement ou un traitement est en cours : réessayez ensuite.")
+        : tr("Modèle non enregistré : choisissez un autre nom, et une consigne non vide."), "err");
     }
     SET.own = own;
     fillPresets();
@@ -1247,31 +1260,31 @@
   function keepTemplate() {
     const text = $("sPrompt").value.trim();
     if (!text) return setError("prompt");
-    const cur = SET.own.find(t => t.text === text);
-    askName("Garder comme modèle", "Nom du modèle", cur ? cur.name : "", 60,
-      "Vous pourrez le choisir pour chaque réunion. Un modèle du même nom est remplacé.", name => {
+    const cur = SET.own.find(o => o.text === text);
+    askName(tr("Garder comme modèle"), tr("Nom du modèle"), cur ? cur.name : "", 60,
+      tr("Vous pourrez le choisir pour chaque réunion. Un modèle du même nom est remplacé."), name => {
         name = name.trim().replace(/\s+/g, " ");
         if (!name) return;
-        const others = SET.own.filter(t => t.name.toLowerCase() !== name.toLowerCase() && t !== cur);
-        saveTemplates([...others, { name, text }], "Modèle « " + name + " » enregistré");
-      }, false, "Enregistrer");
+        const others = SET.own.filter(o => o.name.toLowerCase() !== name.toLowerCase() && o !== cur);
+        saveTemplates([...others, { name, text }], tr("Modèle « {0} » enregistré", name));
+      }, false, tr("Garder"));
   }
   function dropTemplate() {
-    const t = SET.presets[+$("sPreset").value];
-    ask("Supprimer le modèle « " + t.name + " » ?",
-      "Les réunions qui l'utilisent le gardent. La consigne reste affichée.", "Supprimer", "Garder",
-      ok => { if (ok) saveTemplates(SET.own.filter(o => o !== t), "Modèle supprimé"); });
+    const old = SET.presets[+$("sPreset").value];
+    ask(tr("Supprimer le modèle « {0} » ?", old.name),
+      tr("Les réunions qui l'utilisent le gardent. La consigne reste affichée."), tr("Supprimer"), tr("Garder"),
+      ok => { if (ok) saveTemplates(SET.own.filter(o => o !== old), tr("Modèle supprimé")); });
   }
   function syncPreset() {
     const i = SET.presets.findIndex(p => p.text === $("sPrompt").value.trim());
     $("sPreset").value = i >= 0 ? String(i) : "custom";
     show("tplDelete", i >= SET.apps.length);
   }
-  const FIELDS = { name_me: ["sNameMe", "Le nom de votre piste doit faire 1 à {n} caractères."],
-                   name_others: ["sNameOthers", "Le nom du son du PC doit faire 1 à {n} caractères, différent du vôtre."],
+  const FIELDS = { name_me: ["sNameMe", "Le nom de votre piste doit faire 1 à {0} caractères."],
+                   name_others: ["sNameOthers", "Le nom du son du PC doit faire 1 à {0} caractères, différent du vôtre."],
                    prompt: ["sPrompt", "La consigne ne peut pas être vide."],
                    words: ["sWords", "La liste de noms et de mots est trop longue."],
-                   autostop_min: ["sAutostop", "L'arrêt automatique est un nombre de minutes entre 0 et {a}."],
+                   autostop_min: ["sAutostop", "L'arrêt automatique est un nombre de minutes entre 0 et {1}."],
                    language: ["sLanguage", "Langue inconnue."], mode: ["sMode", "Choix inconnu."],
                    audio_days: ["sAudioDays", "Choix inconnu."],
                    warn_same_device: ["sWarn", "Valeur invalide."],
@@ -1286,9 +1299,9 @@
   function setError(key) {
     for (const k of Object.keys(FIELDS)) $(FIELDS[k][0]).classList.toggle("bad", k === key);
     if (!key) { show("setErr", false); return; }
-    const msg = key === "busy" ? "Un enregistrement ou un traitement est en cours : réessayez ensuite."
-      : FIELDS[key] ? FIELDS[key][1].replace("{n}", SET.limits.name).replace("{a}", SET.limits.autostop)
-      : "Ces réglages n'ont pas pu être enregistrés.";
+    const msg = key === "busy" ? tr("Un enregistrement ou un traitement est en cours : réessayez ensuite.")
+      : FIELDS[key] ? tr(FIELDS[key][1], SET.limits.name, SET.limits.autostop)
+      : tr("Ces réglages n'ont pas pu être enregistrés.");
     $("setErr").textContent = msg;
     show("setErr", true);
     if (FIELDS[key]) $(FIELDS[key][0]).focus();
@@ -1297,7 +1310,7 @@
     const v = readSettings();
     const changed = {};
     for (const k of Object.keys(SET.saved)) if (v[k] !== SET.saved[k]) changed[k] = v[k];
-    if (!Object.keys(changed).length) { setError(null); toast("Rien à enregistrer"); return; }
+    if (!Object.keys(changed).length) { setError(null); toast(tr("Rien à enregistrer")); return; }
     // vérifications de la page ; le moteur revérifie tout
     const L = SET.limits;
     if (!v.name_me || v.name_me.length > L.name) return setError("name_me");
@@ -1310,13 +1323,22 @@
     $("setSave").disabled = S.phase !== "idle";
     if (!r) return;
     if (!r.ok) return setError(r.error);
+    if (changed.ui_language) return newLanguage("settings");
+    S.minutes = v.minutes_language;
     SET.saved = v;
     fillSettings(v);
-    toast("Réglages enregistrés");
+    // les noms et la consigne ont pu suivre la langue
+    if (changed.minutes_language) await openSettings();
+    toast(tr("Réglages enregistrés"));
     drawVoiceButtons();
     // la page Enregistrer montre aussi la langue et le choix d'après réunion
     options("language", [...$("sLanguage").options].map(o => o.value), v.language, tongue);
     $("mode").value = v.mode;
+  }
+  // Une autre langue : la page repart de zéro et revient au même endroit.
+  function newLanguage(page) {
+    sessionStorage.setItem("page", page);
+    location.reload();
   }
   function drawSetBusy() {
     const busy = S.phase !== "idle";
@@ -1336,10 +1358,10 @@
   }
   function drawBackup(s) {
     B.state = s;
-    setText("bDir", s.dir || "Aucun dossier choisi");
-    setText("bState", !s.dir ? "" : !s.reachable ? "Dossier introuvable : branchez le disque, puis revenez sur cette page."
-      : (s.last ? "Dernière sauvegarde : " + when(s.last) + "." : "Pas encore de sauvegarde dans ce dossier.")
-        + (s.same_disk ? " Attention : il est sur le même disque que vos réunions, une panne ferait perdre les deux." : ""));
+    setText("bDir", s.dir || tr("Aucun dossier choisi"));
+    setText("bState", !s.dir ? "" : !s.reachable ? tr("Dossier introuvable : branchez le disque, puis revenez sur cette page.")
+      : (s.last ? tr("Dernière sauvegarde : {0}.", when(s.last)) : tr("Pas encore de sauvegarde dans ce dossier."))
+        + (s.same_disk ? tr(" Attention : il est sur le même disque que vos réunions, une panne ferait perdre les deux.") : ""));
     drawBackupButtons();
   }
   function drawBackupButtons() {
@@ -1354,13 +1376,13 @@
     drawBackupButtons();
   }
   function gotBackup(d) {
-    const r = d.report, n = (x, one, many) => x + " " + (x > 1 ? many : one);
-    const p = [r.copied ? n(r.copied, "réunion copiée", "réunions copiées") : "rien de nouveau à copier"];
-    if (d.back && r.same) p.push(n(r.same, "déjà ici", "déjà ici"));
-    if (r.busy) p.push(n(r.busy, "en cours d'utilisation, non copiée", "en cours d'utilisation, non copiées"));
-    if (r.others) p.push(n(r.others, "dossier qui n'est pas une réunion, laissé de côté", "dossiers qui ne sont pas des réunions, laissés de côté"));
-    if (r.failed) p.push(n(r.failed, "fichier en échec", "fichiers en échec"));
-    toast((d.back ? "Restauration" : "Sauvegarde") + " terminée : " + p.join(", "), r.failed || r.busy ? "warn" : "ok");
+    const r = d.report;
+    const p = [r.copied ? many(r.copied, "{0} réunion copiée", "{0} réunions copiées") : tr("rien de nouveau à copier")];
+    if (d.back && r.same) p.push(tr("{0} déjà ici", r.same));
+    if (r.busy) p.push(many(r.busy, "{0} en cours d'utilisation, non copiée", "{0} en cours d'utilisation, non copiées"));
+    if (r.others) p.push(many(r.others, "{0} dossier qui n'est pas une réunion, laissé de côté", "{0} dossiers qui ne sont pas des réunions, laissés de côté"));
+    if (r.failed) p.push(many(r.failed, "{0} fichier en échec", "{0} fichiers en échec"));
+    toast(tr(d.back ? "Restauration terminée : {0}" : "Sauvegarde terminée : {0}", p.join(", ")), r.failed || r.busy ? "warn" : "ok");
     loadBackup();
     if (d.back) loadMeetings();
   }
@@ -1373,21 +1395,21 @@
     VO.known = list.some(v => v.me);
     $("vList").replaceChildren(...list.map(v => {
       const name = v.me ? SET.saved ? SET.saved.name_me : v.name : v.name;
-      const b = el("button", "link", "Supprimer");
-      b.setAttribute("aria-label", "Supprimer la voix de " + name);
-      b.addEventListener("click", () => ask("Supprimer la voix de « " + name + " » ?",
-        "Cette personne ne sera plus reconnue dans les prochaines réunions.", "Supprimer", "Garder",
+      const b = el("button", "link", tr("Supprimer"));
+      b.setAttribute("aria-label", tr("Supprimer la voix de {0}", name));
+      b.addEventListener("click", () => ask(tr("Supprimer la voix de « {0} » ?", name),
+        tr("Cette personne ne sera plus reconnue dans les prochaines réunions."), tr("Supprimer"), tr("Garder"),
         async yes => {
           if (!yes) return;
-          if (await call("forget_voice", v.name, v.me)) toast("Voix supprimée");
+          if (await call("forget_voice", v.name, v.me)) toast(tr("Voix supprimée"));
           drawVoices();
         }));
       const li = el("li");
-      li.append(el("strong", "", name), el("span", "sub", v.me ? "votre voix"
-        : v.recordings > 1 ? v.recordings + " réunions" : "1 réunion"), b);
+      li.append(el("strong", "", name), el("span", "sub", v.me ? tr("votre voix")
+        : many(Math.max(1, v.recordings), "{0} réunion", "{0} réunions")), b);
       return li;
     }));
-    if (!list.length) $("vList").append(el("li", "sub", "Aucune pour l'instant. Renommez un intervenant dans une réunion, ou enregistrez votre voix."));
+    if (!list.length) $("vList").append(el("li", "sub", tr("Aucune pour l'instant. Renommez un intervenant dans une réunion, ou enregistrez votre voix.")));
     drawVoiceButtons();
   }
   function drawVoiceButtons() {
@@ -1396,9 +1418,9 @@
     show("vMe", !VO.on);
     show("vStop", VO.on);
     show("vMeterRow", VO.on);
-    setText("vMe", VO.known ? "Enregistrer ma voix à nouveau" : "Enregistrer ma voix");
-    setText("vHint", VO.on ? "Parlez normalement, seul, sans vous arrêter, pendant 16 secondes : lisez un texte à voix haute, par exemple."
-      : on ? "" : "La reconnaissance des voix est désactivée dans les réglages ci-dessus.");
+    setText("vMe", VO.known ? tr("Enregistrer ma voix à nouveau") : tr("Enregistrer ma voix"));
+    setText("vHint", VO.on ? tr("Parlez normalement, seul, sans vous arrêter, pendant 16 secondes : lisez un texte à voix haute, par exemple.")
+      : on ? "" : tr("La reconnaissance des voix est désactivée dans les réglages ci-dessus."));
   }
   async function recordMe() {
     VO.on = true;
@@ -1409,13 +1431,13 @@
   }
   function meDone(d) {
     VO.on = false;
-    if (d.ok) toast("Votre voix sera reconnue");
-    else if (!d.cancelled) toast(d.error || "Votre voix n'a pas été enregistrée.", "err");
+    if (d.ok) toast(tr("Votre voix sera reconnue"));
+    else if (!d.cancelled) toast(d.error || tr("Votre voix n'a pas été enregistrée."), "err");
     drawVoices();
   }
   async function pickFolder(which, out) {
     const p = await call("pick_folder", which);
-    if (p) { setText(out, p); toast("Dossier changé"); }
+    if (p) { setText(out, p); toast(tr("Dossier changé")); }
   }
 
   // modèles
@@ -1428,15 +1450,15 @@
     const st = $("ms-" + key);
     st.className = "mstate";
     let text;
-    if (m.downloading) text = "Téléchargement : " + pct(m.have, m.total) + " % (" + mb(m.have) + " sur " + mb(m.total) + ")";
-    else if (m.present) { text = "Installé (" + mb(m.total) + ")"; st.classList.add("ok"); }
+    if (m.downloading) text = tr("Téléchargement : {0} % ({1} sur {2})", pct(m.have, m.total), mb(m.have), mb(m.total));
+    else if (m.present) { text = tr("Installé ({0})", mb(m.total)); st.classList.add("ok"); }
     else if (m.error) { text = m.error; st.classList.add("err"); }
-    else if (m.have > 0) text = "Interrompu à " + pct(m.have, m.total) + " % : il reprendra où il s'est arrêté (" + mb(m.total) + ").";
-    else text = "Non installé : " + mb(m.total) + " à télécharger.";
+    else if (m.have > 0) text = tr("Interrompu à {0} % : il reprendra où il s'est arrêté ({1}).", pct(m.have, m.total), mb(m.total));
+    else text = tr("Non installé : {0} à télécharger.", mb(m.total));
     setText("ms-" + key, text);
     show("mb-" + key, m.downloading || (!m.present && m.have > 0));
     $("mf-" + key).style.width = pct(m.have, m.total) + "%";
-    $("md-" + key).textContent = m.have > 0 && !m.present ? "Reprendre" : "Télécharger";
+    $("md-" + key).textContent = m.have > 0 && !m.present ? tr("Reprendre") : tr("Télécharger");
     // la même chose dans l'assistant
     setText("wms-" + key, text);
     $("wms-" + key).className = st.className;
@@ -1464,18 +1486,18 @@
     if (m) m.error = null;
     const r = await call("download_model", key);
     if (r === true) { m.downloading = true; drawModel(key); }
-    else if (r === "busy") toast("Un autre téléchargement ou un traitement est en cours.", "warn");
+    else if (r === "busy") toast(tr("Un autre téléchargement ou un traitement est en cours."), "warn");
     else refreshModels();
   }
   function removeModel(key) {
-    const name = key === "asr" ? "de transcription" : "de compte-rendu";
-    ask("Supprimer le modèle " + name + " ?",
-      "Il faudra le télécharger de nouveau pour " + (key === "asr" ? "transcrire." : "rédiger les comptes-rendus."),
-      "Supprimer", "Garder", async ok => {
+    ask(key === "asr" ? tr("Supprimer le modèle de transcription ?") : tr("Supprimer le modèle de compte-rendu ?"),
+      key === "asr" ? tr("Il faudra le télécharger de nouveau pour transcrire.")
+        : tr("Il faudra le télécharger de nouveau pour rédiger les comptes-rendus."),
+      tr("Supprimer"), tr("Garder"), async ok => {
         if (!ok) return;
         const r = await call("delete_model", key);
-        if (r === "busy") toast("Le modèle est utilisé en ce moment : réessayez ensuite.", "warn");
-        else if (r === "io") toast("Le modèle n'a pas pu être supprimé entièrement.", "err");
+        if (r === "busy") toast(tr("Le modèle est utilisé en ce moment : réessayez ensuite."), "warn");
+        else if (r === "io") toast(tr("Le modèle n'a pas pu être supprimé entièrement."), "err");
         refreshModels();
       });
   }
@@ -1488,10 +1510,9 @@
   async function modelDone(d) {
     const chained = W.chain && d.ok;
     W.chain = chained;
-    const name = d.key === "asr" ? "de transcription" : "de compte-rendu";
-    if (d.ok) toast("Modèle " + name + " installé");
-    else if (d.cancelled) toast("Téléchargement annulé : il reprendra où il s'est arrêté.");
-    else toast(d.error || "Le téléchargement a échoué.", "err");
+    if (d.ok) toast(d.key === "asr" ? tr("Modèle de transcription installé") : tr("Modèle de compte-rendu installé"));
+    else if (d.cancelled) toast(tr("Téléchargement annulé : il reprendra où il s'est arrêté."));
+    else toast(d.error || tr("Le téléchargement a échoué."), "err");
     await refreshModels();
     if (!d.ok && !d.cancelled && SET.models[d.key]) {
       SET.models[d.key].error = d.error;
@@ -1507,8 +1528,8 @@
   function wizStep(n) {
     W.step = n;
     for (const d of document.querySelectorAll(".wstep")) d.hidden = +d.dataset.step !== n;
-    setText("wCount", "Étape " + n + " sur " + STEPS);
-    setText("wHead", ["Bienvenue dans Meeting AI", "Vos périphériques", "Les modèles d'IA", "Un essai de 8 secondes"][n - 1]);
+    setText("wCount", tr("Étape {0} sur {1}", n, STEPS));
+    setText("wHead", [tr("Bienvenue dans Meeting AI"), tr("Vos périphériques"), tr("Les modèles d'IA"), tr("Un essai de 8 secondes")][n - 1]);
     if (n === 3) refreshModels();
     if (n === 4 && !W.trying) resetTrial();
     drawWiz();
@@ -1530,14 +1551,14 @@
     const asr = SET.models.asr;
     show("wDl", missing.length > 0 && !busy);
     show("wDlStop", busy);
-    setText("wDl", missing.some(m => m.have > 0) ? "Reprendre le téléchargement" : missing.length > 1 ? "Tout télécharger" : "Télécharger");
+    setText("wDl", missing.some(m => m.have > 0) ? tr("Reprendre le téléchargement") : missing.length > 1 ? tr("Tout télécharger") : tr("Télécharger"));
     $("wDl").disabled = S.phase !== "idle";
     // l'essai a besoin de la transcription ; le compte-rendu peut attendre
     show("wGo3", !!asr && asr.present && !busy);
     $("wGo3").classList.toggle("primary", !missing.length);
     $("wDl").classList.toggle("primary", true);
     const total = list.filter(m => !m.present).reduce((a, m) => a + m.total - m.have, 0);
-    setText("wTotal", total ? mb(total) + " à télécharger" : "déjà installés");
+    setText("wTotal", total ? tr("{0} à télécharger", mb(total)) : tr("déjà installés"));
   }
   function downloadNext() {
     const next = ["asr", "llm"].find(k => SET.models[k] && !SET.models[k].present);
@@ -1547,7 +1568,7 @@
   }
   function resetTrial() {
     show("wResult", false);
-    setText("wTry", "Essayer");
+    setText("wTry", tr("Essayer"));
     show("wDone", false);
     W.hist = { mic: [], spk: [] };
     drawMeter("wm-mic", W.hist.mic, 0);
@@ -1568,28 +1589,28 @@
   function trialDone(d) {
     W.trying = false;
     if (d.cancelled) { resetTrial(); drawWiz(); return; }
-    if (!d.ok) { toast(d.error || "L'essai a échoué.", "err"); resetTrial(); drawWiz(); return; }
+    if (!d.ok) { toast(d.error || tr("L'essai a échoué."), "err"); resetTrial(); drawWiz(); return; }
     const verdict = (k, level, words, quiet, good) => {
       const ok = level >= HEARD;
       setText("wv-" + k, ok ? good : quiet);
       $("wv-" + k).className = "wverdict " + (ok ? "ok" : "warn");
-      setText("wh-" + k, words ? "« " + words + " »" : "Aucune parole reconnue.");
+      setText("wh-" + k, words ? tr("« {0} »", words) : tr("Aucune parole reconnue."));
       show("wh-" + k, ok);
     };
     if (d.levels.me === null) {
-      setText("wv-mic", "Pas de micro : seul le son du PC sera enregistré.");
+      setText("wv-mic", tr("Pas de micro : seul le son du PC sera enregistré."));
       $("wv-mic").className = "wverdict warn";
       show("wh-mic", false);
     } else {
       verdict("mic", d.levels.me, d.text.me,
-        "Votre micro n'a presque rien entendu : vérifiez qu'il est branché, choisi et pas coupé.",
-        "Votre micro fonctionne. Il a entendu :");
+        tr("Votre micro n'a presque rien entendu : vérifiez qu'il est branché, choisi et pas coupé."),
+        tr("Votre micro fonctionne. Il a entendu :"));
     }
     verdict("spk", d.levels.others, d.text.others,
-      "Aucun son du PC entendu : vérifiez la sortie choisie et que le son n'est pas coupé.",
-      "Le son du PC est bien enregistré. Il a entendu :");
+      tr("Aucun son du PC entendu : vérifiez la sortie choisie et que le son n'est pas coupé."),
+      tr("Le son du PC est bien enregistré. Il a entendu :"));
     show("wResult", true);
-    setText("wTry", "Recommencer");
+    setText("wTry", tr("Recommencer"));
     show("wDone", true);
     drawWiz();
   }
@@ -1644,9 +1665,9 @@
     me_level: d => drawMeter("vMeter", VO.hist, d.me || 0),
     me_done: meDone,
     confirm_close: d => ask(
-      d.phase === "recording" ? "Un enregistrement est en cours" : "Un traitement est en cours",
-      "Si vous fermez, le travail s'arrête. Vous pourrez le reprendre à la prochaine ouverture.",
-      "Fermer quand même", "Continuer", ok => {
+      d.phase === "recording" ? tr("Un enregistrement est en cours") : tr("Un traitement est en cours"),
+      tr("Si vous fermez, le travail s'arrête. Vous pourrez le reprendre à la prochaine ouverture."),
+      tr("Fermer quand même"), tr("Continuer"), ok => {
         if (ok) call("close_window");
         else if (S.gate !== null) { const q = S.gate; S.gate = null; showGate(q); }
       }),
@@ -1655,6 +1676,8 @@
   async function reload() {
     const s = await call("state");
     if (!s) return false;
+    S.minutes = s.minutes_language;
+    $("wUi").value = s.ui_language;
     ON.devices(s);
     options("language", s.languages, s.language, tongue);
     $("mode").value = s.mode;
@@ -1668,8 +1691,8 @@
     setNotes(s.notes);
     for (const k of s.lost) show("l-" + k, true);
     showGate(s.gate);
-    setText("version", s.version ? "Version " + s.version : "");
-    setText("aVersion", s.version ? "version " + s.version : "");
+    setText("version", s.version ? tr("Version {0}", s.version) : "");
+    setText("aVersion", s.version ? tr("version {0}", s.version) : "");
     drawUpdate(s.update);
     ON.llm({ ok: s.llm });
     ON.card({ text: s.card });
@@ -1717,7 +1740,7 @@
     on("pauseWork", () => call("pause"));
     on("cPick", async () => {
       const c = await call("calendar", "pick");
-      if (c === "invalid") toast("Ce fichier n'est pas un calendrier .ics.", "err");
+      if (c === "invalid") toast(tr("Ce fichier n'est pas un calendrier .ics."), "err");
       else if (c) drawCalendar(c);
     });
     on("cForget", async () => drawCalendar(await call("calendar", "forget")));
@@ -1728,12 +1751,12 @@
       showGate(null);
       if (!await call("start")) $("startNext").disabled = !["busy", "finishing"].includes(S.phase);
     });
-    on("cancel", () => ask("Annuler l'enregistrement ?",
-      "La capture s'arrête et rien n'est lancé. L'audio déjà enregistré est conservé.",
-      "Arrêter", "Continuer", ok => { if (ok) call("cancel"); }));
+    on("cancel", () => ask(tr("Annuler l'enregistrement ?"),
+      tr("La capture s'arrête et rien n'est lancé. L'audio déjà enregistré est conservé."),
+      tr("Arrêter"), tr("Continuer"), ok => { if (ok) call("cancel"); }));
     on("mark", async () => {
       const at = await call("mark");
-      if (at !== null) { toast("Moment marqué à " + clock(at)); }
+      if (at !== null) { toast(tr("Moment marqué à {0}", clock(at))); }
     });
     on("import", async () => { if (await call("import_audio")) go("record"); });
     on("refresh", () => call("refresh_devices"));
@@ -1754,10 +1777,10 @@
       const next = e.target.parentElement.nextElementSibling;
       if (next) next.querySelector(".say").focus();
     });
-    on("mRename", () => askName("Renommer la réunion", "Titre", S.meeting.title, 120,
-      "Laissez vide pour revenir à la date.", async v => {
+    on("mRename", () => askName(tr("Renommer la réunion"), tr("Titre"), S.meeting.title, 120,
+      tr("Laissez vide pour revenir à la date."), async v => {
         const r = await edit("rename", v);
-        if (r) { applyMeeting(r); toast("Réunion renommée"); }
+        if (r) { applyMeeting(r); toast(tr("Réunion renommée")); }
       }));
     on("mAbout", openAbout);
     on("actCopy", copyActions);
@@ -1773,16 +1796,15 @@
     on("mPdf", exportPdf);
     on("bPick", async () => {
       const r = await call("backup", "pick");
-      if (r === "inside") toast("Choisissez un dossier en dehors de celui des enregistrements", "err");
+      if (r === "inside") toast(tr("Choisissez un dossier en dehors de celui des enregistrements"), "err");
       else if (r) drawBackup(r);
     });
     on("bNow", () => startBackup("now"));
     for (const b of $("aLinks").children) {
-      b.onclick = async () => { if (await call("open", b.dataset.open) === false) toast("Ouverture impossible.", "err"); };
+      b.onclick = async () => { if (await call("open", b.dataset.open) === false) toast(tr("Ouverture impossible."), "err"); };
     }
-    on("bBack", () => ask("Restaurer les réunions ?",
-      "Les réunions de la sauvegarde qui ne sont plus sur ce PC reviennent, y compris celles que vous avez supprimées. "
-      + "Celles qui sont ici ne changent pas.", "Restaurer", "Annuler", yes => { if (yes) startBackup("restore"); }));
+    on("bBack", () => ask(tr("Restaurer les réunions ?"),
+      tr("Les réunions de la sauvegarde qui ne sont plus sur ce PC reviennent, y compris celles que vous avez supprimées. Celles qui sont ici ne changent pas."), tr("Restaurer"), tr("Annuler"), yes => { if (yes) startBackup("restore"); }));
     on("bStop", () => call("cancel"));
     on("dCancel", () => $("aboutDlg").close());
     on("dSave", () => saveAbout(false));
@@ -1817,7 +1839,7 @@
     on("chMake", async () => {
       const id = S.meeting.id;
       $("chMake").disabled = true;
-      if (await call("chapters", id)) toast("Découpage en cours : quelques secondes");
+      if (await call("chapters", id)) toast(tr("Découpage en cours : quelques secondes"));
       else drawChapterButton();
     });
     $("label").addEventListener("change", () => { drawMeetings(); drawAll(); });
@@ -1847,7 +1869,16 @@
     on("wBack4", () => wizStep(3));
     on("wTry", startTrial);
     on("wTryStop", () => call("cancel"));
-    on("wDone", () => { toast("Tout est prêt"); go("home"); });
+    on("wDone", () => { toast(tr("Tout est prêt")); go("home"); });
+    $("wUi").addEventListener("change", async () => {
+      const l = $("wUi").value;
+      const next = { ui_language: l, minutes_language: l };
+      // comme au premier lancement sur un Windows anglais (config::first) :
+      // Whisper réglé sur le français traduirait à moitié l'anglais
+      if (["fr", "auto"].includes($("language").value)) next.language = l === "fr" ? "fr" : "auto";
+      const r = await call("save_settings", next);
+      if (r && r.ok) newLanguage("welcome"); else reload();
+    });
     on("sWizard", () => { W.step = 2; go("welcome"); });
     $("q").addEventListener("input", () => { searchSoon(200); drawMeetings(); });
     // un fichier déposé ne doit pas remplacer la page
@@ -1858,7 +1889,14 @@
   async function boot() {
     api = window.pywebview.api;
     wire();
-    go("home");
+    // la langue d'abord : rien ne s'affiche avant (.wait)
+    const s = await call("state");
+    if (s) Lang.set(s.ui_language);
+    Lang.page(document);
+    document.documentElement.classList.remove("wait");
+    const back = sessionStorage.getItem("page");
+    sessionStorage.removeItem("page");
+    go(back || "home");
     while (!await reload()) await new Promise(r => setTimeout(r, 500));
     loop();
     openWizardIfNeeded();

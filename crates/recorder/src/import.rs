@@ -4,6 +4,8 @@
 //! session. On any failure only OUR copy is removed, never the original,
 //! and the session is marked empty.
 
+use meetingai_core::lang::tr;
+use meetingai_core::t;
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::Path;
@@ -22,15 +24,15 @@ use serde_json::{json, Value};
 pub fn import(root: &Path, prefix: &str, src: &Path, cancel: &AtomicBool) -> Result<Session> {
     let ext = src.extension().and_then(|e| e.to_str()).map(str::to_lowercase).unwrap_or_default();
     if !AUDIO_EXT.contains(&ext.as_str()) {
-        bail!("Format audio non pris en charge : .{ext}");
+        bail!(t!("Format audio non pris en charge : .{ext}", "Audio format not supported: .{ext}"));
     }
     if !audio::readable(src) {
-        bail!("Ce fichier ne contient pas d'audio lisible.");
+        bail!(tr("Ce fichier ne contient pas d'audio lisible.", "This file contains no readable audio."));
     }
     fs::create_dir_all(root)?;
     let size = fs::metadata(src)?.len();
     if disk::free_bytes(root).is_some_and(|f| f.saturating_sub(size) < disk::REFUSE) {
-        bail!("Espace disque insuffisant pour l'import.");
+        bail!(tr("Espace disque insuffisant pour l'import.", "Not enough disk space for the import."));
     }
     let ts = now_ts();
     let mut s = Session::create(root, prefix, &ts)?;
@@ -57,7 +59,7 @@ fn copy(src: &Path, dst: &Path, cancel: &AtomicBool) -> Result<()> {
     let mut buf = vec![0u8; 1 << 20];
     loop {
         if cancel.load(Ordering::SeqCst) {
-            bail!("Import annulé.");
+            bail!(tr("Import annulé.", "Import cancelled."));
         }
         let n = a.read(&mut buf)?;
         if n == 0 {

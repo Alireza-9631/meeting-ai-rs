@@ -2,6 +2,7 @@
 //! Windows notifications, and the watch on the microphone. What to say, and
 //! when, is decided in `engine::desk`.
 
+use meetingai_core::lang::{english, tr};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -52,8 +53,12 @@ pub fn say_hidden(app: &AppHandle, engine: &Engine) {
     static SAID: AtomicBool = AtomicBool::new(false);
     if !SAID.swap(true, Ordering::SeqCst) {
         let n = Notice {
-            title: "Meeting AI reste ouvert".into(),
-            text: "Son icône est près de l'horloge. Clic droit pour quitter.".into(),
+            title: tr("Meeting AI reste ouvert", "Meeting AI is still open").into(),
+            text: tr(
+                "Son icône est près de l'horloge. Clic droit pour quitter.",
+                "Its icon is near the clock. Right-click it to quit.",
+            )
+            .into(),
             meeting: None,
             offer: false,
         };
@@ -85,13 +90,14 @@ pub fn start(app: &AppHandle, api: &Arc<Api>, app_dir: &Path) -> tauri::Result<(
 
     let item = |id: &str, text: &str, on: bool| MenuItem::with_id(app, id, text, on, None::<&str>);
     let items = Items {
-        record: item("record", "Commencer l'enregistrement", true)?,
-        mark: item("mark", "Marquer un moment", false)?,
+        record: item("record", tr("Commencer l'enregistrement", "Start recording"), true)?,
+        mark: item("mark", tr("Marquer un moment", "Mark a moment"), false)?,
         pause: item("pause", "Pause", false)?,
     };
     let line = PredefinedMenuItem::separator(app)?;
     let line2 = PredefinedMenuItem::separator(app)?;
-    let (open, quit) = (item("open", "Ouvrir Meeting AI", true)?, item("quit", "Quitter", true)?);
+    let (open, quit) =
+        (item("open", tr("Ouvrir Meeting AI", "Open Meeting AI"), true)?, item("quit", tr("Quitter", "Quit"), true)?);
     let menu = Menu::with_items(app, &[&open, &line, &items.record, &items.mark, &items.pause, &line2, &quit])?;
     let (e, api) = (engine.clone(), api.clone());
     let mut tray = TrayIconBuilder::with_id("main")
@@ -136,24 +142,29 @@ pub fn start(app: &AppHandle, api: &Arc<Api>, app_dir: &Path) -> tauri::Result<(
         #[cfg(windows)]
         recorder::wasapi::com_init();
         loop {
-            let now = (engine.phase(), engine.paused());
+            let now = (engine.phase(), engine.paused(), english());
             if before != Some(now) {
                 before = Some(now);
                 let live = now.0 == Phase::Recording;
                 let _ = items.record.set_text(if live {
-                    "Terminer l'enregistrement"
+                    tr("Terminer l'enregistrement", "Stop recording")
                 } else {
-                    "Commencer l'enregistrement"
+                    tr("Commencer l'enregistrement", "Start recording")
                 });
+                let _ = open.set_text(tr("Ouvrir Meeting AI", "Open Meeting AI"));
+                let _ = quit.set_text(tr("Quitter", "Quit"));
+                let _ = items.mark.set_text(tr("Marquer un moment", "Mark a moment"));
                 let _ = items.record.set_enabled(now.0 != Phase::Starting);
                 let _ = items.mark.set_enabled(live);
                 let _ = items.pause.set_enabled(live);
-                let _ = items.pause.set_text(if live && now.1 { "Reprendre" } else { "Pause" });
+                let _ = items.pause.set_text(if live && now.1 { tr("Reprendre", "Resume") } else { "Pause" });
                 let _ = tray.set_tooltip(Some(match now {
-                    (Phase::Recording, true) => "Meeting AI : enregistrement en pause",
-                    (Phase::Recording, false) => "Meeting AI : enregistrement en cours",
-                    (Phase::Idle, _) => "Meeting AI",
-                    _ => "Meeting AI : traitement en cours",
+                    (Phase::Recording, true, _) => {
+                        tr("Meeting AI : enregistrement en pause", "Meeting AI: recording paused")
+                    }
+                    (Phase::Recording, false, _) => tr("Meeting AI : enregistrement en cours", "Meeting AI: recording"),
+                    (Phase::Idle, ..) => "Meeting AI",
+                    _ => tr("Meeting AI : traitement en cours", "Meeting AI: working"),
                 }));
                 let _ = tray.set_icon(if live { red.clone() } else { icon.clone() });
             }
@@ -226,7 +237,7 @@ fn toast(app: &AppHandle, engine: &Engine, n: &Notice) {
     let (a, e, meeting) = (app.clone(), engine.clone(), n.meeting.clone());
     let mut t = Toast::new(APP_ID).title(&n.title).text1(&n.text).sound(None);
     if n.offer {
-        t = t.add_button("Enregistrer", "record").add_button("Pas cette fois", "no");
+        t = t.add_button(tr("Enregistrer", "Record"), "record").add_button(tr("Pas cette fois", "Not this time"), "no");
     }
     let r = t
         .on_activated(move |action| {

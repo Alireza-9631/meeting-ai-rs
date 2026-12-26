@@ -4,7 +4,8 @@ Réécriture en Rust de Meeting AI (dépôt Python `Meeting-AI`, branche
 `phase1-foundation`, qui reste le produit jusqu'à M7). L'appli enregistre une
 réunion (micro = « Moi », son du PC = « Autres »), la transcrit et rédige le
 compte-rendu, tout sur le PC, IA intégrée (ni Python ni Ollama). Interface et
-messages en français ; code, commentaires et docs en anglais.
+messages en français et en anglais (section 45 : tout texte s'écrit dans les deux
+langues, `tr`/`t!`/`w` en Rust, `ui/lang.js` pour la page) ; code, commentaires et docs en anglais.
 
 Feuille de route : `docs/rust-roadmap.md` du dépôt Python (M0 → M7).
 Constats et décisions : `docs/decisions.md`. Installation Windows :
@@ -54,7 +55,7 @@ Constats et décisions : `docs/decisions.md`. Installation Windows :
   compte-rendu, trouvés / manquants / faux) ; `run-m0.ps1 -Facts …`.
 
 Commandes : `cargo test` (CPU ; la CI ne lance pas les tests de `meetingai`) ;
-`node --test ui/tests/markdown.test.js` (la page) ; comme la CI :
+`node --test ui/tests/markdown.test.js ui/tests/lang.test.js` (la page) ; comme la CI :
 `cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings`.
 La CI (Windows, Rust stable le plus récent) compile aussi le code
 Windows seul (WASAPI), que la commande Linux ne voit pas : le vérifier avec
@@ -105,7 +106,8 @@ Windows, calendrier, sections 38 à 40) publiée le 24 décembre ; 0.4.0
 (préparer la prochaine réunion, chapitres, temps de parole, PDF, sauvegarde,
 sections 41 et 42) publiée le 24 décembre, et sur GitHub (public, avec
 installateur) le 25 décembre, section 43, sous licence AGPL 3 ; 0.4.1 (licence
-dans l'appli, icône, section 44) publiée le 25 décembre. L'utilisateur
+dans l'appli, icône, section 44) publiée le 25 décembre ; interface anglaise
+(section 45) faite le 26 décembre, pas encore publiée. L'utilisateur
 l'essaiera en réunion après les vacances. Signature du code
 non faite (certificat payant). Idées : `docs/todo.md`.
 

@@ -60,7 +60,7 @@ fn a_mail_and_a_short_summary_are_one_call() {
         assert!(p.contains(word) && p.contains("FAITS") && p.contains("- Payer \" fin"), "{p}");
         assert_eq!(p.matches("\"\"\"").count(), 2);
     }
-    assert_eq!(Kind::of("fr"), None);
+    assert_eq!(Kind::of("it"), None);
 }
 
 #[test]

@@ -1,5 +1,7 @@
 //! The real engine: whisper.cpp (whisper-rs) and its Silero VAD.
 
+use meetingai_core::lang::tr;
+use meetingai_core::t;
 use std::path::Path;
 
 use anyhow::{Context, Result};
@@ -14,7 +16,7 @@ use transcribe::voices::Voices;
 use transcribe::{Asr, Options, Piece, Vad};
 
 fn path_str(p: &Path) -> Result<&str> {
-    p.to_str().context("chemin de modèle invalide (caractères non UTF-8)")
+    p.to_str().context(tr("chemin de modèle invalide (caractères non UTF-8)", "invalid model path (not UTF-8)"))
 }
 
 pub struct WhisperAsr {
@@ -39,13 +41,16 @@ impl WhisperAsr {
         let (ctx, used_gpu) = match open(try_gpu) {
             Ok(c) => (c, try_gpu),
             Err(e) if try_gpu => {
-                on_fallback(format!("GPU indisponible ({e}). Repli CPU…"));
-                (open(false).with_context(|| format!("Chargement de {}", model.display()))?, false)
+                on_fallback(t!(
+                    "GPU indisponible ({e}). Repli CPU…",
+                    "Graphics card unavailable ({e}). Using the processor…"
+                ));
+                (open(false).with_context(|| t!("Chargement de {}", "Loading {}", model.display()))?, false)
             }
-            Err(e) => return Err(e).with_context(|| format!("Chargement de {}", model.display())),
+            Err(e) => return Err(e).with_context(|| t!("Chargement de {}", "Loading {}", model.display())),
         };
         // not enough memory is said now, not at the first utterance
-        drop(ctx.create_state().context("Préparation du modèle")?);
+        drop(ctx.create_state().context(tr("Préparation du modèle", "Preparing the model"))?);
         let name = model.file_stem().map_or_else(|| "whisper".into(), |s| s.to_string_lossy().into_owned());
         let threads = std::thread::available_parallelism().map_or(4, |n| n.get() as i32);
         Ok(Self { ctx, name, threads, gpu: used_gpu })
@@ -86,7 +91,7 @@ impl Asr for WhisperAsr {
         // a new state each time: a beam search (not used by the app) draws at
         // random and never resets its first generator: with one state, the
         // same sound would give other words after other utterances
-        let mut state = self.ctx.create_state().context("Préparation du modèle")?;
+        let mut state = self.ctx.create_state().context(tr("Préparation du modèle", "Preparing the model"))?;
         state.full(p, pcm).context("Transcription")?;
         let mut out = Vec::new();
         for seg in state.as_iter() {
@@ -115,7 +120,7 @@ impl SileroVad {
         cp.set_n_threads(1);
         cp.set_use_gpu(false);
         let ctx = WhisperVadContext::new(path_str(model)?, cp)
-            .with_context(|| format!("Chargement du VAD {}", model.display()))?;
+            .with_context(|| t!("Chargement du VAD {}", "Loading the voice detector {}", model.display()))?;
         Ok(Self { ctx })
     }
 }
@@ -126,7 +131,7 @@ impl Vad for SileroVad {
         vp.set_threshold(o.vad_threshold);
         vp.set_min_silence_duration(o.vad_silence_ms);
         vp.set_speech_pad(o.speech_pad_ms);
-        let segs = self.ctx.segments_from_samples(vp, pcm).context("Détection de la parole")?;
+        let segs = self.ctx.segments_from_samples(vp, pcm).context(tr("Détection de la parole", "Detecting speech"))?;
         Ok((0..segs.num_segments())
             .filter_map(|i| {
                 // hundredths of a second

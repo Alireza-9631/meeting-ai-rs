@@ -11,6 +11,8 @@
 //! Models and devices come from [`Backends`], so everything here is tested
 //! with fake devices and fake models.
 
+use meetingai_core::lang::{self, tr};
+use meetingai_core::t;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
@@ -143,7 +145,7 @@ pub struct Cancelled;
 
 impl std::fmt::Display for Cancelled {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Annulé.")
+        f.write_str(tr("Annulé.", "Cancelled."))
     }
 }
 
@@ -218,6 +220,7 @@ impl Engine {
     /// `settings` are the shared `config.json` values; `config_path` is
     /// where they are saved (None: never saved, for tests).
     pub fn new(back: Box<dyn Backends>, settings: Settings, config_path: Option<PathBuf>) -> Self {
+        lang::set(text(&settings, "ui_language"), text(&settings, "minutes_language"));
         let stages = ["rec", "asr", "llm"].iter().map(|k| (k.to_string(), json!("idle"))).collect();
         Engine(Arc::new(Inner {
             back,
@@ -226,7 +229,7 @@ impl Engine {
                 settings,
                 phase: Phase::Idle,
                 closing: false,
-                status: json!({"text": "Prêt", "kind": "ok", "pulse": false}),
+                status: json!({"text": tr("Prêt", "Ready"), "kind": "ok", "pulse": false}),
                 gate: None,
                 paused: false,
                 stages,
@@ -282,14 +285,14 @@ impl Engine {
         self.emit("toast", json!({"msg": msg, "kind": kind}));
         // a refused start is said by whoever asked for it
         if kind == "err" && self.phase() != Phase::Starting {
-            self.notice("Meeting AI a rencontré un problème", msg, None);
+            self.notice(tr("Meeting AI a rencontré un problème", "Meeting AI ran into a problem"), msg, None);
         }
     }
 
     /// Something goes wrong with the recording: the window may be hidden.
     fn warn_recording(&self, msg: &str) {
         self.toast(msg, "warn");
-        self.notice("Enregistrement en cours", msg, None);
+        self.notice(tr("Enregistrement en cours", "Recording"), msg, None);
     }
 
     /// Before loading a model that needs `need` bytes of the card: says if
@@ -300,10 +303,10 @@ impl Engine {
             log::info!("graphics card: {:.1} GB free of {:.1}", m.free_gb(), m.total_gb());
         }
         self.say_card(m.filter(|m| m.taken(need)).map(|m| {
-            let go = |b: f64| format!("{b:.1}").replace('.', ",");
-            format!(
+            let go = |b: f64| format!("{b:.1}").replace('.', tr(",", "."));
+            t!(
                 "Un autre programme occupe la carte graphique ({} Go libres sur {}) : {what} peut être beaucoup \
-                 plus long. Fermez les jeux et les logiciels 3D : le traitement reprendra sa vitesse, sans rien perdre.",
+                 plus long. Fermez les jeux et les logiciels 3D : le traitement reprendra sa vitesse, sans rien perdre.", "Another program is using the graphics card ({} GB free of {}): {what} may take much longer. Close games and 3D software: the work will speed up again, and nothing is lost.",
                 go(m.free_gb()),
                 go(m.total_gb())
             )
@@ -403,7 +406,7 @@ impl Engine {
             let mut st = self.st();
             if st.closing || st.yielding || st.trying || !matches!(st.phase, Phase::Busy | Phase::Finishing) {
                 drop(st);
-                self.toast("Un traitement est déjà en cours", "warn");
+                self.toast(tr("Un traitement est déjà en cours", "Work is already in progress"), "warn");
                 return false;
             }
             st.yielding = true;
@@ -413,7 +416,7 @@ impl Engine {
             }
         }
         self.0.ctl.pause.store(false, Ordering::SeqCst);
-        self.status("Mise en attente du traitement…", "warn", true);
+        self.status(tr("Mise en attente du traitement…", "Putting the work on hold…"), "warn", true);
         let t = Instant::now();
         loop {
             {
@@ -429,14 +432,20 @@ impl Engine {
             }
             std::thread::sleep(Duration::from_millis(10));
         }
-        self.toast("Le traitement en cours n'a pas pu s'arrêter à temps : réessayez", "err");
+        self.toast(
+            tr(
+                "Le traitement en cours n'a pas pu s'arrêter à temps : réessayez",
+                "The work in progress could not stop in time: try again",
+            ),
+            "err",
+        );
         false
     }
 
     /// Takes `phase` from idle, or says why not.
     fn claim(&self, phase: Phase) -> bool {
         if self.st().closing || !self.enter(phase, &[Phase::Idle], true) {
-            self.toast("Un traitement est déjà en cours", "warn");
+            self.toast(tr("Un traitement est déjà en cours", "Work is already in progress"), "warn");
             return false;
         }
         true
@@ -516,7 +525,8 @@ impl Engine {
             "speakers": labels(&st.devices.outputs), "mics": labels(&st.devices.mics),
             "speaker": text(&st.settings, "speaker_label"), "mic": text(&st.settings, "mic_label"),
             "mode": mode_key(&st.settings), "language": text(&st.settings, "language"),
-            "languages": LANGUAGES, "conflict": conflict,
+            "languages": LANGUAGES, "ui_language": text(&st.settings, "ui_language"),
+            "minutes_language": text(&st.settings, "minutes_language"), "conflict": conflict,
             "marks": if recording { st.marks } else { 0 }, "lost": lost,
             "notes": st.recorder.as_ref().filter(|_| recording).map(|r| r.notes()).unwrap_or_default(),
         })
@@ -559,7 +569,13 @@ impl Engine {
         let settings = self.settings();
         if let Err(e) = config::save(path, &settings) {
             log::error!("settings not saved: {e}");
-            self.toast("Réglages non enregistrés (disque plein ou protégé ?)", "err");
+            self.toast(
+                tr(
+                    "Réglages non enregistrés (disque plein ou protégé ?)",
+                    "Settings not saved (disk full or protected?)",
+                ),
+                "err",
+            );
         }
     }
 
@@ -597,6 +613,8 @@ impl Engine {
     /// Refused (false) unless idle: a recording or a step in progress keeps
     /// the settings it started with.
     pub fn update_settings(&self, changes: Vec<(&str, Value)>) -> bool {
+        let spoken = |k: &str| ["ui_language", "minutes_language"].contains(&k);
+        let said = changes.iter().any(|c| spoken(c.0));
         {
             let mut st = self.st();
             if st.phase != Phase::Idle {
@@ -605,6 +623,11 @@ impl Engine {
             for (k, v) in changes {
                 st.settings.insert(k.into(), v);
             }
+            lang::set(text(&st.settings, "ui_language"), text(&st.settings, "minutes_language"));
+        }
+        if said {
+            // what is on screen was said in the other language
+            self.status(tr("Prêt", "Ready"), "ok", false);
         }
         self.save_config();
         true
@@ -619,7 +642,7 @@ impl Engine {
             Ok(l) => l,
             Err(e) => {
                 log::error!("devices: {e:#}");
-                self.toast("Impossible de lister les périphériques audio", "err");
+                self.toast(tr("Impossible de lister les périphériques audio", "Cannot list the audio devices"), "err");
                 return;
             }
         };
@@ -716,7 +739,7 @@ impl Engine {
                 && m.as_ref().is_none_or(|m| mics.iter().any(|d| &d.label == m));
             if !valid {
                 drop(st);
-                self.toast("Périphériques invalides", "err");
+                self.toast(tr("Périphériques invalides", "Invalid devices"), "err");
                 return None;
             }
             (s, m, st.settings.clone())
@@ -727,7 +750,7 @@ impl Engine {
         if flag(&settings, "warn_same_device") && self.check_conflict() {
             log::warn!("refused: the same headset for the PC sound and the mic");
             self.emit("device_refused", json!({}));
-            self.toast("Choisissez le micro interne", "warn");
+            self.toast(tr("Choisissez le micro interne", "Choose the built-in microphone"), "warn");
             return None;
         }
         Some((spk, mic, settings))
@@ -746,12 +769,12 @@ impl Engine {
                 log::error!("recording not started: {e}");
                 match e {
                     StartError::DiskFull(_) => {
-                        self.status("Disque plein", "err", false);
-                        self.toast("Espace disque insuffisant", "err");
+                        self.status(tr("Disque plein", "Disk full"), "err", false);
+                        self.toast(tr("Espace disque insuffisant", "Not enough disk space"), "err");
                     }
                     other => {
-                        self.status("Échec de capture", "err", false);
-                        self.toast(&format!("Enregistrement impossible : {other}"), "err");
+                        self.status(tr("Échec de capture", "Capture failed"), "err", false);
+                        self.toast(&t!("Enregistrement impossible : {other}", "Cannot record: {other}"), "err");
                     }
                 }
                 return false;
@@ -771,7 +794,7 @@ impl Engine {
         self.set_stage("rec", "running");
         self.set_stage("asr", "idle");
         self.set_stage("llm", "idle");
-        self.status("Enregistrement en cours", "err", true);
+        self.status(tr("Enregistrement en cours", "Recording"), "err", true);
         self.emit("recording_started", json!({}));
         let me = self.clone();
         std::thread::spawn(move || me.forward(events, settings));
@@ -788,27 +811,43 @@ impl Engine {
             match e {
                 recorder::Event::TrackLost(t) => {
                     self.emit("track_lost", json!({"track": t.key()}));
-                    self.notice("Enregistrement en cours", &format!("La piste « {} » est perdue", name(t)), None);
+                    self.notice(
+                        tr("Enregistrement en cours", "Recording"),
+                        &t!("La piste « {} » est perdue", "The “{}” track is lost", name(t)),
+                        None,
+                    );
                 }
                 recorder::Event::TrackBack(t) => self.emit("track_back", json!({"track": t.key()})),
-                recorder::Event::Silent(t) => {
-                    self.warn_recording(&format!("Aucun son sur la piste « {} » depuis 10 s", name(t)))
-                }
-                recorder::Event::DiskLow(free) => {
-                    self.warn_recording(&format!("Espace disque faible : {} libres", human_size(Some(free))))
-                }
+                recorder::Event::Silent(t) => self.warn_recording(&t!(
+                    "Aucun son sur la piste « {} » depuis 10 s",
+                    "No sound on the “{}” track for 10 s",
+                    name(t)
+                )),
+                recorder::Event::DiskLow(free) => self.warn_recording(&t!(
+                    "Espace disque faible : {} libres",
+                    "Low disk space: {} free",
+                    human_size(Some(free))
+                )),
                 recorder::Event::Stopping(why) => {
                     let why = match why {
-                        StopReason::DiskFull => "Disque presque plein : enregistrement arrêté",
-                        StopReason::AutoStop => "Arrêt automatique de l'enregistrement",
+                        StopReason::DiskFull => {
+                            tr("Disque presque plein : enregistrement arrêté", "Disk almost full: recording stopped")
+                        }
+                        StopReason::AutoStop => {
+                            tr("Arrêt automatique de l'enregistrement", "Automatic stop of the recording")
+                        }
                     };
                     self.toast(why, "warn");
-                    self.notice("Enregistrement arrêté", why, None);
+                    self.notice(tr("Enregistrement arrêté", "Recording stopped"), why, None);
                     self.end_capture(false);
                 }
-                recorder::Event::SleepNotBlocked => {
-                    self.toast("Windows refuse de garder le PC éveillé : gardez-le actif", "warn")
-                }
+                recorder::Event::SleepNotBlocked => self.toast(
+                    tr(
+                        "Windows refuse de garder le PC éveillé : gardez-le actif",
+                        "Windows refuses to keep the PC awake: keep it active",
+                    ),
+                    "warn",
+                ),
             }
         }
     }
@@ -830,7 +869,7 @@ impl Engine {
             return false;
         };
         self.arm();
-        self.status("Essai des périphériques…", "accent", true);
+        self.status(tr("Essai des périphériques…", "Testing the devices…"), "accent", true);
         let (me, tmp) = (self.clone(), tmp.to_path_buf());
         std::thread::spawn(move || {
             let dir = tmp.join(format!("meetingai-essai-{}", std::process::id()));
@@ -850,7 +889,7 @@ impl Engine {
             }
             log::info!("device trial: {done}");
             me.emit("trial_done", done);
-            me.status("Prêt", "ok", false);
+            me.status(tr("Prêt", "Ready"), "ok", false);
             me.idle();
         });
         true
@@ -869,7 +908,7 @@ impl Engine {
             return false;
         };
         self.arm();
-        self.status("Enregistrement de votre voix…", "accent", true);
+        self.status(tr("Enregistrement de votre voix…", "Recording your voice…"), "accent", true);
         let (me, tmp) = (self.clone(), tmp.to_path_buf());
         std::thread::spawn(move || {
             let dir = tmp.join(format!("meetingai-voix-{}", std::process::id()));
@@ -888,7 +927,7 @@ impl Engine {
                 }
             }
             me.emit("me_done", done);
-            me.status("Prêt", "ok", false);
+            me.status(tr("Prêt", "Ready"), "ok", false);
             me.idle();
         });
         true
@@ -903,19 +942,27 @@ impl Engine {
         length: Duration,
     ) -> Result<()> {
         if mic.is_none() {
-            bail!("Aucun micro : branchez-en un pour enregistrer votre voix.");
+            bail!(tr(
+                "Aucun micro : branchez-en un pour enregistrer votre voix.",
+                "No microphone: plug one in to record your voice."
+            ));
         }
-        let Some(models) = self.0.back.voices() else { bail!("Les modèles de voix sont absents.") };
+        let Some(models) = self.0.back.voices() else {
+            bail!(tr("Les modèles de voix sont absents.", "The voice models are missing."))
+        };
         let (s, _) = self.record_for(dir, spk, mic, settings, length, "me_level")?;
-        self.status("Reconnaissance de votre voix…", "accent", true);
+        self.status(tr("Reconnaissance de votre voix…", "Learning your voice…"), "accent", true);
         let known = voices::Known::new();
         let w = voices::Work { voices: models.as_ref(), known: &known, threads: voices::threads(), book: None };
         let Some(voice) = voices::alone(&w, &s, &self.0.ctl)? else {
-            bail!("Votre voix n'a pas été assez entendue, ou pas seule. Recommencez en parlant sans arrêt, au calme.");
+            bail!(tr(
+                "Votre voix n'a pas été assez entendue, ou pas seule. Recommencez en parlant sans arrêt, au calme.",
+                "Your voice was not heard enough, or not alone. Try again, speaking without a break, in a quiet place."
+            ));
         };
         let name = text(settings, "name_me").to_string();
         self.change_voices(|b| b.learn(&name, true, "", &voice))
-            .ok_or_else(|| anyhow::anyhow!("Votre voix n'a pas pu être gardée."))
+            .ok_or_else(|| anyhow::anyhow!(tr("Votre voix n'a pas pu être gardée.", "Your voice could not be kept.")))
     }
 
     /// Records for `length` in `dir`, with an event for the levels about 10
@@ -945,9 +992,10 @@ impl Engine {
         let outcome = rec.stop(None, false)?;
         self.checkpoint()?;
         if !outcome.ok {
-            bail!("Aucun son enregistré.");
+            bail!(tr("Aucun son enregistré.", "No sound recorded."));
         }
-        let s = Session::load(&outcome.folder).ok_or_else(|| anyhow::anyhow!("enregistrement illisible"))?;
+        let s = Session::load(&outcome.folder)
+            .ok_or_else(|| anyhow::anyhow!(tr("enregistrement illisible", "unreadable recording")))?;
         Ok((s, peak))
     }
 
@@ -961,7 +1009,7 @@ impl Engine {
     ) -> Result<Value> {
         let has_mic = mic.is_some();
         let (mut s, peak) = self.record_for(dir, spk, mic, settings, length, "trial_level")?;
-        self.status("Essai : transcription…", "accent", true);
+        self.status(tr("Essai : transcription…", "Test: transcribing…"), "accent", true);
         let (mut asr, mut vad) = self.0.back.load_asr(settings, &mut |m| self.toast(&m, "warn"))?;
         let opts = transcribe::Options::from_config(settings);
         let segments = match transcribe::transcribe_session(
@@ -1009,7 +1057,7 @@ impl Engine {
         self.emit("phase", json!({"phase": "finishing", "cancellable": !cancelled}));
         self.set_paused(false);
         if !cancelled {
-            self.status("Finalisation de l'enregistrement…", "warn", true);
+            self.status(tr("Finalisation de l'enregistrement…", "Finishing the recording…"), "warn", true);
         }
         let Some(rec) = rec else {
             self.idle();
@@ -1028,8 +1076,8 @@ impl Engine {
                 // `active` stays: the meeting will be offered for resumption
                 log::error!("recording not finished: {e:#}");
                 self.set_stage("rec", "error");
-                self.status("Erreur", "err", false);
-                self.toast(&format!("Finalisation impossible : {e}"), "err");
+                self.status(tr("Erreur", "Error"), "err", false);
+                self.toast(&t!("Finalisation impossible : {e}", "Cannot finish the recording: {e}"), "err");
                 self.idle();
                 return;
             }
@@ -1039,21 +1087,32 @@ impl Engine {
             out.tracks.iter().filter_map(|t| t.file.file_name()).map(|n| n.to_string_lossy().into_owned()).collect();
         self.emit("recorded", json!({"id": out.id, "files": files, "total": out.bytes}));
         if cancelled {
-            self.status("Annulé", "err", false);
-            self.toast("Annulé — audio conservé", "warn");
+            self.status(tr("Annulé", "Cancelled"), "err", false);
+            self.toast(tr("Annulé — audio conservé", "Cancelled, audio kept"), "warn");
             self.idle();
             return;
         }
         if !out.ok {
-            self.status("Échec de capture", "err", false);
-            self.toast("Aucun audio enregistré", "err");
+            self.status(tr("Échec de capture", "Capture failed"), "err", false);
+            self.toast(tr("Aucun audio enregistré", "No audio recorded"), "err");
             self.idle();
             return;
         }
-        self.toast(&format!("Enregistrement terminé ({})", human_size(Some(out.bytes))), "ok");
+        self.toast(&t!("Enregistrement terminé ({})", "Recording finished ({})", human_size(Some(out.bytes))), "ok");
         if manual {
-            self.status("Prêt — lancez l'étape 2 quand vous voulez", "ok", false);
-            self.notice("Enregistrement terminé", "La réunion est gardée ; rien d'autre n'est lancé.", Some(&out.id));
+            self.status(
+                tr("Prêt — lancez l'étape 2 quand vous voulez", "Ready: start step 2 whenever you like"),
+                "ok",
+                false,
+            );
+            self.notice(
+                tr("Enregistrement terminé", "Recording finished"),
+                tr(
+                    "La réunion est gardée ; rien d'autre n'est lancé.",
+                    "The meeting is kept; nothing else is started.",
+                ),
+                Some(&out.id),
+            );
             self.idle();
             return;
         }
@@ -1066,10 +1125,17 @@ impl Engine {
             }
         };
         if mode_key(&settings) == "auto" {
-            self.notice("Enregistrement terminé", "La transcription commence.", None);
+            self.notice(
+                tr("Enregistrement terminé", "Recording finished"),
+                tr("La transcription commence.", "The transcription is starting."),
+                None,
+            );
         }
         let heard = ahead.map(Ahead::finish).unwrap_or_default();
-        match self.ask("① Enregistrement terminé. Passer à ② la transcription ?") {
+        match self.ask(tr(
+            "① Enregistrement terminé. Passer à ② la transcription ?",
+            "① Recording finished. Go on to ② the transcription?",
+        )) {
             Ok(true) => {
                 let mut s = Session::load(&out.folder);
                 match s.as_mut().map(|s| s.claim()) {
@@ -1078,14 +1144,17 @@ impl Engine {
                         self.work(s.unwrap(), 2, true, heard);
                     }
                     _ => {
-                        self.toast("Réunion utilisée par une autre fenêtre", "err");
+                        self.toast(
+                            tr("Réunion utilisée par une autre fenêtre", "Meeting used by another window"),
+                            "err",
+                        );
                         self.idle();
                     }
                 }
             }
             Ok(false) => {
                 clear(self);
-                self.status("Interrompu après l'étape 1", "warn", false);
+                self.status(tr("Interrompu après l'étape 1", "Stopped after step 1"), "warn", false);
                 self.idle();
             }
             Err(_) => {
@@ -1141,11 +1210,11 @@ impl Engine {
             if recording {
                 self.set_stage("rec", "paused");
             }
-            self.status("En pause", "warn", false);
+            self.status(tr("En pause", "Paused"), "warn", false);
         } else {
             if recording {
                 self.set_stage("rec", "running");
-                self.status("Enregistrement en cours", "err", true);
+                self.status(tr("Enregistrement en cours", "Recording"), "err", true);
             } else {
                 self.status("Reprise…", "accent", true);
             }
@@ -1162,7 +1231,7 @@ impl Engine {
         self.0.ctl.cancel.store(true, Ordering::SeqCst);
         self.0.ctl.pause.store(false, Ordering::SeqCst);
         self.answer(false);
-        self.status("Annulation…", "err", false);
+        self.status(tr("Annulation…", "Cancelling…"), "err", false);
         self.end_capture(true);
     }
 
@@ -1178,11 +1247,11 @@ impl Engine {
         self.st().gate = Some(question.into());
         self.emit("gate", json!({"question": question}));
         self.notice(
-            "Meeting AI attend votre réponse",
+            tr("Meeting AI attend votre réponse", "Meeting AI is waiting for your answer"),
             question.replace(['①', '②', '③'], "").replace("  ", " ").trim(),
             None,
         );
-        self.status("En attente de votre confirmation…", "warn", false);
+        self.status(tr("En attente de votre confirmation…", "Waiting for your answer…"), "warn", false);
         let r = loop {
             let g = self.0.answer.lock().unwrap_or_else(|e| e.into_inner());
             let (g, _) = self.0.answered.wait_timeout(g, Duration::from_millis(200)).unwrap_or_else(|e| e.into_inner());
@@ -1226,14 +1295,20 @@ impl Engine {
     fn postpone(&self, s: &Session, stage: u8) {
         log::info!("{} waits for the recording, stage {stage}", s.id());
         self.st().postponed.push_back((s.id(), stage));
-        self.toast("La réunion précédente sera traitée après cet enregistrement", "ok");
+        self.toast(
+            tr(
+                "La réunion précédente sera traitée après cet enregistrement",
+                "The previous meeting will be processed after this recording",
+            ),
+            "ok",
+        );
     }
 
     fn finish_cancel(&self) {
         let yielding = self.st().yielding;
         log::info!("work {}", if yielding { "stopped for a recording" } else { "cancelled by the user" });
         if !yielding {
-            self.status("Annulé", "err", false);
+            self.status(tr("Annulé", "Cancelled"), "err", false);
         }
         let running: Vec<String> = self
             .st()
@@ -1246,7 +1321,7 @@ impl Engine {
             self.set_stage(&k, "idle");
         }
         if !yielding {
-            self.toast("Annulé", "warn");
+            self.toast(tr("Annulé", "Cancelled"), "warn");
         }
     }
 
@@ -1280,7 +1355,7 @@ impl Engine {
                 // `active` stays: the meeting is offered again
                 log::error!("{at}: {e:#}");
                 self.set_stage(at, "error");
-                self.status("Erreur", "err", false);
+                self.status(tr("Erreur", "Error"), "err", false);
                 self.toast(&format!("{e:#}").chars().take(160).collect::<String>(), "err");
             }
         }
@@ -1302,10 +1377,14 @@ impl Engine {
         if stage <= 2 {
             self.checkpoint()?;
             self.set_stage("asr", "running");
-            self.check_card(card::WHISPER_NEEDS, "la transcription");
-            self.status("Chargement du modèle de transcription…", "accent", true);
+            self.check_card(card::WHISPER_NEEDS, tr("la transcription", "the transcription"));
+            self.status(
+                tr("Chargement du modèle de transcription…", "Loading the transcription model…"),
+                "accent",
+                true,
+            );
             let (mut asr, mut vad) = self.0.back.load_asr(settings, &mut |m| self.toast(&m, "warn"))?;
-            self.status("Transcription en cours…", "accent", true);
+            self.status(tr("Transcription en cours…", "Transcribing…"), "accent", true);
             let opts = transcribe::Options::from_config(settings);
             let known = heard.voices.clone();
             let voices = self.0.back.voices().filter(|_| opts.voices);
@@ -1328,10 +1407,14 @@ impl Engine {
                 Some(&exports),
                 &self.0.ctl,
                 &mut |e| match e {
-                    transcribe::Event::RemovingEcho => {
-                        self.status("Suppression de l'écho dans le micro…", "accent", true)
+                    transcribe::Event::RemovingEcho => self.status(
+                        tr("Suppression de l'écho dans le micro…", "Removing the echo from the microphone…"),
+                        "accent",
+                        true,
+                    ),
+                    transcribe::Event::Voices => {
+                        self.status(tr("Reconnaissance des voix…", "Recognising the voices…"), "accent", true)
                     }
-                    transcribe::Event::Voices => self.status("Reconnaissance des voix…", "accent", true),
                     transcribe::Event::Removed { speaker, removed: r } => {
                         log::info!("{speaker}: left out {} invented phrase(s), {} repeat(s)", r.invented, r.repeats)
                     }
@@ -1339,7 +1422,7 @@ impl Engine {
                         let pc = (p * 100.0) as i64;
                         if pc != shown {
                             shown = pc;
-                            self.status(&format!("Transcription en cours… {pc} %"), "accent", true);
+                            self.status(&t!("Transcription en cours… {pc} %", "Transcribing… {pc}%"), "accent", true);
                         }
                     }
                     _ => {}
@@ -1351,21 +1434,24 @@ impl Engine {
             self.set_stage("asr", "done");
             self.emit("transcript", json!({"id": s.id(), "lines": saved.segments.len()}));
             if !chained {
-                self.status("Transcription terminée", "ok", false);
+                self.status(tr("Transcription terminée", "Transcription finished"), "ok", false);
                 return Ok(());
             }
-            if !self.ask("② Transcription terminée. Générer ③ le compte-rendu ?")? {
-                self.status("Interrompu après l'étape 2", "warn", false);
+            if !self.ask(tr(
+                "② Transcription terminée. Générer ③ le compte-rendu ?",
+                "② Transcription finished. Write ③ the minutes?",
+            ))? {
+                self.status(tr("Interrompu après l'étape 2", "Stopped after step 2"), "warn", false);
                 return Ok(());
             }
         }
         self.checkpoint()?;
         *at = "llm";
         self.set_stage("llm", "running");
-        self.check_card(card::SUMMARY_NEEDS, "le compte-rendu");
-        self.status("Chargement du modèle de compte-rendu…", "accent", true);
+        self.check_card(card::SUMMARY_NEEDS, tr("le compte-rendu", "writing the minutes"));
+        self.status(tr("Chargement du modèle de compte-rendu…", "Loading the minutes model…"), "accent", true);
         let mut llm = self.0.back.load_llm(settings)?;
-        self.status("Génération du compte-rendu…", "accent", true);
+        self.status(tr("Génération du compte-rendu…", "Writing the minutes…"), "accent", true);
         let out = paths::output_dir(text(settings, "output_dir"));
         let prefix = text(settings, "file_prefix").trim();
         let prefix = if prefix.is_empty() { "meeting" } else { prefix };
@@ -1381,22 +1467,36 @@ impl Engine {
             &self.0.ctl.cancel,
             &mut |e| match e {
                 summary::Event::Part(i, n) => {
-                    self.status(&format!("Compte-rendu : partie {i} sur {n}…"), "accent", true)
+                    self.status(&t!("Compte-rendu : partie {i} sur {n}…", "Minutes: part {i} of {n}…"), "accent", true)
                 }
-                summary::Event::Draft(i) => {
-                    self.status(&format!("Rédaction du compte-rendu ({i} sur 2)…"), "accent", true)
+                summary::Event::Draft(i) => self.status(
+                    &t!("Rédaction du compte-rendu ({i} sur 2)…", "Writing the minutes ({i} of 2)…"),
+                    "accent",
+                    true,
+                ),
+                summary::Event::Combining => self.status(
+                    tr("Relecture et mise au propre du compte-rendu…", "Checking and tidying the minutes…"),
+                    "accent",
+                    true,
+                ),
+                summary::Event::Merging => {
+                    self.status(tr("Compte-rendu : fusion des parties…", "Minutes: merging the parts…"), "accent", true)
                 }
-                summary::Event::Combining => {
-                    self.status("Relecture et mise au propre du compte-rendu…", "accent", true)
+                summary::Event::Writing => {
+                    self.status(tr("Rédaction du compte-rendu…", "Writing the minutes…"), "accent", true)
                 }
-                summary::Event::Merging => self.status("Compte-rendu : fusion des parties…", "accent", true),
-                summary::Event::Writing => self.status("Rédaction du compte-rendu…", "accent", true),
                 summary::Event::Text(t) => self.emit("minutes_text", json!({"text": t})),
             },
         )?;
         self.set_stage("llm", "done");
         if saved.minutes.truncated {
-            self.toast("Réunion très longue : le compte-rendu peut être incomplet", "warn");
+            self.toast(
+                tr(
+                    "Réunion très longue : le compte-rendu peut être incomplet",
+                    "Very long meeting: the minutes may be incomplete",
+                ),
+                "warn",
+            );
         }
         self.emit("minutes", json!({"id": s.id(), "truncated": saved.minutes.truncated}));
         // the minutes are saved: whatever happens to the chapters, this is done
@@ -1406,10 +1506,10 @@ impl Engine {
                 log::warn!("no chapters: {e:#}");
             }
         }
-        self.status("Terminé", "ok", false);
+        self.status(tr("Terminé", "Done"), "ok", false);
         self.emit("finished", json!({"id": s.id()}));
-        let of = if s.title().is_empty() { "Cliquez pour le lire." } else { s.title() };
-        self.notice("Le compte-rendu est prêt", of, Some(&s.id()));
+        let of = if s.title().is_empty() { tr("Cliquez pour le lire.", "Click to read them.") } else { s.title() };
+        self.notice(tr("Le compte-rendu est prêt", "The minutes are ready"), of, Some(&s.id()));
         Ok(())
     }
 
@@ -1425,18 +1525,21 @@ impl Engine {
             return false;
         }
         let Some(mut s) = self.find(id) else {
-            self.toast("Réunion introuvable", "err");
+            self.toast(tr("Réunion introuvable", "Meeting not found"), "err");
             self.idle();
             return false;
         };
         if !s.claim() {
-            self.toast("Réunion utilisée par une autre fenêtre", "warn");
+            self.toast(tr("Réunion utilisée par une autre fenêtre", "Meeting used by another window"), "warn");
             self.idle();
             return false;
         }
         let Some(stage) = s.next_stage() else {
             s.release();
-            self.toast("Plus rien à reprendre dans cette réunion", "warn");
+            self.toast(
+                tr("Plus rien à reprendre dans cette réunion", "Nothing left to resume in this meeting"),
+                "warn",
+            );
             self.idle();
             return false;
         };
@@ -1450,14 +1553,19 @@ impl Engine {
     /// participants were given, or its transcript corrected). The old ones
     /// stay until the new ones are done.
     pub fn rewrite(&self, id: &str) -> bool {
-        self.redo(id, 3, |s| s.transcript().is_some(), "Aucune transcription à résumer")
+        self.redo(
+            id,
+            3,
+            |s| s.transcript().is_some(),
+            tr("Aucune transcription à résumer", "No transcript to summarise"),
+        )
     }
 
     /// Transcribes a meeting again from its audio, then does what the run
     /// mode says. The old transcript stays until the new one is done, and a
     /// corrected one is kept aside.
     pub fn transcribe_again(&self, id: &str) -> bool {
-        self.redo(id, 2, |s| s.audio().any(), "Aucun enregistrement à transcrire")
+        self.redo(id, 2, |s| s.audio().any(), tr("Aucun enregistrement à transcrire", "No recording to transcribe"))
     }
 
     fn redo(&self, id: &str, stage: u8, can: impl Fn(&Session) -> bool, or_say: &str) -> bool {
@@ -1470,7 +1578,7 @@ impl Engine {
             return false;
         };
         if !s.claim() {
-            self.toast("Réunion utilisée par une autre fenêtre", "warn");
+            self.toast(tr("Réunion utilisée par une autre fenêtre", "Meeting used by another window"), "warn");
             self.idle();
             return false;
         }
@@ -1488,7 +1596,7 @@ impl Engine {
             return false;
         }
         let Some(s) = self.find(id).filter(|s| s.transcript().is_some()) else {
-            self.toast("Aucune transcription à interroger", "err");
+            self.toast(tr("Aucune transcription à interroger", "No transcript to ask"), "err");
             self.idle();
             return false;
         };
@@ -1523,13 +1631,13 @@ impl Engine {
         let to = to.to_path_buf();
         self.answer_with(if back { "restore" } else { "backup" }, move |me| {
             use meetingai_core::backup as b;
-            let what = if back { "Restauration" } else { "Sauvegarde" };
+            let what = if back { tr("Restauration", "Restore") } else { tr("Sauvegarde", "Backup") };
             me.status(&format!("{what}…"), "accent", true);
             let mut shown = None;
             let mut go = |done: u64, total: u64| {
                 let now = (done * 100).checked_div(total).unwrap_or(100);
                 if shown.replace(now) != Some(now) {
-                    me.status(&format!("{what} : {now} %"), "accent", true);
+                    me.status(&t!("{what} : {now} %", "{what}: {now}%"), "accent", true);
                 }
                 me.checkpoint().is_ok()
             };
@@ -1542,7 +1650,13 @@ impl Engine {
                 }
                 Err(b::Stop::Cancelled) => {
                     if me.st().yielding {
-                        me.toast(&format!("{what} arrêtée par l'enregistrement : relancez-la ensuite"), "warn");
+                        me.toast(
+                            &t!(
+                                "{what} arrêtée par l'enregistrement : relancez-la ensuite",
+                                "{what} stopped by the recording: start it again afterwards"
+                            ),
+                            "warn",
+                        );
                     }
                     bail!(Cancelled)
                 }
@@ -1566,7 +1680,7 @@ impl Engine {
     }
 
     fn reply_prepare(&self, label: &str) -> Result<()> {
-        self.status("Lecture des réunions…", "accent", true);
+        self.status(tr("Lecture des réunions…", "Reading the meetings…"), "accent", true);
         let mut sessions = meetingai_core::session::sessions(&self.root());
         sessions.retain(|s| s.label() == label && s.minutes_text().is_some());
         sessions.sort_by(|a, b| b.ts().cmp(a.ts()));
@@ -1581,34 +1695,34 @@ impl Engine {
             list.push(src);
         }
         if list.is_empty() {
-            anyhow::bail!("Aucun compte-rendu dans ce dossier.");
+            anyhow::bail!(tr("Aucun compte-rendu dans ce dossier.", "No minutes in this folder."));
         }
         self.checkpoint()?;
-        self.check_card(card::SUMMARY_NEEDS, "la préparation");
-        self.status("Chargement du modèle…", "accent", true);
+        self.check_card(card::SUMMARY_NEEDS, tr("la préparation", "the preparation"));
+        self.status(tr("Chargement du modèle…", "Loading the model…"), "accent", true);
         let mut llm = self.0.back.load_llm(&self.settings())?;
         self.checkpoint()?;
-        self.status("Préparation de la prochaine réunion…", "accent", true);
+        self.status(tr("Préparation de la prochaine réunion…", "Preparing the next meeting…"), "accent", true);
         let r = summary::prepare::prepare(llm.as_mut(), &list, &tasks, &self.0.ctl.cancel)?;
-        self.emit_all("Préparer la prochaine réunion", label, &list, r, true);
+        self.emit_all(tr("Préparer la prochaine réunion", "Prepare the next meeting"), label, &list, r, true);
         Ok(())
     }
 
     fn reply_all(&self, question: &str, label: &str) -> Result<()> {
-        self.status("Lecture des réunions…", "accent", true);
+        self.status(tr("Lecture des réunions…", "Reading the meetings…"), "accent", true);
         let mut sessions = meetingai_core::session::sessions(&self.root());
         sessions.retain(|s| label.is_empty() || s.label() == label);
         sessions.sort_by(|a, b| b.ts().cmp(a.ts()));
         let list: Vec<_> = sessions.iter().filter_map(summary::across::Source::of).collect();
         if list.is_empty() {
-            anyhow::bail!("Aucune réunion à interroger.");
+            anyhow::bail!(tr("Aucune réunion à interroger.", "No meeting to ask."));
         }
         self.checkpoint()?;
-        self.check_card(card::SUMMARY_NEEDS, "la réponse");
-        self.status("Chargement du modèle…", "accent", true);
+        self.check_card(card::SUMMARY_NEEDS, tr("la réponse", "the answer"));
+        self.status(tr("Chargement du modèle…", "Loading the model…"), "accent", true);
         let mut llm = self.0.back.load_llm(&self.settings())?;
         self.checkpoint()?;
-        self.status("Recherche de la réponse…", "accent", true);
+        self.status(tr("Recherche de la réponse…", "Looking for the answer…"), "accent", true);
         let r = summary::across::ask_all(llm.as_mut(), &list, question, &self.0.ctl.cancel)?;
         self.emit_all(question, label, &list, r, false);
         Ok(())
@@ -1643,18 +1757,18 @@ impl Engine {
             return false;
         }
         let Some(mut s) = self.find(id).filter(|s| s.transcript().is_some()) else {
-            self.toast("Aucune transcription à découper", "err");
+            self.toast(tr("Aucune transcription à découper", "No transcript to divide"), "err");
             self.idle();
             return false;
         };
         if !s.claim() {
-            self.toast("Réunion utilisée par une autre fenêtre", "warn");
+            self.toast(tr("Réunion utilisée par une autre fenêtre", "Meeting used by another window"), "warn");
             self.idle();
             return false;
         }
         self.answer_with("chapters", move |me| {
-            me.check_card(card::SUMMARY_NEEDS, "le découpage");
-            me.status("Chargement du modèle…", "accent", true);
+            me.check_card(card::SUMMARY_NEEDS, tr("le découpage", "finding the chapters"));
+            me.status(tr("Chargement du modèle…", "Loading the model…"), "accent", true);
             let mut llm = me.0.back.load_llm(&me.settings())?;
             me.checkpoint()?;
             me.cut(&mut s, llm.as_mut())
@@ -1663,14 +1777,21 @@ impl Engine {
     }
 
     fn cut(&self, s: &mut Session, llm: &mut dyn Llm) -> Result<()> {
-        self.status("Découpage en chapitres…", "accent", true);
+        self.status(tr("Découpage en chapitres…", "Finding the chapters…"), "accent", true);
         let segs = meetingai_core::editing::segments(s);
         let list = summary::chapters::chapters(llm, &segs, &self.0.ctl.cancel, &mut |i, n| {
-            self.status(&format!("Découpage en chapitres : partie {i} sur {n}…"), "accent", true)
+            self.status(
+                &t!("Découpage en chapitres : partie {i} sur {n}…", "Finding the chapters: part {i} of {n}…"),
+                "accent",
+                true,
+            )
         })?;
         let list: Vec<Value> = list.iter().map(|c| json!({"start": c.start, "title": c.title})).collect();
         if !s.update([("chapters", json!(list))]) {
-            bail!("Chapitres non enregistrés (disque plein ou protégé ?)");
+            bail!(tr(
+                "Chapitres non enregistrés (disque plein ou protégé ?)",
+                "Chapters not saved (disk full or protected?)"
+            ));
         }
         self.emit("chapters", json!({"id": s.id()}));
         Ok(())
@@ -1684,7 +1805,7 @@ impl Engine {
             return false;
         }
         let Some(s) = self.find(id).filter(|s| s.minutes_text().is_some()) else {
-            self.toast("Aucun compte-rendu à utiliser", "err");
+            self.toast(tr("Aucun compte-rendu à utiliser", "No minutes to use"), "err");
             self.idle();
             return false;
         };
@@ -1702,12 +1823,12 @@ impl Engine {
             match work(&me) {
                 Ok(()) => {
                     log::info!("{what}: done in {:.1} s", t0.elapsed().as_secs_f64());
-                    me.status("Prêt", "ok", false);
+                    me.status(tr("Prêt", "Ready"), "ok", false);
                 }
                 Err(e) if me.is_cancel(&e) => me.finish_cancel(),
                 Err(e) => {
                     log::error!("{what}: {e:#}");
-                    me.status("Erreur", "err", false);
+                    me.status(tr("Erreur", "Error"), "err", false);
                     me.toast(&format!("{e:#}").chars().take(160).collect::<String>(), "err");
                 }
             }
@@ -1717,16 +1838,20 @@ impl Engine {
 
     fn write_text(&self, s: &Session, kind: summary::compose::Kind) -> Result<()> {
         let settings = self.settings();
-        self.check_card(card::SUMMARY_NEEDS, "le texte");
-        self.status("Chargement du modèle…", "accent", true);
+        self.check_card(card::SUMMARY_NEEDS, tr("le texte", "the text"));
+        self.status(tr("Chargement du modèle…", "Loading the model…"), "accent", true);
         let mut llm = self.0.back.load_llm(&settings)?;
         self.checkpoint()?;
-        self.status("Rédaction du texte…", "accent", true);
+        self.status(tr("Rédaction du texte…", "Writing the text…"), "accent", true);
         let about = summary::About::of(s, text(&settings, "initial_prompt"));
         let minutes = s.minutes_text().unwrap_or_default();
         let cancel = &self.0.ctl.cancel;
         let r = summary::compose::compose(llm.as_mut(), kind, &minutes, &about.facts, cancel, &mut |i, n| {
-            self.status(&format!("Rédaction du texte : partie {i} sur {n}…"), "accent", true)
+            self.status(
+                &t!("Rédaction du texte : partie {i} sur {n}…", "Writing the text: part {i} of {n}…"),
+                "accent",
+                true,
+            )
         })?;
         self.emit(
             "reply",
@@ -1738,11 +1863,11 @@ impl Engine {
 
     fn reply(&self, s: &Session, question: &str) -> Result<()> {
         let settings = self.settings();
-        self.check_card(card::SUMMARY_NEEDS, "la réponse");
-        self.status("Chargement du modèle…", "accent", true);
+        self.check_card(card::SUMMARY_NEEDS, tr("la réponse", "the answer"));
+        self.status(tr("Chargement du modèle…", "Loading the model…"), "accent", true);
         let mut llm = self.0.back.load_llm(&settings)?;
         self.checkpoint()?;
-        self.status("Recherche de la réponse…", "accent", true);
+        self.status(tr("Recherche de la réponse…", "Looking for the answer…"), "accent", true);
         let segs = meetingai_core::editing::segments(s);
         let about = summary::About::of(s, text(&settings, "initial_prompt"));
         let cancel = &self.0.ctl.cancel;
@@ -1752,7 +1877,13 @@ impl Engine {
             question,
             &format!("{}{}", about.facts, about.notes),
             cancel,
-            &mut |i, n| self.status(&format!("Recherche de la réponse : partie {i} sur {n}…"), "accent", true),
+            &mut |i, n| {
+                self.status(
+                    &t!("Recherche de la réponse : partie {i} sur {n}…", "Looking for the answer: part {i} of {n}…"),
+                    "accent",
+                    true,
+                )
+            },
         )?;
         // the time of each line: it stays right when lines are removed later
         let times: Map<String, Value> = r.lines.iter().map(|n| (n.to_string(), json!(segs[n - 1].start))).collect();
@@ -1778,13 +1909,13 @@ impl Engine {
     pub fn dismiss(&self, id: &str) -> bool {
         let Some(mut s) = self.find(id) else { return false };
         if !s.claim() {
-            self.toast("Réunion utilisée par une autre fenêtre", "warn");
+            self.toast(tr("Réunion utilisée par une autre fenêtre", "Meeting used by another window"), "warn");
             return false;
         }
         let ok = s.update([("dismissed", json!(true))]);
         s.release();
         if !ok {
-            self.toast("Impossible d'enregistrer ce choix", "err");
+            self.toast(tr("Impossible d'enregistrer ce choix", "Cannot save this choice"), "err");
         }
         ok
     }
@@ -1827,8 +1958,12 @@ impl Engine {
         }
         let n = old.len();
         log::info!("audio of {n} meeting(s) older than {days} days moved to the Recycle Bin");
-        let many = if n > 1 { format!("de {n} anciennes réunions") } else { "d'une ancienne réunion".into() };
-        self.toast(&format!("Audio {many} mis à la Corbeille"), "");
+        let many = if n > 1 {
+            t!("de {n} anciennes réunions", "{n} old meetings")
+        } else {
+            tr("d'une ancienne réunion", "an old meeting").into()
+        };
+        self.toast(&t!("Audio {many} mis à la Corbeille", "Audio of {many} moved to the Recycle Bin"), "");
         n
     }
 
@@ -1843,7 +1978,7 @@ impl Engine {
         let me = self.clone();
         let path = path.to_path_buf();
         std::thread::spawn(move || {
-            me.status("Import du fichier…", "accent", true);
+            me.status(tr("Import du fichier…", "Importing the file…"), "accent", true);
             let settings = me.settings();
             let root = paths::record_dir(text(&settings, "record_dir"));
             let done = recorder::import(&root, text(&settings, "file_prefix"), &path, &me.0.ctl.cancel);
@@ -1859,7 +1994,7 @@ impl Engine {
                         me.finish_cancel();
                     } else {
                         log::error!("import: {e:#}");
-                        me.status("Import impossible", "err", false);
+                        me.status(tr("Import impossible", "Import failed"), "err", false);
                         me.toast(&format!("{e}"), "err");
                     }
                     me.idle();

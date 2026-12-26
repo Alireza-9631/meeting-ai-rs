@@ -2,6 +2,8 @@
 //! are numbered for the model, which puts the numbers of the lines it used in
 //! its answer: `[12]`. The page turns them into links.
 
+use meetingai_core::lang::tr;
+use meetingai_core::t;
 use std::sync::atomic::AtomicBool;
 
 use anyhow::{bail, Result};
@@ -46,10 +48,10 @@ pub fn ask(
     const PART: usize = 512;
     let question = one_line(question);
     if question.is_empty() || question.chars().count() > MAX_QUESTION {
-        bail!("Question vide ou trop longue.");
+        bail!(tr("Question vide ou trop longue.", "The question is empty or too long."));
     }
     if segs.is_empty() {
-        bail!("Aucune transcription à interroger.");
+        bail!(tr("Aucune transcription à interroger.", "No transcript to ask."));
     }
     let text: String = segs
         .iter()
@@ -82,7 +84,10 @@ pub fn ask(
         };
         let room = limit.saturating_sub(PART + run.llm.count_tokens(&part("")) + 64);
         if room < 128 {
-            bail!("Contexte du modèle trop petit ({limit} jetons).");
+            bail!(t!(
+                "Contexte du modèle trop petit ({limit} jetons).",
+                "The model's context is too small ({limit} tokens)."
+            ));
         }
         let parts = split(&*run.llm, &text, room);
         let mut notes = String::new();
@@ -95,7 +100,11 @@ pub fn ask(
             }
         }
         if notes.is_empty() {
-            return Ok(Reply { text: NOTHING.into(), lines: vec![], truncated: false });
+            return Ok(Reply {
+                text: tr(NOTHING, "The meeting does not mention it.").into(),
+                lines: vec![],
+                truncated: false,
+            });
         }
         let end = |n: &str| {
             last("Réponds à une question sur une réunion, à partir de ces notes prises dans sa transcription. Garde les numéros de ligne.", n)

@@ -18,6 +18,8 @@
 //! Other gains: closing the helper frees all its GPU memory, and a crash in
 //! it cannot take the app (or a recording) down.
 
+use meetingai_core::lang::tr;
+use meetingai_core::t;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
@@ -40,7 +42,9 @@ const ANSWER_TIMEOUT: Duration = Duration::from_secs(120);
 /// first word, and a helper that dies closes its pipe, which is seen at once.
 const CANCEL_GRACE: Duration = Duration::from_secs(3);
 
-const GONE: &str = "Le moteur de compte-rendu s'est arrêté.";
+fn gone() -> &'static str {
+    tr("Le moteur de compte-rendu s'est arrêté.", "The minutes engine has stopped.")
+}
 
 /// A [`Llm`] served by another process (or any pair of streams, for tests).
 pub struct RemoteLlm {
@@ -64,8 +68,9 @@ impl RemoteLlm {
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             cmd.creation_flags(CREATE_NO_WINDOW);
         }
-        let mut child =
-            cmd.spawn().with_context(|| format!("Moteur de compte-rendu introuvable ({})", exe.display()))?;
+        let mut child = cmd.spawn().with_context(|| {
+            t!("Moteur de compte-rendu introuvable ({})", "Minutes engine not found ({})", exe.display())
+        })?;
         let input = child.stdin.take().context("stdin")?;
         let output = child.stdout.take().context("stdout")?;
         let mut me = Self::connect(Box::new(input), Box::new(output), model, temperature, top_p)?;
@@ -113,15 +118,17 @@ impl RemoteLlm {
     }
 
     fn send(&self, v: &Value) -> Result<()> {
-        let mut o = self.out.lock().map_err(|_| anyhow!(GONE))?;
-        writeln!(o, "{v}").and_then(|_| o.flush()).map_err(|_| anyhow!(GONE))
+        let mut o = self.out.lock().map_err(|_| anyhow!(gone()))?;
+        writeln!(o, "{v}").and_then(|_| o.flush()).map_err(|_| anyhow!(gone()))
     }
 
     fn next(&self, timeout: Duration) -> Result<Value> {
         match self.lines.recv_timeout(timeout) {
             Ok(v) => Ok(v),
-            Err(RecvTimeoutError::Timeout) => bail!("Le moteur de compte-rendu ne répond plus."),
-            Err(RecvTimeoutError::Disconnected) => bail!(GONE),
+            Err(RecvTimeoutError::Timeout) => {
+                bail!(tr("Le moteur de compte-rendu ne répond plus.", "The minutes engine no longer answers."))
+            }
+            Err(RecvTimeoutError::Disconnected) => bail!(gone()),
         }
     }
 
@@ -194,7 +201,7 @@ impl Llm for RemoteLlm {
                     }
                     continue;
                 }
-                Err(RecvTimeoutError::Disconnected) => bail!(GONE),
+                Err(RecvTimeoutError::Disconnected) => bail!(gone()),
             };
             if let Some(e) = v["error"].as_str() {
                 bail!("{e}");

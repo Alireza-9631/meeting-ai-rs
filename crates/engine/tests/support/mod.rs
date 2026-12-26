@@ -10,6 +10,7 @@ use std::time::Duration;
 use anyhow::Result;
 use engine::{Backends, DeviceInfo, DeviceList, Settings};
 use meetingai_core::card::Memory;
+use meetingai_core::lang::{w, writes_english};
 use recorder::device::Tone;
 use recorder::{Clock, Device, RealClock};
 use summary::{Generation, Llm, Stop};
@@ -138,7 +139,27 @@ impl Asr for DemoAsr {
         if self.1 {
             return Ok(vec![]);
         }
-        Ok(vec![Piece { start: 0.0, end, text: format!("Bonjour, ceci est la phrase {}.", self.0) }])
+        Ok(vec![Piece {
+            start: 0.0,
+            end,
+            text: format!("{} {}.", w("Bonjour, ceci est la phrase", "Hello, this is sentence"), self.0),
+        }])
+    }
+}
+
+fn english(prompt: &str) -> &'static str {
+    if prompt.contains("Question :") {
+        "The budget is **€20,000** [1]:\n- approved by everyone [1, 2]\n- to be reviewed in March [99]."
+    } else if prompt.contains("into chapters") {
+        "[1] Budget for the year\n[2] Launch date"
+    } else if prompt.contains("Prepare the next meeting") {
+        "### Latest decisions\n- The budget is approved [1].\n\n### Open points\n- Choose the supplier [1].\n\n### To discuss\n- Which quote do we keep? [1]"
+    } else {
+        "## Decisions\n- The budget of **€20,000** is approved.\n- The launch is set for *3 March*.\n\n\
+         ## Action items\n| Task | Owner | Deadline |\n| --- | --- | --- |\n\
+         | Send the minutes | Mark | Friday |\n| Book the room | Julie | not specified |\n\n\
+         ## Open points\n1. Choose the supplier\n   - two quotes received\n2. Review the schedule\n\n\
+         > Next meeting: Thursday at 10."
     }
 }
 
@@ -167,7 +188,9 @@ impl Llm for DemoLlm {
                      | Envoyer le compte-rendu | Marc | vendredi |\n| Réserver la salle | Julie | non précisé |\n\n\
                      ## Points ouverts\n1. Choisir le prestataire\n   - deux devis reçus\n2. Revoir le planning\n\n\
                      > Prochaine réunion : jeudi 10 h.";
-        let words = if prompt.contains("Question :") {
+        let words = if writes_english() {
+            english(prompt)
+        } else if prompt.contains("Question :") {
             "Le budget est de **20 000 €** [1] :\n- validé par tous [1, 2]\n- à revoir en mars [99]."
         } else if prompt.contains("en chapitres") {
             "[1] Budget de l'année\n[2] Date du lancement"

@@ -25,6 +25,7 @@ pub mod config;
 pub mod disk;
 pub mod editing;
 pub mod files;
+pub mod lang;
 pub mod library;
 pub mod lock;
 pub mod logs;

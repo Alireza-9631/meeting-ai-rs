@@ -11,6 +11,7 @@
 //! The engine is behind [`Asr`] and [`Vad`] so the rules are tested without
 //! a model; [`whisper`] is the real one.
 
+use meetingai_core::lang::tr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -193,7 +194,7 @@ pub struct Cancelled;
 
 impl std::fmt::Display for Cancelled {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Transcription annulée.")
+        f.write_str(tr("Transcription annulée.", "Transcription cancelled."))
     }
 }
 
@@ -205,7 +206,7 @@ pub struct NoSpeech;
 
 impl std::fmt::Display for NoSpeech {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Aucune parole détectée dans les fichiers.")
+        f.write_str(tr("Aucune parole détectée dans les fichiers.", "No speech found in the files."))
     }
 }
 

@@ -3,6 +3,8 @@
 //! nothing is ever deleted from the copy. Restoring brings back the meetings
 //! that are missing here and never touches one that is there.
 
+use crate::lang::tr;
+use crate::t;
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
@@ -54,11 +56,28 @@ pub enum Stop {
 impl std::fmt::Display for Stop {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Cancelled => write!(f, "Annulé"),
-            Self::Inside => write!(f, "Choisissez un dossier en dehors de celui des enregistrements."),
-            Self::Full(n) => write!(f, "Place insuffisante pour la sauvegarde : il faut {} Mo.", n.div_ceil(disk::MB)),
-            Self::Nothing => write!(f, "Aucune sauvegarde de Meeting AI dans ce dossier."),
-            Self::Gone(_) => write!(f, "Dossier de sauvegarde inaccessible : le disque est-il branché ?"),
+            Self::Cancelled => f.write_str(tr("Annulé", "Cancelled")),
+            Self::Inside => f.write_str(tr(
+                "Choisissez un dossier en dehors de celui des enregistrements.",
+                "Choose a folder outside the recordings folder.",
+            )),
+            Self::Full(n) => write!(
+                f,
+                "{}",
+                t!(
+                    "Place insuffisante pour la sauvegarde : il faut {} Mo.",
+                    "Not enough room for the backup: {} MB needed.",
+                    n.div_ceil(disk::MB)
+                )
+            ),
+            Self::Nothing => f.write_str(tr(
+                "Aucune sauvegarde de Meeting AI dans ce dossier.",
+                "No Meeting AI backup in this folder.",
+            )),
+            Self::Gone(_) => f.write_str(tr(
+                "Dossier de sauvegarde inaccessible : le disque est-il branché ?",
+                "The backup folder cannot be reached: is the disk plugged in?",
+            )),
         }
     }
 }

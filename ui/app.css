@@ -258,3 +258,7 @@ dialog::backdrop{background:#0007}
   #paper .text{max-height:none;overflow:visible;border:0;padding:0}
   #paper .md-table{overflow:visible}
 }
+
+/* until the language is known */
+.wait body { visibility: hidden; }
+.wlang{margin-bottom:18px}

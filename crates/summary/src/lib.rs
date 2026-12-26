@@ -8,6 +8,8 @@
 //!   model's own token count and context, not from a `num_ctx` setting.
 //! - Cancel stops between batches and between tokens: within a second.
 
+use meetingai_core::lang::{tr, w, writes_english};
+use meetingai_core::t;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -30,6 +32,12 @@ pub const MAP_PROMPT: &str = "Voici une PARTIE d'une réunion. Résume fidèleme
 décisions et tâches de cet extrait uniquement. Conserve les horodatages clés. En français.";
 pub const MERGE_PROMPT: &str = "Voici les résumés des parties de la réunion. \
 Fusionne-les en UN SEUL compte-rendu cohérent, sans répétition.";
+
+/// The same two when the minutes are written in English.
+pub const MAP_PROMPT_EN: &str = "Here is a PART of a meeting. Summarise faithfully the topics, decisions and \
+tasks of this extract only. Keep the key timestamps. In English.";
+pub const MERGE_PROMPT_EN: &str = "Here are the summaries of the parts of the meeting. \
+Merge them into ONE coherent set of minutes, without repetition.";
 
 /// The usual draw: the same transcript gives the same minutes.
 pub const SEED: u32 = 1234;
@@ -148,6 +156,16 @@ fn wrap(instruction: &str, text: &str) -> String {
 /// Two texts written separately from the same transcript become one: they
 /// do not forget the same things (decisions.md section 21).
 fn combine_prompt(instruction: &str, one: &str, two: &str) -> String {
+    if writes_english() {
+        return format!(
+            "Here are two texts written separately from the transcript of the same meeting. \
+             Both answer this instruction:\n\"\"\"\n{instruction}\n\"\"\"\n\n\
+             Text 1:\n\"\"\"\n{one}\n\"\"\"\n\nText 2:\n\"\"\"\n{two}\n\"\"\"\n\n\
+             Merge them into ONE text that follows the same instruction (language, form, length, sections): \
+             keep every decision, task (owner, deadline), figure and fact found in either one, \
+             without repetition. Write only the merged text."
+        );
+    }
     format!(
         "Voici deux textes écrits séparément à partir de la transcription d'une même réunion. \
          Ils répondent tous les deux à cette consigne :\n\"\"\"\n{instruction}\n\"\"\"\n\n\
@@ -217,9 +235,9 @@ pub fn summarize(
     on_event: &mut dyn FnMut(Event),
 ) -> Result<Minutes> {
     if transcript.trim().is_empty() {
-        bail!("Aucun texte à analyser.");
+        bail!(tr("Aucun texte à analyser.", "No text to analyse."));
     }
-    let prompt = if prompt.trim().is_empty() { meetingai_core::config::PROMPT_PRESETS[0].1 } else { prompt.trim() };
+    let prompt = if prompt.trim().is_empty() { meetingai_core::config::preset(0) } else { prompt.trim() };
     // the header comes first, in the page and in the saved text
     let mut show = |e: Event| {
         let writing = e == Event::Writing;
@@ -232,8 +250,9 @@ pub fn summarize(
     let with_about =
         |p: &str| if opts.about.block.is_empty() { p.to_string() } else { format!("{p}\n\n{}", opts.about.block) };
     // the notes are about the whole meeting: not in the parts
-    let (prompt, map_prompt) = (with_about(prompt) + &opts.about.notes, with_about(MAP_PROMPT));
+    let (prompt, map_prompt) = (with_about(prompt) + &opts.about.notes, with_about(w(MAP_PROMPT, MAP_PROMPT_EN)));
     let (prompt, map_prompt) = (prompt.as_str(), map_prompt.as_str());
+    let merge = w(MERGE_PROMPT, MERGE_PROMPT_EN);
     let mut run = Run { llm, cancel, truncated: false, calls: 0 };
     run.llm.set_seed(opts.seed);
     let limit = run.llm.context_limit();
@@ -241,7 +260,10 @@ pub fn summarize(
     // room for the text of the final call, its answer kept free
     let room = limit.saturating_sub(opts.max_tokens + 64);
     if room < 256 {
-        bail!("Contexte du modèle trop petit ({limit} jetons).");
+        bail!(t!(
+            "Contexte du modèle trop petit ({limit} jetons).",
+            "The model's context is too small ({limit} tokens)."
+        ));
     }
     let whole = wrap(prompt, transcript);
     let text = if count(&*run.llm, &whole) <= room {
@@ -258,11 +280,11 @@ pub fn summarize(
         for (i, p) in parts.iter().enumerate() {
             on_event(Event::Part(i + 1, parts.len()));
             let s = run.call(&wrap(map_prompt, p), opts.part_tokens, None)?;
-            summaries.push(format!("--- Extrait {} ---\n{s}", i + 1));
+            summaries.push(format!("--- {} {} ---\n{s}", w("Extrait", "Extract"), i + 1));
         }
         // reduce: merge groups until everything fits in the final call
-        let final_room = room.saturating_sub(count(&*run.llm, prompt) + count(&*run.llm, MERGE_PROMPT) + 32);
-        let group_budget = limit.saturating_sub(opts.part_tokens + count(&*run.llm, MERGE_PROMPT) + 64);
+        let final_room = room.saturating_sub(count(&*run.llm, prompt) + count(&*run.llm, merge) + 32);
+        let group_budget = limit.saturating_sub(opts.part_tokens + count(&*run.llm, merge) + 64);
         let mut joined = summaries.join("\n\n");
         let mut rounds = 0;
         while count(&*run.llm, &joined) > final_room && rounds < 3 {
@@ -270,7 +292,7 @@ pub fn summarize(
             on_event(Event::Merging);
             let mut merged = Vec::new();
             for g in split(&*run.llm, &joined, group_budget) {
-                merged.push(run.call(&wrap(MERGE_PROMPT, &g), opts.part_tokens, None)?);
+                merged.push(run.call(&wrap(merge, &g), opts.part_tokens, None)?);
             }
             let before = count(&*run.llm, &joined);
             joined = merged.join("\n\n");
@@ -286,7 +308,7 @@ pub fn summarize(
             joined = fits[0].clone();
         }
         on_event(Event::Merging);
-        run.call(&wrap(&format!("{prompt}\n\n{MERGE_PROMPT}"), &joined), opts.max_tokens, Some(on_event))?
+        run.call(&wrap(&format!("{prompt}\n\n{merge}"), &joined), opts.max_tokens, Some(on_event))?
     };
     let text = format!("{}{}", opts.about.header, opts.about.fix_names(&text));
     Ok(Minutes { text, truncated: run.truncated, calls: run.calls })
@@ -390,8 +412,13 @@ impl Run<'_> {
         let text = strip_thinking(&g.text).trim().to_string();
         if text.is_empty() {
             bail!(
-                "Réponse vide du modèle{}",
-                if g.stop == Stop::Length { " (réponse coupée : texte trop long)." } else { "." }
+                "{}{}",
+                tr("Réponse vide du modèle", "Empty answer from the model"),
+                if g.stop == Stop::Length {
+                    tr(" (réponse coupée : texte trop long).", " (answer cut: the text is too long).")
+                } else {
+                    "."
+                }
             );
         }
         Ok(text)

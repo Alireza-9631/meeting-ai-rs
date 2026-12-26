@@ -57,17 +57,22 @@ fn main() {
     let root = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf)).unwrap_or_default();
     if !sys::has_nvidia() {
         if !silent {
-            sys::error(
+            sys::error(sys::tr(
                 "Meeting AI a besoin d'une carte NVIDIA et de son pilote (version 580 ou plus récente).\n\
                  Installez le pilote depuis le site de NVIDIA, puis relancez Meeting AI.",
-            );
+                "Meeting AI needs an NVIDIA card and its driver (version 580 or later).\n\
+                 Install the driver from NVIDIA's website, then start Meeting AI again.",
+            ));
         }
         std::process::exit(1);
     }
     let os = System { root: root.clone() };
     if Launcher::new(&root, &os).run().is_none() {
         if !silent {
-            sys::error("Meeting AI est incomplet. Réinstallez l'application ; vos réunions sont conservées.");
+            sys::error(sys::tr(
+                "Meeting AI est incomplet. Réinstallez l'application ; vos réunions sont conservées.",
+                "Meeting AI is incomplete. Install it again; your meetings are kept.",
+            ));
         }
         std::process::exit(1);
     }
@@ -133,6 +138,18 @@ mod sys {
         }
     }
 
+    /// The language of Windows: the launcher does not read the settings.
+    pub fn tr<'a>(fr: &'a str, en: &'a str) -> &'a str {
+        // SAFETY: no argument, a plain number back; the low 10 bits are the
+        // language (0x0c: French).
+        let id = unsafe { windows_sys::Win32::Globalization::GetUserDefaultUILanguage() };
+        if id & 0x3ff == 0x0c {
+            fr
+        } else {
+            en
+        }
+    }
+
     /// The NVIDIA driver installs nvcuda.dll in System32.
     pub fn has_nvidia() -> bool {
         let win = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
@@ -163,6 +180,10 @@ mod sys {
 
     pub fn has_nvidia() -> bool {
         true
+    }
+
+    pub fn tr<'a>(fr: &'a str, _: &'a str) -> &'a str {
+        fr
     }
 
     pub fn error(text: &str) {

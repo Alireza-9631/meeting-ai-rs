@@ -3,6 +3,7 @@
 //! with their minutes and the lines around those words. Each piece has a
 //! number, which the model puts in its answer: `[3]`.
 
+use meetingai_core::lang::tr;
 use std::sync::atomic::AtomicBool;
 
 use anyhow::{bail, Result};
@@ -103,10 +104,10 @@ fn hits(text: &str, stems: &[String]) -> Vec<bool> {
 pub fn ask_all(llm: &mut dyn Llm, list: &[Source], question: &str, cancel: &AtomicBool) -> Result<Reply> {
     let question = one_line(question);
     if question.is_empty() || question.chars().count() > MAX_QUESTION {
-        bail!("Question vide ou trop longue.");
+        bail!(tr("Question vide ou trop longue.", "The question is empty or too long."));
     }
     if list.is_empty() {
-        bail!("Aucune réunion à interroger.");
+        bail!(tr("Aucune réunion à interroger.", "No meeting to ask."));
     }
     let instruction = format!(
         "Réponds à une question sur plusieurs réunions. Voici des extraits, de la réunion la plus ancienne à la plus \
@@ -124,7 +125,7 @@ pub fn ask_all(llm: &mut dyn Llm, list: &[Source], question: &str, cancel: &Atom
     run.llm.set_seed(SEED);
     let mut left = run.llm.context_limit().min(CONTEXT).saturating_sub(run.llm.count_tokens(&whole("")) + ANSWER + 64);
     if left < 256 {
-        bail!("Contexte du modèle trop petit.");
+        bail!(tr("Contexte du modèle trop petit.", "The model's context is too small."));
     }
 
     // a rare word says more than one of every meeting
@@ -179,7 +180,7 @@ pub fn ask_all(llm: &mut dyn Llm, list: &[Source], question: &str, cancel: &Atom
         }
     }
     if kept.is_empty() {
-        bail!("Aucune réunion à interroger.");
+        bail!(tr("Aucune réunion à interroger.", "No meeting to ask."));
     }
     kept.sort_by_key(|k| std::cmp::Reverse(k.0));
     let (mut body, mut pieces, mut number) = (String::new(), Vec::new(), 0);
