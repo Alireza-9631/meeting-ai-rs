@@ -1220,7 +1220,7 @@ is in `crates/app/src/desk.rs`.
 - The README screenshot is the real page with made-up data, its texts translated by
   hand; the caption says so. The app has no English interface.
 
-## 45. English interface (26 December)
+## 45. English interface (26 December, 0.5.0)
 
 - Two settings, French or English: `ui_language` (page, messages, notifications,
   menu near the clock) and `minutes_language` (minutes, headings, exports,
