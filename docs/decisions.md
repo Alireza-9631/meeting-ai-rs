@@ -1252,7 +1252,7 @@ is in `crates/app/src/desk.rs`.
   download them, and so does the first-launch assistant).
 - Commercial timeline.
 
-## 46. New icon and new look (28 December)
+## 46. New icon and new look (28 December, 0.6.0)
 
 - Icon: five sound bars that draw an "M"; the white ones and the mint ones are the
   two tracks (you, the others). `ui/icon.svg`, and `icon.ico` in the same nine sizes;
