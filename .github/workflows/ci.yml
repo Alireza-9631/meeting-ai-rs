@@ -24,4 +24,4 @@ jobs:
       - name: Test
         run: cargo test --workspace --exclude meetingai
       - name: Page tests
-        run: node --test ui/tests/markdown.test.js ui/tests/lang.test.js
+        run: node --test ui/tests/markdown.test.js ui/tests/lang.test.js ui/tests/look.test.js

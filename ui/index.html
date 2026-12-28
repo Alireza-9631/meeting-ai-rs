@@ -22,10 +22,15 @@
   <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 12l3 3 5-6"/></symbol>
   <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6h6l2 2h10v11H3z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-7l-4 4v-4H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM8.5 9.5h7M8.5 12.5h4"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M15 9V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h4"/></symbol>
+  <symbol id="i-redo" viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2-5M19 3v4.5h-4.5"/></symbol>
 </svg>
 
 <aside class="side">
-  <div class="brand"><img src="icon.svg" alt="" width="28" height="28">Meeting AI</div>
+  <div class="brand"><img src="icon.svg" alt="" width="32" height="32">Meeting AI</div>
   <nav aria-label="Navigation">
     <button class="nav" data-go="home"><svg><use href="#i-home"/></svg>Accueil</button>
     <button class="nav" data-go="record"><svg><use href="#i-mic"/></svg>Enregistrer<span class="live" id="navLive" hidden aria-label="enregistrement en cours"></span></button>
@@ -54,11 +59,13 @@
       <div class="grow"><strong id="updTitle"></strong><p>Elle sera installée au prochain démarrage. Vos réunions sont conservées.</p></div>
       <button class="btn" id="restart">Redémarrer maintenant</button>
     </div>
-    <input type="search" id="q" placeholder="Rechercher dans vos réunions : titre, date, paroles, compte-rendu" maxlength="200" aria-label="Rechercher dans vos réunions">
-    <div class="filters" id="labelRow" hidden><select id="label" aria-label="Dossier"></select><button class="btn" id="prep" hidden>Préparer la prochaine réunion</button></div>
+    <div class="finder">
+      <div class="field"><svg><use href="#i-search"/></svg><input type="search" id="q" placeholder="Rechercher dans vos réunions : titre, date, paroles, compte-rendu" maxlength="200" aria-label="Rechercher dans vos réunions"></div>
+      <div class="filters" id="labelRow" hidden><select id="label" aria-label="Dossier"></select><button class="btn" id="prep" hidden>Préparer la prochaine réunion</button></div>
+    </div>
     <form class="askbar" id="hForm" hidden>
-      <input type="text" id="hText" maxlength="500" autocomplete="off" placeholder="Poser une question à toutes vos réunions" aria-label="Poser une question à vos réunions">
-      <button class="btn" id="hSend">Demander</button>
+      <div class="field"><svg><use href="#i-chat"/></svg><input type="text" id="hText" maxlength="500" autocomplete="off" placeholder="Poser une question à toutes vos réunions" aria-label="Poser une question à vos réunions"></div>
+      <button class="btn soft" id="hSend">Demander</button>
       <button class="btn" id="hStop" type="button" hidden>Annuler</button>
     </form>
     <p class="notice" id="hCard" role="alert" hidden><svg><use href="#i-alert"/></svg><span id="hCardText"></span></p>
@@ -84,6 +91,7 @@
   <section id="record" class="page" aria-labelledby="recHead" hidden>
     <div id="setup">
       <header class="head"><div class="grow"><h1 id="recHead">Nouvel enregistrement</h1><p class="sub">Vérifiez les périphériques, puis commencez.</p></div></header>
+      <div class="panel">
       <div class="form">
         <label for="aTitle">Titre (facultatif)</label><input type="text" id="aTitle" maxlength="120" autocomplete="off" placeholder="Point budget, comité…">
         <label for="cEvents" id="cLabel">Depuis le calendrier</label><div class="inline"><select id="cEvents" hidden></select><button class="btn" id="cPick" type="button">Choisir un fichier .ics…</button><button class="link" id="cForget" type="button" hidden>Retirer</button></div>
@@ -105,6 +113,7 @@
         <label for="aWords">Autres noms et mots à bien écrire</label><textarea id="aWords" rows="2" maxlength="1000" placeholder="Clients, produits, sigles"></textarea>
         <p class="sub small">Ils servent au compte-rendu. Vous pourrez les modifier ensuite dans la réunion.</p>
       </details>
+      </div>
       <p class="notice" id="noMic" hidden><svg><use href="#i-alert"/></svg><span>Aucun micro trouvé : seul le son du PC sera enregistré. Branchez un micro puis « Actualiser les périphériques » pour vous enregistrer aussi.</span></p>
       <p class="notice" id="conflict" role="alert" hidden><svg><use href="#i-alert"/></svg><span>La sortie et le micro sont le même casque : Windows coupera le son des autres. Choisissez le micro du PC.</span></p>
       <p class="notice" id="noLlm" hidden><svg><use href="#i-alert"/></svg><span class="grow">Le modèle de compte-rendu n'est pas installé : l'enregistrement et la transcription fonctionnent, mais pas le compte-rendu.</span><button class="btn" id="checkLlm">Installer</button></p>
@@ -113,7 +122,8 @@
     </div>
 
     <div id="live" hidden>
-      <div class="clock"><p class="sub" id="liveLabel">Enregistrement en cours</p><div id="time" role="timer" aria-live="off">00:00:00</div></div>
+      <div class="panel stage">
+      <div class="clock"><p class="sub on-air" id="liveLabel">Enregistrement en cours</p><div id="time" role="timer" aria-live="off">00:00:00</div></div>
       <div class="track" id="t-mic"><span class="name">Moi</span><div class="meter" id="m-mic"></div><span class="lost" id="l-mic" hidden>Piste perdue</span></div>
       <div class="track"><span class="name">Autres</span><div class="meter" id="m-spk"></div><span class="lost" id="l-spk" hidden>Piste perdue</span></div>
       <div class="actions center">
@@ -121,12 +131,13 @@
         <button class="btn" id="mark"><svg><use href="#i-flag"/></svg>Marquer<span class="badge" id="marks" hidden></span></button>
         <button class="btn primary" id="stop">Terminer</button>
       </div>
+      </div>
       <div class="notes"><label for="notes">Vos notes</label><textarea id="notes" rows="5" maxlength="4000" spellcheck="true" placeholder="Décisions, chiffres, noms : ils serviront au compte-rendu"></textarea><p class="sub small" id="notesState" role="status"></p></div>
       <p class="sub center">Sauvegarde continue, récupérable après un plantage.</p>
       <p class="center"><button class="link" id="cancel">Annuler l'enregistrement</button></p>
     </div>
 
-    <div id="work" hidden>
+    <div id="work" class="panel stage" hidden>
       <div class="clock"><h1 id="workTitle">Traitement</h1><p class="sub" id="workText"></p></div>
       <p class="notice" id="card" role="alert" hidden><svg><use href="#i-alert"/></svg><span id="cardText"></span></p>
       <ol class="steps">
@@ -141,7 +152,7 @@
   </section>
 
   <section id="meeting" class="page" aria-labelledby="mTitle" hidden>
-    <div class="topline"><button class="link back" data-go="home"><svg><use href="#i-back"/></svg>Vos réunions</button><button class="link" id="mDelete">Supprimer la réunion</button></div>
+    <div class="topline"><button class="btn ghost back" data-go="home"><svg><use href="#i-back"/></svg>Vos réunions</button><button class="btn ghost danger" id="mDelete"><svg><use href="#i-trash"/></svg>Supprimer la réunion</button></div>
     <header class="head">
       <div class="grow"><h1 id="mTitle"></h1><p class="sub" id="mSub"></p></div>
       <button class="btn" id="mAbout">Détails</button>
@@ -162,25 +173,25 @@
     </div>
     <p class="sub" id="pLoad" role="status" hidden>Chargement de l'audio…</p>
     <div class="chips" id="mMoments" hidden></div>
-    <details class="chapters" id="mChapters" open hidden><summary>Chapitres</summary><ol id="chList"></ol></details>
-    <p class="chapters" id="chMakeRow" hidden><button class="link" id="chMake"></button></p>
+    <details class="chapters panel" id="mChapters" open hidden><summary>Chapitres</summary><ol id="chList"></ol></details>
+    <p class="chapters" id="chMakeRow" hidden><button class="btn ghost" id="chMake"></button></p>
     <form class="askbar" id="qForm" hidden>
-      <input type="text" id="qText" maxlength="500" autocomplete="off" placeholder="Poser une question sur cette réunion" aria-label="Poser une question sur cette réunion">
-      <button class="btn" id="qSend">Demander</button>
+      <div class="field"><svg><use href="#i-chat"/></svg><input type="text" id="qText" maxlength="500" autocomplete="off" placeholder="Poser une question sur cette réunion" aria-label="Poser une question sur cette réunion"></div>
+      <button class="btn soft" id="qSend">Demander</button>
       <button class="btn" id="qStop" type="button" hidden>Annuler</button>
     </form>
     <p class="notice" id="qCard" role="alert" hidden><svg><use href="#i-alert"/></svg><span id="qCardText"></span></p>
     <p class="sub" id="qWait" role="status" hidden></p>
     <div id="qList" aria-live="polite"></div>
     <div class="cols">
-      <article>
-        <div class="bar"><h2>Compte-rendu</h2><select class="make" id="sMake" aria-label="Préparer un texte à partir du compte-rendu" hidden><option value="">Préparer…</option><option value="mail">E-mail de suivi</option><option value="short">Résumé court</option><option value="fr">Version française</option><option value="en">Version anglaise</option><option value="es">Version espagnole</option><option value="de">Version allemande</option></select><button class="link" id="sCopy" aria-label="Copier le compte-rendu">Copier</button><button class="link" id="sEdit">Modifier</button></div>
+      <article class="panel">
+        <div class="bar"><h2>Compte-rendu</h2><select class="make" id="sMake" aria-label="Préparer un texte à partir du compte-rendu" hidden><option value="">Préparer…</option><option value="mail">E-mail de suivi</option><option value="short">Résumé court</option><option value="fr">Version française</option><option value="en">Version anglaise</option><option value="es">Version espagnole</option><option value="de">Version allemande</option></select><button class="btn ghost" id="sCopy" title="Copier" aria-label="Copier le compte-rendu"><svg><use href="#i-copy"/></svg>Copier</button><button class="btn ghost" id="sEdit" title="Modifier"><svg><use href="#i-edit"/></svg>Modifier</button></div>
         <div class="text md" id="mSummary"></div>
         <textarea id="sArea" aria-label="Compte-rendu" spellcheck="true" hidden></textarea>
         <div class="actions" id="sActs" hidden><button class="btn primary" id="sSave" data-en="Save">Enregistrer</button><button class="btn" id="sCancel">Annuler</button></div>
       </article>
-      <article>
-        <div class="bar"><h2>Transcription</h2><button class="link" id="tCopy" aria-label="Copier la transcription">Copier</button><button class="link" id="tAgain" title="Transcrire à nouveau">Retranscrire</button><button class="link" id="tEdit">Modifier</button></div>
+      <article class="panel">
+        <div class="bar"><h2>Transcription</h2><button class="btn ghost" id="tCopy" title="Copier" aria-label="Copier la transcription"><svg><use href="#i-copy"/></svg>Copier</button><button class="btn ghost" id="tAgain" title="Transcrire à nouveau"><svg><use href="#i-redo"/></svg>Retranscrire</button><button class="btn ghost" id="tEdit" title="Modifier"><svg><use href="#i-edit"/></svg>Modifier</button></div>
         <div class="chips" id="mSpeakers" hidden></div>
         <details class="speaking" id="mSpeaking" hidden><summary>Temps de parole</summary><ul id="spList"></ul></details>
         <p class="sub hint" id="tHint" hidden>Cliquez dans le texte pour le corriger. Une ligne vidée est retirée.</p>
@@ -193,7 +204,7 @@
   <section id="welcome" class="page" aria-labelledby="wHead" hidden>
     <header class="head"><div class="grow"><p class="sub" id="wCount"></p><h1 id="wHead">Bienvenue dans Meeting AI</h1></div><button class="btn" id="wLater">Plus tard</button></header>
 
-    <div class="wstep" data-step="1">
+    <div class="wstep panel" data-step="1">
       <div class="form wlang"><label for="wUi">Langue de l'appli</label><select id="wUi"><option value="fr">Français</option><option value="en">English</option></select></div>
       <p>Meeting AI enregistre vos réunions, les transcrit et rédige le compte-rendu. Tout se fait sur ce PC : rien n'est envoyé sur Internet, sauf le téléchargement des modèles d'IA, une seule fois.</p>
       <ol class="wlist">
@@ -204,7 +215,7 @@
       <div class="actions"><button class="btn primary" id="wGo1">Commencer</button></div>
     </div>
 
-    <div class="wstep" data-step="2" hidden>
+    <div class="wstep panel" data-step="2" hidden>
       <div class="form">
         <label for="wMic" id="wMicLabel">Votre micro (« Moi »)</label><select id="wMic"></select>
         <label for="wSpeaker">Le son des autres (« Autres »)</label><select id="wSpeaker"></select>
@@ -215,7 +226,7 @@
       <div class="actions"><button class="btn" id="wBack2">Retour</button><button class="btn" id="wRefresh">Actualiser</button><button class="btn primary" id="wGo2">Suivant</button></div>
     </div>
 
-    <div class="wstep" data-step="3" hidden>
+    <div class="wstep panel" data-step="3" hidden>
       <div class="wmodels">
         <div class="wmodel"><div class="grow"><strong data-en="Transcription">Transcription</strong><p class="mstate" id="wms-asr" role="status"></p></div><div class="bar-track" id="wmb-asr" hidden><div class="bar-fill" id="wmf-asr"></div></div></div>
         <div class="wmodel"><div class="grow"><strong>Compte-rendu</strong><p class="mstate" id="wms-llm" role="status"></p></div><div class="bar-track" id="wmb-llm" hidden><div class="bar-fill" id="wmf-llm"></div></div></div>
@@ -224,7 +235,7 @@
       <div class="actions"><button class="btn" id="wBack3">Retour</button><button class="btn primary" id="wDl">Tout télécharger</button><button class="btn" id="wDlStop" hidden>Annuler</button><button class="btn primary" id="wGo3" hidden>Suivant</button></div>
     </div>
 
-    <div class="wstep" data-step="4" hidden>
+    <div class="wstep panel" data-step="4" hidden>
       <p>Cliquez sur « Essayer », puis parlez normalement et faites jouer un son sur le PC (une vidéo, par exemple). Rien n'est gardé.</p>
       <div class="meters">
         <div class="track" id="wt-mic"><span class="name">Moi</span><div class="meter" id="wm-mic"></div></div>
@@ -241,6 +252,7 @@
     <header class="head"><div class="grow"><h1 id="setHead">Réglages</h1><p class="sub">Tout reste sur ce PC.</p></div></header>
     <p class="notice" id="setBusy" hidden><svg><use href="#i-alert"/></svg><span>Un enregistrement ou un traitement est en cours : les réglages se modifient ensuite.</span></p>
 
+    <div class="group panel">
     <h2 class="sect">Modèles d'IA</h2>
     <div class="cards">
       <div class="card" id="mc-asr">
@@ -257,15 +269,19 @@
       </div>
     </div>
     <p class="sub small">Les modèles viennent de Hugging Face ; seul le fichier est demandé. Un téléchargement coupé reprend où il s'est arrêté.</p>
+    </div>
 
     <form id="setForm" novalidate>
+    <div class="group panel">
       <h2 class="sect">Langue</h2>
       <div class="form">
         <label for="sUi">Langue de l'appli</label><select id="sUi"><option value="fr">Français</option><option value="en">English</option></select>
         <label for="sMinutes">Langue des comptes-rendus</label><select id="sMinutes"><option value="fr">Français</option><option value="en">English</option></select>
       </div>
       <p class="sub small">Les réunions déjà faites ne changent pas. La langue parlée se choisit plus bas, dans Transcription.</p>
+    </div>
 
+    <div class="group panel">
       <h2 class="sect">Enregistrement</h2>
       <div class="form">
         <label for="sNameMe">Nom de votre piste</label><input type="text" id="sNameMe" autocomplete="off">
@@ -282,7 +298,9 @@
       </div>
       <p class="sub small">La transcription et le compte-rendu restent. L'audio va dans la Corbeille de Windows au démarrage de l'appli. Sans audio, plus d'écoute ni de nouvelle transcription.</p>
       <p class="sub small">Les périphériques se choisissent sur la page Enregistrer.</p>
+    </div>
 
+    <div class="group panel">
       <h2 class="sect">Pendant vos appels</h2>
       <div class="form">
         <span></span><label class="check"><input type="checkbox" id="sCalls">Proposer d'enregistrer quand Teams, Zoom ou un navigateur utilise le micro</label>
@@ -293,7 +311,9 @@
       </div>
       <p class="notice" id="keysTaken" hidden></p>
       <p class="sub small">Ces rappels fonctionnent tant que Meeting AI est ouvert, même fenêtre fermée si la dernière case est cochée.</p>
+    </div>
 
+    <div class="group panel">
       <h2 class="sect" data-en="Transcription">Transcription</h2>
       <div class="form">
         <label for="sLanguage">Langue parlée</label><select id="sLanguage"></select>
@@ -304,7 +324,9 @@
           <option value="auto">Transcrire et résumer automatiquement</option>
         </select>
       </div>
+    </div>
 
+    <div class="group panel">
       <h2 class="sect">Compte-rendu</h2>
       <div class="form">
         <label for="sPreset">Modèle de consigne</label><select id="sPreset"></select>
@@ -312,39 +334,50 @@
         <span></span><div class="inline"><button class="btn" id="tplSave" type="button">Garder comme modèle…</button><button class="link" id="tplDelete" type="button" hidden>Supprimer ce modèle</button></div>
         <label for="sWords">Noms et mots habituels</label><textarea id="sWords" rows="3" placeholder="Collègues, clients, produits, sigles"></textarea>
       </div>
+    </div>
 
       <p class="err-text" id="setErr" role="alert" hidden></p>
-      <div class="actions"><button class="btn primary" id="setSave" type="submit">Enregistrer les réglages</button><button class="btn" id="setUndo" type="button">Annuler les modifications</button></div>
+      <div class="actions save"><button class="btn primary" id="setSave" type="submit">Enregistrer les réglages</button><button class="btn" id="setUndo" type="button">Annuler les modifications</button></div>
     </form>
 
+    <div class="group panel">
     <h2 class="sect">Voix connues</h2>
     <p class="sub small">Une empreinte de la voix, gardée sur ce PC seulement, sert à nommer la personne dans les prochaines réunions. Prévenez les personnes concernées. Supprimer une voix d'ici ne change pas les réunions déjà transcrites.</p>
     <ul class="voices" id="vList"></ul>
     <div class="track" id="vMeterRow" hidden><span class="name">Micro</span><div class="meter" id="vMeter"></div></div>
     <p class="sub" id="vHint" role="status"></p>
     <div class="actions"><button class="btn" id="vMe">Enregistrer ma voix</button><button class="btn" id="vStop" hidden>Arrêter</button></div>
+    </div>
 
+    <div class="group panel">
     <h2 class="sect">Dossiers</h2>
     <div class="form folders">
       <span>Enregistrements</span><div class="inline"><code id="sRecDir"></code><button class="btn" id="sRecPick"><svg><use href="#i-folder"/></svg>Changer…</button></div>
       <span>Comptes-rendus</span><div class="inline"><code id="sOutDir"></code><button class="btn" id="sOutPick"><svg><use href="#i-folder"/></svg>Changer…</button></div>
     </div>
     <p class="sub small">Les réunions déjà enregistrées restent dans l'ancien dossier.</p>
+    </div>
 
+    <div class="group panel">
     <h2 class="sect">Sauvegarde</h2>
     <p class="sub small">Copie vos réunions (audio, transcription, compte-rendu, notes), vos réglages et les voix connues dans le dossier choisi, sur un disque externe par exemple. Seul ce qui a changé est recopié, et rien n'est jamais effacé de la sauvegarde. Les fichiers Word et PDF exportés n'y sont pas. Elle n'est pas chiffrée : gardez ce disque en lieu sûr.</p>
     <div class="form folders"><span>Dossier</span><div class="inline"><code id="bDir"></code><button class="btn" id="bPick"><svg><use href="#i-folder"/></svg>Choisir…</button></div></div>
     <p class="sub" id="bState" role="status"></p>
     <div class="actions"><button class="btn" id="bNow">Sauvegarder maintenant</button><button class="btn" id="bBack">Restaurer…</button><button class="btn" id="bStop" hidden>Annuler</button></div>
+    </div>
 
+    <div class="group panel">
     <h2 class="sect">Premier lancement</h2>
     <div class="actions"><button class="btn" id="sWizard">Refaire l'essai des périphériques</button></div>
+    </div>
 
+    <div class="group panel">
     <h2 class="sect">À propos et licence</h2>
     <p><b>Meeting AI</b> <span id="aVersion"></span></p>
     <p class="sub">Copyright © 2026 Alireza. Logiciel libre sous licence GNU AGPL 3, fourni sans aucune garantie. Vous pouvez l'utiliser gratuitement, le modifier et le redistribuer selon les termes de cette licence. Pour utiliser son code dans un produit à code fermé, il faut une licence commerciale.</p>
     <div class="actions" id="aLinks"><button class="btn" data-open="licence">Lire la licence</button><button class="btn" data-open="source">Code source</button><button class="btn" data-open="commercial">Licence commerciale</button><button class="btn" data-open="notices">Composants tiers</button></div>
     <p class="sub small">« Code source » et « Licence commerciale » ouvrent GitHub dans votre navigateur.</p>
+    </div>
   </section>
 </main>
 

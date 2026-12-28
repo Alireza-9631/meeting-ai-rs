@@ -127,6 +127,15 @@
   const comma = n => Lang.code() === "en" ? n : n.replace(".", ",");
   const size = n => n >= 1e6 ? tr("{0} Mo", comma((n / 1e6).toFixed(1)))
                              : tr("{0} Ko", Math.max(1, Math.round(n / 1e3)));
+  // the day and the month, before the title
+  function dateTile(ts) {
+    const m = /^(\d{4})-(\d\d)-(\d\d)/.exec(ts);
+    if (!m) return icon("file");
+    const d = el("span", "date");
+    d.setAttribute("aria-hidden", "true");
+    d.append(el("i", "", new Date(+m[1], m[2] - 1, +m[3]).toLocaleString(locale(), { month: "short" })), el("b", "", String(+m[3])));
+    return d;
+  }
   function details(m) {
     // sans titre, la date est déjà dans le nom
     const p = [m.title ? when(m.ts) : m.ts.split("_")[1] ? m.ts.split("_")[1].slice(0, 5).replace("-", ":") : m.ts];
@@ -260,7 +269,7 @@
       const b = el("button", "open");
       const t = el("span", "grow");
       t.append(el("b", "", nameOf(m)), el("span", "", details(m) + (m.label ? " · " + m.label : "")));
-      b.append(icon("file"), t);
+      b.append(dateTile(m.ts), t);
       b.addEventListener("click", () => openMeeting(m.id));
       li.append(b, el("span", "tag " + m.status, TAGS[m.status] ? tr(TAGS[m.status]) : ""));
       if (m.status === "interrupted") {
@@ -582,7 +591,7 @@
     show("mSpeaking", list.length > 1);
     $("spList").replaceChildren(...list.map(([name, secs]) => {
       const part = Math.round(100 * secs / all);
-      const li = el("li"), bar = el("div", "bar-track"), full = el("div", "bar-fill");
+      const li = el("li"), bar = el("div", "bar-track"), full = el("div", "bar-fill " + voice(S.meeting, name));
       full.style.width = part + "%";
       bar.append(full);
       li.append(el("span", "", name), bar, el("span", "sub", tr("{0} %", part) + " · " + mmss(secs)));

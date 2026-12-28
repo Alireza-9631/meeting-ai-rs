@@ -1251,3 +1251,18 @@ is in `crates/app/src/desk.rs`.
 - Models in the installer or downloaded at first run (Réglages can already
   download them, and so does the first-launch assistant).
 - Commercial timeline.
+
+## 46. New icon and new look (28 December)
+
+- Icon: five sound bars that draw an "M"; the white ones and the mint ones are the
+  two tracks (you, the others). `ui/icon.svg`, and `icon.ico` in the same nine sizes;
+  16, 20 and 24 px have their own drawing on whole pixels, sharp near the clock.
+- The page keeps its features and its texts. What changed: subjects in cards, the
+  date before each meeting, a colour per speaker also in the speaking time, small
+  buttons with an icon instead of underlined links (icon alone, with its tooltip,
+  when the column is narrow), switches in Settings, and « Enregistrer les réglages »
+  always in sight.
+- Colours are variables at the top of `ui/app.css`, light and dark. Texts have a
+  contrast of at least 4.5 on their background, the edge of a field 3.
+- `ui/tests/look.test.js`: every icon asked for is drawn, every picture exists,
+  every colour is defined in both themes.

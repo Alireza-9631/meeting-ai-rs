@@ -124,7 +124,9 @@ Second list, chosen with the user on 24 December, in this order:
   goes on by itself.
   F20 and F21: done on 24 December (decisions.md section 39). Published in 0.3.0.
 - [x] **F22. English interface**, and minutes in English: done on 26 December
-  (decisions.md section 45). Not published yet.
+  (decisions.md section 45). Published in 0.5.0.
+- [x] **F23. New icon and new look** of every page: done on 28 December
+  (decisions.md section 46). Not published yet.
 
 Left out: live text during the meeting (keeps the graphics card busy during
 calls), cloud or a bot that joins calls (everything stays on the PC).

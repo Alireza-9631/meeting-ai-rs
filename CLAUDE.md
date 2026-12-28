@@ -55,7 +55,7 @@ Constats et décisions : `docs/decisions.md`. Installation Windows :
   compte-rendu, trouvés / manquants / faux) ; `run-m0.ps1 -Facts …`.
 
 Commandes : `cargo test` (CPU ; la CI ne lance pas les tests de `meetingai`) ;
-`node --test ui/tests/markdown.test.js ui/tests/lang.test.js` (la page) ; comme la CI :
+`node --test ui/tests/markdown.test.js ui/tests/lang.test.js ui/tests/look.test.js` (la page) ; comme la CI :
 `cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings`.
 La CI (Windows, Rust stable le plus récent) compile aussi le code
 Windows seul (WASAPI), que la commande Linux ne voit pas : le vérifier avec
@@ -107,7 +107,8 @@ Windows, calendrier, sections 38 à 40) publiée le 24 décembre ; 0.4.0
 sections 41 et 42) publiée le 24 décembre, et sur GitHub (public, avec
 installateur) le 25 décembre, section 43, sous licence AGPL 3 ; 0.4.1 (licence
 dans l'appli, icône, section 44) publiée le 25 décembre ; 0.5.0 (interface
-anglaise, section 45) publiée le 26 décembre. L'utilisateur
+anglaise, section 45) publiée le 26 décembre ; nouvelle icône et nouvelle
+présentation (section 46) faites le 28 décembre, pas encore publiées. L'utilisateur
 l'essaiera en réunion après les vacances. Signature du code
 non faite (certificat payant). Idées : `docs/todo.md`.
 
