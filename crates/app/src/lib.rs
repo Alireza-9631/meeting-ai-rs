@@ -4,6 +4,7 @@
 pub mod autostart;
 pub mod backends;
 pub mod desk;
+pub mod lists;
 #[cfg(windows)]
 pub mod outside;
 #[cfg(windows)]

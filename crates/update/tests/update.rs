@@ -8,6 +8,7 @@ use std::sync::atomic::Ordering;
 use std::sync::{mpsc, Arc};
 use std::time::Duration;
 
+use ed25519_dalek::SigningKey;
 use support::*;
 use update::{archive_name, parse, public_key, Manifest, Source, Updater, APP_EXE, MANIFEST};
 
@@ -355,4 +356,30 @@ fn the_background_check_waits_for_idle_and_tells_once() {
     u.stop();
     h.join().unwrap();
     assert!(rx.try_recv().is_err(), "told once");
+}
+
+#[test]
+fn a_list_of_models_is_only_the_publishers() {
+    use update::list::{open, seal, LIST};
+    let (k, pk) = (key(), key().verifying_key());
+    let sealed = seal("{\"number\": 2}", &k).unwrap();
+    assert_eq!(open(&sealed, &pk).unwrap(), "{\"number\": 2}");
+    // one character changed, another key, a signature taken from a version
+    assert!(open(&sealed.replace(": 2", ": 3"), &pk).is_err());
+    assert!(open(&seal("{}", &SigningKey::from_bytes(&[8; 32])).unwrap(), &pk).is_err());
+    let m = Manifest::signed("1.0.0", &"a".repeat(64), 5, &k);
+    let text = Manifest::payload(&m.version, &m.file, &m.sha256, m.size);
+    assert!(open(&serde_json::json!({"list": text, "signature": m.signature}).to_string(), &pk).is_err());
+    for bad in ["", "{}", "[]", &"x".repeat(2 << 20)] {
+        assert!(open(bad, &pk).is_err());
+    }
+    // it comes from the same place as the versions, or is simply not there
+    let t = tempfile::tempdir().unwrap();
+    let (root, src) = (t.path().join("app"), t.path().join("rel"));
+    fs::create_dir_all(&src).unwrap();
+    install(&root, "1.0.0", src.to_str().unwrap());
+    let u = updater(&root, "1.0.0");
+    assert_eq!(u.models().unwrap(), None);
+    fs::write(src.join(LIST), &sealed).unwrap();
+    assert_eq!(u.models().unwrap().as_deref(), Some(&*sealed));
 }

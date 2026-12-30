@@ -5,6 +5,7 @@ use std::path::Path;
 
 use ed25519_dalek::SigningKey;
 use release::{keygen, next_version, pack, Pack, LICENCE, LLM_EXE, NOTICES};
+use transcribe::remote::PROGRAM as ASR_EXE;
 use transcribe::voices::remote::PROGRAM;
 use update::{archive_name, Updater, APP_EXE, LAUNCHER_EXE, MANIFEST};
 
@@ -23,6 +24,7 @@ impl Rig {
         fs::create_dir_all(&bin).unwrap();
         fs::write(bin.join(APP_EXE), b"the app").unwrap();
         fs::write(bin.join(LLM_EXE), b"the helper").unwrap();
+        fs::write(bin.join(ASR_EXE), b"the other models").unwrap();
         fs::write(bin.join(PROGRAM), b"the voices").unwrap();
         fs::create_dir(t.path().join("voices")).unwrap();
         fs::write(t.path().join("voices/segmentation.onnx"), b"s").unwrap();
@@ -86,6 +88,7 @@ fn a_packed_version_is_accepted_by_installed_apps() {
     for n in [
         APP_EXE,
         LLM_EXE,
+        ASR_EXE,
         PROGRAM,
         "voices/segmentation.onnx",
         "voices/fingerprint.onnx",
@@ -192,13 +195,16 @@ fn a_key_is_made_once_and_its_public_half_given_to_the_app() {
 #[test]
 fn the_notices_cover_what_the_app_ships() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let p = release::shipped(&root, &["meetingai", "llama", "meetingai-launcher"]).unwrap();
+    let p = release::shipped(&root, &["meetingai", "asr", "llama", "meetingai-launcher"]).unwrap();
     let text = release::notices("1.2.3", &p, &root.join("licences")).unwrap();
     assert!(text.starts_with("Meeting AI 1.2.3"));
     assert!(!text.replace("\r\n", "").contains('\n'), "Windows line ends");
     for must in [
         "NVIDIA CUDA Runtime",
         "Qwen3.5-9B",
+        "Cohere Transcribe 2",
+        "transcribe-cpp-sys 0.6.0 (LICENSE)",
+        "transcribe-cpp-sys 0.6.0 (THIRD-PARTY-LICENSES.md)",
         "Silero",
         "whisper-rs-sys 0.15.0 (whisper.cpp/LICENSE)",
         "(llama.cpp/LICENSE)",
@@ -217,4 +223,23 @@ fn the_notices_cover_what_the_app_ships() {
         }
         assert!(!line.starts_with("cc "), "{line}");
     }
+}
+
+#[test]
+fn the_signed_list_of_models_is_what_the_app_reads() {
+    let t = tempfile::tempdir().unwrap();
+    let vk = key().verifying_key();
+    let out = t.path().join("out");
+    let list = engine::catalog::BUILT_IN;
+    let to = release::models(list, &out, &key(), Some(&vk)).unwrap();
+    assert_eq!(to, out.join("models.json"));
+    let sealed = fs::read_to_string(&to).unwrap();
+    assert_eq!(update::list::open(&sealed, &vk).unwrap(), list);
+    // a wrong list, or a key the app does not know, publishes nothing
+    fs::remove_file(&to).unwrap();
+    assert!(release::models(&list.replace("https:", "http:"), &out, &key(), Some(&vk)).is_err());
+    let other = SigningKey::from_bytes(&[6; 32]);
+    assert!(release::models(list, &out, &other, Some(&vk)).is_err());
+    assert!(release::models(list, &out, &key(), None).is_err());
+    assert!(!to.exists());
 }

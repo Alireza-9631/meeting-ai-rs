@@ -106,6 +106,12 @@ impl Asr for WhisperAsr {
     }
 }
 
+/// Whisper for [`transcribe_ahead`].
+pub fn on_card(model: &Path) -> Result<Option<Box<dyn Asr>>> {
+    let asr = WhisperAsr::load(model, true, &mut |_| {})?;
+    Ok(asr.gpu.then(|| Box::new(asr) as Box<dyn Asr>))
+}
+
 pub struct SileroVad {
     ctx: WhisperVadContext,
 }
@@ -146,19 +152,24 @@ impl Vad for SileroVad {
 /// The helper that transcribes during the recording (see
 /// `transcribe::ahead`): talks on stdin and stdout until told to stop.
 /// Both models are loaded for each look only, so the graphics card is
-/// free in between.
-pub fn transcribe_ahead(model: &Path, vad: Option<&Path>, voices: Option<&dyn Voices>) -> Result<()> {
+/// free in between. `asr` loads `model` (None: no graphics card).
+pub fn transcribe_ahead(
+    model: &Path,
+    vad: Option<&Path>,
+    voices: Option<&dyn Voices>,
+    asr: &mut dyn FnMut() -> Result<Option<Box<dyn Asr>>>,
+) -> Result<()> {
+    // a larger model than the usual one needs more room
+    let size = std::fs::metadata(model).map_or(0, |m| m.len());
+    let need = card::WHISPER_NEEDS.max(size + (1 << 30));
     serve(
         std::io::stdin(),
         std::io::stdout(),
         Load {
             voices,
-            room: &mut || !card::memory().is_some_and(|m| m.taken(card::WHISPER_NEEDS)),
+            room: &mut || !card::memory().is_some_and(|m| m.taken(need)),
             vad: &mut || vad.map(|v| Ok(Box::new(SileroVad::load(v)?) as Box<dyn Vad>)).transpose(),
-            asr: &mut || {
-                let asr = WhisperAsr::load(model, true, &mut |_| {})?;
-                Ok(asr.gpu.then(|| Box::new(asr) as Box<dyn Asr>))
-            },
+            asr,
         },
     )
 }

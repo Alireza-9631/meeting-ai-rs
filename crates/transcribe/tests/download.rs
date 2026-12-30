@@ -226,7 +226,7 @@ fn http_errors_say_so() {
 #[test]
 fn present_means_full_size() {
     let tmp = tempfile::tempdir().unwrap();
-    let m = ModelFile { name: "m.bin", url: "", size: 4, sha256: "" };
+    let m = ModelFile { name: "m.bin".into(), url: "".into(), size: 4, sha256: "".into() };
     assert!(!present(&m, tmp.path()));
     std::fs::write(tmp.path().join("m.bin"), b"abc").unwrap();
     assert!(!present(&m, tmp.path()));
@@ -237,7 +237,7 @@ fn present_means_full_size() {
 #[test]
 fn the_real_models_are_described() {
     for m in [transcribe::models::WHISPER, transcribe::models::VAD] {
-        assert!(m.url.starts_with("https://huggingface.co/") && m.url.ends_with(m.name));
+        assert!(m.url.starts_with("https://huggingface.co/") && m.url.ends_with(&*m.name));
         assert_eq!(m.sha256.len(), 64);
         assert!(m.size > 0);
     }
@@ -267,5 +267,5 @@ fn the_real_vad_model_downloads_and_checks() {
     .unwrap();
     assert_eq!(last, (transcribe::models::VAD.size, transcribe::models::VAD.size));
     assert!(present(&transcribe::models::VAD, tmp.path()));
-    assert_eq!(p, tmp.path().join(transcribe::models::VAD.name));
+    assert_eq!(p, tmp.path().join(&*transcribe::models::VAD.name));
 }

@@ -13,6 +13,12 @@ Qwen3.5-9B, Q4_K_M (Qwen3.5-9B-Q4_K_M.gguf)
   components). Quantised to GGUF by Unsloth:
   https://huggingface.co/unsloth/Qwen3.5-9B-GGUF
 
+Cohere Transcribe 2, 8-bit (cohere-transcribe-2.0-Q8_0.gguf), only if the
+user chooses it
+  Cohere, Apache License 2.0 (text below, in the Rust components).
+  Converted to GGUF by the transcribe.cpp project:
+  https://huggingface.co/handy-computer/cohere-transcribe-2.0-gguf
+
 Shipped with the app, in the folder "voices":
 
 Speaker segmentation 3.0 (segmentation.onnx)

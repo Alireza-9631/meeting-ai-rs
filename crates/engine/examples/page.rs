@@ -19,10 +19,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use engine::api::{Api, Host};
-use engine::models::{ModelFile, ModelSet, Models};
+use engine::models::Models;
 use engine::Engine;
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 
 const BRIDGE: &str = r#""use strict";
 (() => {
@@ -50,6 +49,11 @@ impl Host for Demo {
     fn open(&self, target: &str) -> bool {
         eprintln!("[page] opens {target}");
         true
+    }
+    /// MEETINGAI_DEMO_ADD: model files « on a USB drive », separated by `;`
+    fn pick_models(&self) -> Vec<PathBuf> {
+        let v = std::env::var("MEETINGAI_DEMO_ADD").unwrap_or_default();
+        v.split(';').filter(|p| !p.is_empty()).map(PathBuf::from).collect()
     }
     fn pick_calendar(&self) -> Option<PathBuf> {
         std::env::var_os("MEETINGAI_DEMO_ICS").map(PathBuf::from)
@@ -89,18 +93,6 @@ impl Host for Demo {
 /// The bytes of a fake model of `size` bytes.
 fn fake(size: u64) -> Vec<u8> {
     (0..size).map(|i| (i * 31 % 251) as u8).collect()
-}
-
-/// A fake model file served by this server.
-fn fake_model(port: &str, name: &str, size: u64) -> ModelFile {
-    let sha: String = Sha256::digest(fake(size)).iter().map(|b| format!("{b:02x}")).collect();
-    let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
-    ModelFile {
-        name: leak(name.into()),
-        url: leak(format!("http://127.0.0.1:{port}/model/{name}")),
-        size,
-        sha256: leak(sha),
-    }
 }
 
 /// Sends a fake model from `from` on, 64 KB every 20 ms, so the progress
@@ -198,8 +190,13 @@ fn serve(mut s: TcpStream, api: &Api, ui: &Path) {
 }
 
 /// The fake models: Whisper, the voice detection, the summary model.
-const MODEL_SIZES: [(&str, u64); 3] =
-    [("whisper-demo.bin", 6 << 20), ("vad-demo.bin", 200 << 10), ("qwen-demo.gguf", 12 << 20)];
+const MODEL_SIZES: [(&str, u64); 5] = [
+    ("whisper-demo.bin", 6 << 20),
+    ("ggml-silero-v5.1.2.bin", 200 << 10),
+    ("qwen-demo.gguf", 12 << 20),
+    ("whisper-large-demo.bin", 20 << 20),
+    ("gemma-demo.gguf", 16 << 20),
+];
 
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
@@ -211,13 +208,28 @@ fn main() {
     let mut s = meetingai_core::config::first(&std::env::var("MEETINGAI_DEMO_LANG").unwrap_or("fr".into()));
     s.insert("record_dir".into(), json!(dir.path().join("rec").to_string_lossy()));
     s.insert("output_dir".into(), json!(dir.path().join("out").to_string_lossy()));
-    let llm_file = dir.path().join("models/llm").join(MODEL_SIZES[2].0);
+    let file = |i: usize| -> support::DemoFile {
+        let (name, size) = MODEL_SIZES[i];
+        (name, fake(size), format!("http://127.0.0.1:{port}/model/{name}"), true)
+    };
+    let list = support::list(
+        1,
+        &[
+            support::entry("asr", "whisper-turbo", 2048, &[file(0), file(1)]),
+            support::entry("asr", "whisper-large", 4600, &[file(3), file(1)]),
+            support::entry("llm", "qwen", 6656, &[file(2)]),
+            support::entry("llm", "gemma", 20_000, &[file(4)]),
+        ],
+    );
+    let (whisper, llm) = (dir.path().join("models/whisper"), dir.path().join("models/llm"));
+    let models = Models::with_list(&list, "0.0.1", whisper, llm, true).unwrap().with_card(|| Some(16 << 30));
+    let models = Arc::new(models);
     // MEETINGAI_DEMO_CARD=3: a game leaves 3 GB of the graphics card
     let card_free = std::env::var("MEETINGAI_DEMO_CARD").ok().and_then(|v| v.parse().ok());
     let demo = support::Demo {
         card_free,
         word_ms: std::env::var("MEETINGAI_DEMO_WORD_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(60),
-        llm_file: Some(llm_file),
+        models: Some(models.clone()),
         bin: Some(dir.path().join("Corbeille")),
         ..Default::default()
     };
@@ -228,19 +240,12 @@ fn main() {
     }
     let engine = Engine::new(Box::new(demo), s, Some(dir.path().join("config.json")));
     engine.refresh_devices();
-    let file = |i: usize| fake_model(port, MODEL_SIZES[i].0, MODEL_SIZES[i].1);
-    let models = Models {
-        sets: vec![
-            ModelSet { key: "asr", dir: dir.path().join("models/whisper"), files: vec![file(0), file(1)] },
-            ModelSet { key: "llm", dir: dir.path().join("models/llm"), files: vec![file(2)] },
-        ],
-        direct: true,
-    };
     if std::env::var_os("MEETINGAI_DEMO_MODELS").is_some() {
-        for set in &models.sets {
-            std::fs::create_dir_all(&set.dir).unwrap();
-            for f in &set.files {
-                std::fs::write(set.dir.join(f.name), fake(f.size)).unwrap();
+        for key in ["asr", "llm"] {
+            let m = &models.all(key)[0];
+            std::fs::create_dir_all(&m.dir).unwrap();
+            for f in &m.entry.files {
+                std::fs::write(m.dir.join(&*f.name), fake(f.size)).unwrap();
             }
         }
     }

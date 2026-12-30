@@ -1163,6 +1163,7 @@
   async function openSettings() {
     const [st, set, models] = await Promise.all([call("state"), call("settings"), call("models")]);
     if (!st || !set) return;
+    M.seen = {};
     drawVoices();
     loadBackup();
     SET.own = set.templates;
@@ -1449,40 +1450,84 @@
     if (p) { setText(out, p); toast(tr("Dossier changé")); }
   }
 
-  // modèles
+  // modèles : pour chaque tâche, celui en service (used) et celui que
+  // montrent les réglages (seen), choisi dans le menu
+  const TASKS = ["asr", "llm"];
+  const M = { seen: {}, errors: {}, adding: null };
+  const byId = (key, id) => SET.models[key] && SET.models[key].models.find(m => m.id === id);
+  const used = key => byId(key, SET.models[key] && SET.models[key].active);
+  const seen = key => byId(key, M.seen[key]) || used(key);
+  const inUse = () => TASKS.map(used).filter(Boolean);
+  const working = () => !!M.adding || Object.values(SET.models).some(t => t.busy || t.models.some(m => m.downloading));
   function drawModels(list) {
-    for (const m of list) { SET.models[m.key] = m; drawModel(m.key); }
+    for (const t of list) SET.models[t.key] = t;
+    TASKS.forEach(drawModel);
   }
+  function stateOf(m) {
+    if (m.downloading) return [tr("Téléchargement : {0} % ({1} sur {2})", pct(m.have, m.total), mb(m.have), mb(m.total)), ""];
+    if (m.present) return [tr("Installé ({0})", mb(m.total)), "ok"];
+    if (M.errors[m.id]) return [M.errors[m.id], "err"];
+    if (m.have > 0) return [tr("Interrompu à {0} % : il reprendra où il s'est arrêté ({1}).", pct(m.have, m.total), mb(m.total)), ""];
+    return [tr("Non installé : {0} à télécharger.", mb(m.total)), ""];
+  }
+  // le même état dans les réglages (m) et dans l'assistant (w)
+  function drawState(m, state, bar, fill) {
+    const [text, cls] = stateOf(m);
+    setText(state, text);
+    $(state).className = "mstate " + cls;
+    show(bar, m.downloading || (!m.present && m.have > 0));
+    $(fill).style.width = pct(m.have, m.total) + "%";
+  }
+  // la langue des réunions n'est pas une de celles du modèle
+  const stranger = m => {
+    const l = $("sLanguage").value;
+    return m.codes.length > 0 && !!l && l !== "auto" && !m.codes.includes(l);
+  };
   function drawModel(key) {
-    const m = SET.models[key];
+    const t = SET.models[key], m = seen(key), now = used(key);
     if (!m) return;
-    const st = $("ms-" + key);
-    st.className = "mstate";
-    let text;
-    if (m.downloading) text = tr("Téléchargement : {0} % ({1} sur {2})", pct(m.have, m.total), mb(m.have), mb(m.total));
-    else if (m.present) { text = tr("Installé ({0})", mb(m.total)); st.classList.add("ok"); }
-    else if (m.error) { text = m.error; st.classList.add("err"); }
-    else if (m.have > 0) text = tr("Interrompu à {0} % : il reprendra où il s'est arrêté ({1}).", pct(m.have, m.total), mb(m.total));
-    else text = tr("Non installé : {0} à télécharger.", mb(m.total));
-    setText("ms-" + key, text);
-    show("mb-" + key, m.downloading || (!m.present && m.have > 0));
-    $("mf-" + key).style.width = pct(m.have, m.total) + "%";
+    const label = x => x.name + (x.own ? tr(" (votre fichier)") : x.best ? tr(" (recommandé)") : "") + (x.present ? "" : tr(", à télécharger"));
+    options("mp-" + key, t.models.map(x => x.id), m.id, id => label(byId(key, id)));
+    const lang = Lang.code();
+    setText("mn-" + key, m.own ? tr("Fichier que vous avez ajouté. Il n'a pas été essayé avec cette appli : relisez bien le résultat.") : m.note[lang]);
+    setText("mi-" + key, [tr("Mémoire graphique : {0} Go", comma((m.needs / 2 ** 30).toFixed(1))),
+      !m.own && tr("Langues : {0}", m.languages[lang]), !m.own && tr("Licence : {0}", m.licence)].filter(Boolean).join(" · "));
+    const warn = m.too_big ? tr("Trop gros pour la carte graphique de ce PC : il sera très lent, ou ne démarrera pas.")
+      : m.no_vad ? tr("La détection de la voix manque : du texte peut être inventé pendant les silences. Ajoutez aussi le fichier ggml-silero-v5.1.2.bin.")
+      : stranger(m) ? tr("Ce modèle ne connaît pas la langue parlée choisie : {0}. Choisissez un autre modèle ou une autre langue.", tongue($("sLanguage").value)) : "";
+    setText("mw-" + key, warn);
+    show("mw-" + key, !!warn);
+    drawState(m, "ms-" + key, "mb-" + key, "mf-" + key);
+    show("mu-" + key, !m.present && now !== m && now.present);
+    setText("mu-" + key, tr("Il sera utilisé une fois installé. En attendant : {0}.", now.name));
     $("md-" + key).textContent = m.have > 0 && !m.present ? tr("Reprendre") : tr("Télécharger");
-    // la même chose dans l'assistant
-    setText("wms-" + key, text);
-    $("wms-" + key).className = st.className;
-    show("wmb-" + key, m.downloading || (!m.present && m.have > 0));
-    $("wmf-" + key).style.width = pct(m.have, m.total) + "%";
+    drawState(now, "wms-" + key, "wmb-" + key, "wmf-" + key);
     drawModelButtons();
   }
   function drawModelButtons() {
-    const any = Object.values(SET.models).some(m => m.downloading);
-    for (const m of Object.values(SET.models)) {
-      show("md-" + m.key, !m.present && !m.downloading);
-      show("mx-" + m.key, m.downloading);
-      show("mr-" + m.key, m.present || (!m.downloading && m.have > 0));
-      $("md-" + m.key).disabled = any || S.phase !== "idle";
-      $("mr-" + m.key).disabled = any || S.phase !== "idle";
+    const busy = working() || S.phase !== "idle";
+    for (const key of TASKS) {
+      const m = seen(key);
+      if (!m) continue;
+      show("md-" + key, !m.present && !m.downloading);
+      show("mx-" + key, m.downloading);
+      show("mr-" + key, m.present || (!m.downloading && m.have > 0));
+      $("md-" + key).disabled = $("mr-" + key).disabled = $("mp-" + key).disabled = busy;
+    }
+    const a = M.adding;
+    $("mAdd").disabled = $("wAdd").disabled = busy;
+    show("mAdd", !a);
+    show("wAdd", !a);
+    show("mAddStop", !!a);
+    show("mAddBar", !!a);
+    show("wAddText", !!a);
+    if (a) {
+      const text = !a.total ? tr("Choisissez les fichiers…") : a.done < a.total ? tr("Copie de {0} : {1} %", a.name, pct(a.done, a.total)) : tr("Vérification de {0}…", a.name);
+      setText("mAddText", text);
+      setText("wAddText", text);
+      $("mAddFill").style.width = pct(a.done, a.total) + "%";
+    } else {
+      setText("mAddText", tr("Pour un PC sans accès à Hugging Face : copiez les fichiers sur une clé USB, puis choisissez-les ici."));
     }
     drawWizModels();
   }
@@ -1490,28 +1535,43 @@
     const list = await call("models");
     if (list) drawModels(list);
   }
-  async function download(key) {
-    const m = SET.models[key];
-    if (m) m.error = null;
-    const r = await call("download_model", key);
+  // un modèle installé sert tout de suite ; un autre, une fois téléchargé
+  async function pickModel(key) {
+    const m = byId(key, $("mp-" + key).value);
+    M.seen[key] = m.id;
+    if (!m.present) return drawModel(key);
+    const r = await call("choose_model", key, m.id);
+    if (r === true) toast(tr("{0} servira à partir de maintenant", m.name));
+    else {
+      M.seen[key] = null;
+      if (r === "busy") toast(tr("Un autre téléchargement ou un traitement est en cours."), "warn");
+    }
+    refreshModels();
+  }
+  async function download(key, m) {
+    if (!m) return;
+    delete M.errors[m.id];
+    const r = await call("download_model", key, m.id);
     if (r === true) { m.downloading = true; drawModel(key); }
     else if (r === "busy") toast(tr("Un autre téléchargement ou un traitement est en cours."), "warn");
     else refreshModels();
   }
   function removeModel(key) {
-    ask(key === "asr" ? tr("Supprimer le modèle de transcription ?") : tr("Supprimer le modèle de compte-rendu ?"),
-      key === "asr" ? tr("Il faudra le télécharger de nouveau pour transcrire.")
-        : tr("Il faudra le télécharger de nouveau pour rédiger les comptes-rendus."),
+    const m = seen(key);
+    ask(tr("Supprimer {0} ?", m.name),
+      m.own ? tr("La copie faite par l'appli sera supprimée. Pour l'utiliser de nouveau, il faudra rajouter le fichier.")
+        : tr("Il faudra le télécharger de nouveau pour l'utiliser."),
       tr("Supprimer"), tr("Garder"), async ok => {
         if (!ok) return;
-        const r = await call("delete_model", key);
+        const r = await call("delete_model", key, m.id);
         if (r === "busy") toast(tr("Le modèle est utilisé en ce moment : réessayez ensuite."), "warn");
         else if (r === "io") toast(tr("Le modèle n'a pas pu être supprimé entièrement."), "err");
+        M.seen[key] = null;
         refreshModels();
       });
   }
   function modelProgress(d) {
-    const m = SET.models[d.key];
+    const m = byId(d.key, d.id);
     if (!m) return;
     m.downloading = true; m.have = d.done; m.total = d.total;
     drawModel(d.key);
@@ -1521,13 +1581,29 @@
     W.chain = chained;
     if (d.ok) toast(d.key === "asr" ? tr("Modèle de transcription installé") : tr("Modèle de compte-rendu installé"));
     else if (d.cancelled) toast(tr("Téléchargement annulé : il reprendra où il s'est arrêté."));
-    else toast(d.error || tr("Le téléchargement a échoué."), "err");
-    await refreshModels();
-    if (!d.ok && !d.cancelled && SET.models[d.key]) {
-      SET.models[d.key].error = d.error;
-      drawModel(d.key);
+    else {
+      toast(d.error || tr("Le téléchargement a échoué."), "err");
+      M.errors[d.id] = d.error;
     }
+    await refreshModels();
     if (chained) downloadNext();
+  }
+  async function addModels() {
+    M.adding = { done: 0, total: 0, name: "" };
+    drawModelButtons();
+    const r = await call("add_models");
+    if (r === true) return;
+    M.adding = null;
+    if (r === "busy") toast(tr("Un autre téléchargement ou un traitement est en cours."), "warn");
+    drawModelButtons();
+  }
+  function added(d) {
+    M.adding = null;
+    if (d.names.length) toast(tr("Ajouté : {0}", d.names.join(", ")));
+    else if (d.same.length) toast(tr("Déjà sur ce PC : {0}", d.same.join(", ")));
+    if (d.cancelled) toast(tr("Copie annulée"));
+    else if (!d.ok) toast(d.error || tr("Le fichier n'a pas été ajouté."), "err");
+    refreshModels();
   }
 
   // --------------------------------------------------- premier lancement
@@ -1548,18 +1624,18 @@
     for (const id of ["wMic", "wSpeaker", "wRefresh", "wGo2"]) $(id).disabled = !idle;
     show("wTry", !W.trying);
     show("wTryStop", W.trying);
-    $("wTry").disabled = !idle || Object.values(SET.models).some(m => m.downloading);
+    $("wTry").disabled = !idle || working();
     $("wBack4").disabled = W.trying;
     drawWizModels();
   }
   function drawWizModels() {
-    const list = Object.values(SET.models);
+    const list = inUse();
     if (!list.length) return;
-    const busy = list.some(m => m.downloading);
+    const busy = working();
     const missing = list.filter(m => !m.present);
-    const asr = SET.models.asr;
+    const asr = used("asr");
     show("wDl", missing.length > 0 && !busy);
-    show("wDlStop", busy);
+    show("wDlStop", busy && S.phase === "idle");
     setText("wDl", missing.some(m => m.have > 0) ? tr("Reprendre le téléchargement") : missing.length > 1 ? tr("Tout télécharger") : tr("Télécharger"));
     $("wDl").disabled = S.phase !== "idle";
     // l'essai a besoin de la transcription ; le compte-rendu peut attendre
@@ -1570,10 +1646,10 @@
     setText("wTotal", total ? tr("{0} à télécharger", mb(total)) : tr("déjà installés"));
   }
   function downloadNext() {
-    const next = ["asr", "llm"].find(k => SET.models[k] && !SET.models[k].present);
+    const next = TASKS.find(k => used(k) && !used(k).present);
     if (!next) { W.chain = false; return; }
     W.chain = true;
-    download(next);
+    download(next, used(next));
   }
   function resetTrial() {
     show("wResult", false);
@@ -1627,7 +1703,7 @@
     const list = await call("models");
     if (!list) return;
     drawModels(list);
-    if (list.some(m => !m.present) && S.phase === "idle") { W.step = 1; go("welcome"); }
+    if (inUse().some(m => !m.present) && S.phase === "idle") { W.step = 1; go("welcome"); }
   }
 
   // ---------------------------------------------------------- événements
@@ -1663,6 +1739,9 @@
     llm: d => show("noLlm", d.ok === false),
     model_progress: modelProgress,
     model_done: modelDone,
+    models: refreshModels,
+    adding: d => { M.adding = d; drawModelButtons(); },
+    added,
     update: d => drawUpdate(d.version),
     marks: d => { S.marks = d.count; drawMarks(); },
     shortcuts: d => drawKeys(d.keys),
@@ -1827,8 +1906,13 @@
     on("mNext", () => { S.last = S.meeting.id; resume(S.meeting.id); });
     on("restart", () => call("restart"));
     on("checkLlm", () => go("settings"));
-    for (const k of ["asr", "llm"]) {
-      on("md-" + k, () => download(k));
+    on("mAdd", addModels);
+    on("wAdd", addModels);
+    on("mAddStop", () => call("cancel_download"));
+    $("sLanguage").addEventListener("change", () => { if (SET.models.asr) drawModel("asr"); });
+    for (const k of TASKS) {
+      $("mp-" + k).addEventListener("change", () => pickModel(k));
+      on("md-" + k, () => download(k, seen(k)));
       on("mx-" + k, () => call("cancel_download"));
       on("mr-" + k, () => removeModel(k));
     }

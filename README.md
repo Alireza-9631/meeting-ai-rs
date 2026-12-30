@@ -39,7 +39,8 @@ send them.
 - A recording that was interrupted can be picked up again.
 
 **Transcribe**
-- Whisper large-v3-turbo, starting while you are still recording.
+- Whisper large-v3-turbo, starting while you are still recording. Cohere Transcribe 2 can be chosen instead.
+- AI models are chosen in the settings; a model file can be added from a USB drive.
 - People are told apart, can be renamed, and can be recognised in later meetings.
 - Echo from the speakers is removed before transcription.
 - Text can be corrected; click a line to listen to it.
@@ -155,6 +156,7 @@ Pour utiliser le code dans un produit à code fermé, il faut une
 | `crates/core` | meetings on disk, settings, editing, search, backup |
 | `crates/recorder`, `crates/audio` | two-track recording (WASAPI), import, decoding, Opus |
 | `crates/transcribe`, `crates/whisper` | transcription rules, and whisper.cpp |
+| `crates/asr` | the `meetingai-asr` program: Cohere Transcribe 2, with transcribe.cpp |
 | `crates/speakers` | telling voices apart (sherpa-onnx), in its own program |
 | `crates/summary`, `crates/llama` | minutes and questions, and llama.cpp in its own program |
 | `crates/update`, `crates/launcher` | signed updates with rollback |

@@ -10,6 +10,7 @@ use std::process::Command;
 use anyhow::{bail, Context, Result};
 use ed25519_dalek::{SigningKey, VerifyingKey};
 use serde_json::Value;
+use transcribe::remote::PROGRAM as ASR_EXE;
 use transcribe::voices::remote::{DIR as VOICES, FINGERPRINT, PROGRAM as VOICES_EXE, SEGMENTATION};
 use update::{archive_name, digest, hex, parse, write_text, Manifest, APP_EXE, MANIFEST};
 
@@ -66,7 +67,7 @@ pub fn licence(root: &Path) -> Result<String> {
 
 pub struct Pack<'a> {
     pub version: &'a str,
-    /// Where meetingai(.exe) and meetingai-llm(.exe) were built.
+    /// Where meetingai(.exe) and its helpers were built.
     pub bin: &'a Path,
     /// The two voice models (`scripts\voice-models.ps1`).
     pub voices: &'a Path,
@@ -99,7 +100,7 @@ pub fn pack(p: &Pack, key: &SigningKey, app_key: Option<&VerifyingKey>) -> Resul
         bail!("{} existe déjà", p.stage.display());
     }
     fs::create_dir_all(p.stage)?;
-    for exe in [APP_EXE, LLM_EXE, VOICES_EXE] {
+    for exe in [APP_EXE, ASR_EXE, LLM_EXE, VOICES_EXE] {
         let from = p.bin.join(exe);
         fs::copy(&from, p.stage.join(exe)).with_context(|| format!("{} absent", from.display()))?;
     }
@@ -268,7 +269,9 @@ pub fn packages(m: &Value, roots: &[&str]) -> Result<Vec<Package>> {
 
 fn is_licence_file(name: &str) -> bool {
     let n = name.to_ascii_uppercase();
-    ["LICENSE", "LICENCE", "COPYING", "NOTICE", "UNLICENSE", "COPYRIGHT"].iter().any(|p| n.starts_with(p))
+    ["LICENSE", "LICENCE", "THIRD-PARTY-LICENSE", "COPYING", "NOTICE", "UNLICENSE", "COPYRIGHT"]
+        .iter()
+        .any(|p| n.starts_with(p))
 }
 
 /// The licence files at the top of a package.
@@ -373,10 +376,7 @@ pub fn notices(version: &str, packages: &[Package], licences_dir: &Path) -> Resu
         s += &format!("\n{}\n\n", "-".repeat(78));
     }
     let theirs: Vec<&Package> = packages.iter().filter(|p| !p.ours).collect();
-    s += &format!(
-        "Rust components ({}), built into meetingai.exe, meetingai-llm.exe and MeetingAI.exe\n\n",
-        theirs.len()
-    );
+    s += &format!("Rust components ({}), built into MeetingAI.exe, meetingai.exe and its helpers\n\n", theirs.len());
     // each different text once, with the packages that use it
     let mut by_text: BTreeMap<String, (Vec<String>, String)> = BTreeMap::new();
     for p in &theirs {
@@ -395,6 +395,20 @@ pub fn notices(version: &str, packages: &[Package], licences_dir: &Path) -> Resu
         s += &format!("\n{}\nUsed by: {}\n\n{}\n", "-".repeat(78), users.join(", "), text.trim_end());
     }
     Ok(s.replace("\r\n", "\n").replace('\n', "\r\n"))
+}
+
+/// Signs the list of models into `out`, if the app can read it and the key
+/// is the one installed apps know. Returns the file.
+pub fn models(list: &str, out: &Path, key: &SigningKey, known: Option<&VerifyingKey>) -> Result<PathBuf> {
+    if known != Some(&key.verifying_key()) {
+        bail!("cette clé n'est pas celle que l'appli connaît (crates/update/src/key.rs)");
+    }
+    engine::catalog::parse(list, "0.0.0", false).context("liste refusée")?;
+    let to = out.join(update::list::LIST);
+    let sealed = update::list::seal(list, key)?;
+    fs::create_dir_all(out)?;
+    update::write_text(&to, &sealed)?;
+    Ok(to)
 }
 
 /// A hex string as a key file's content, checked.

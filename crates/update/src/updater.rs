@@ -12,6 +12,7 @@ use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::list::{LIST, MAX_LIST};
 use crate::{
     archive_name, hex, key, parse, read_text, unhex, write_text, APP_EXE, EVERY, LAUNCHER_EXE, MANIFEST, MAX_FILES,
     MAX_SIZE,
@@ -228,6 +229,16 @@ impl Updater {
 
     // ----------------------------------------------------------- search
 
+    /// The publisher's list of models as published (still sealed: see
+    /// [`crate::list::open`]), or None if the source has none.
+    pub fn models(&self) -> Result<Option<String>> {
+        let Some(src) = self.source() else { return Ok(None) };
+        let Some(r) = src.open(&self.agent, LIST)? else { return Ok(None) };
+        let mut text = String::new();
+        r.take(MAX_LIST + 1).read_to_string(&mut text).context("liste illisible")?;
+        Ok(Some(text))
+    }
+
     /// The manifest of a newer version, or None.
     pub fn find(&self) -> Result<Option<Manifest>> {
         let Some(src) = self.source() else { return Ok(None) };
@@ -326,6 +337,17 @@ impl Updater {
         on_error: impl Fn(&str) + Send + 'static,
         idle: impl Fn() -> bool + Send + 'static,
     ) -> std::thread::JoinHandle<()> {
+        self.start_with(on_ready, on_error, idle, |_| {})
+    }
+
+    /// The same, and `also` before each check.
+    pub fn start_with(
+        self: &Arc<Self>,
+        on_ready: impl Fn(&str) + Send + 'static,
+        on_error: impl Fn(&str) + Send + 'static,
+        idle: impl Fn() -> bool + Send + 'static,
+        also: impl Fn(&Self) + Send + 'static,
+    ) -> std::thread::JoinHandle<()> {
         let me = self.clone();
         std::thread::Builder::new()
             .name("update".into())
@@ -338,6 +360,7 @@ impl Updater {
                     if !idle() {
                         continue;
                     }
+                    also(&me);
                     let before = me.ready();
                     match me.check() {
                         Ok(Some(v)) if before.as_deref() != Some(v.as_str()) => on_ready(&v),

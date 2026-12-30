@@ -4,6 +4,7 @@
 
 use meetingai::backends;
 use meetingai::desk;
+use meetingai::lists;
 use meetingai::updates::AppUpdates;
 use meetingai::VERSION;
 use meetingai_core::lang::tr;
@@ -35,6 +36,17 @@ impl Host for Window {
             .add_filter(tr("Tous les fichiers", "All files"), &["*"])
             .blocking_pick_file()
             .and_then(|f| f.into_path().ok())
+    }
+
+    fn pick_models(&self) -> Vec<PathBuf> {
+        let files = self
+            .app
+            .dialog()
+            .file()
+            .set_title(tr("Choisir des modèles d'IA", "Choose AI models"))
+            .add_filter(tr("Modèles d'IA", "AI models"), &["bin", "gguf"])
+            .blocking_pick_files();
+        files.into_iter().flatten().filter_map(|f| f.into_path().ok()).collect()
     }
 
     fn pick_calendar(&self) -> Option<PathBuf> {
@@ -163,9 +175,15 @@ fn main() {
     if args.next().is_some_and(|a| a == transcribe::ahead::ARG) {
         let (model, vad) = (args.next().map(PathBuf::from), args.next().map(PathBuf::from));
         let exe = std::env::current_exe().unwrap_or_default();
-        let voices = exe.parent().and_then(transcribe::voices::remote::Remote::in_app);
-        let r = whisper::transcribe_ahead(&model.unwrap_or_default(), vad.as_deref(), voices.as_ref().map(|v| v as _));
+        let dir = exe.parent().unwrap_or(Path::new(""));
+        let r = backends::transcribe_ahead(dir, &model.unwrap_or_default(), vad.as_deref());
         std::process::exit(if r.is_ok() { 0 } else { 1 });
+    }
+    let mut args = std::env::args_os().skip(1);
+    // does this model file load? (see `Real::check_model`)
+    if args.next().is_some_and(|a| a == backends::CHECK) {
+        let file = args.next().map(PathBuf::from).unwrap_or_default();
+        std::process::exit(if whisper::WhisperAsr::load(&file, true, &mut |_| {}).is_ok() { 0 } else { 1 });
     }
     let log = logs::setup(&paths::log_dir());
     log::info!("Meeting AI {VERSION} ({:?})", log.as_ref().ok());
@@ -189,7 +207,9 @@ fn main() {
         .setup(move |app| {
             hold_app_mutex();
             let updates = AppUpdates::installed(&exe, VERSION);
-            let engine = Engine::new(Box::new(backends::Real::new(app_dir.clone())), settings, Some(config_file));
+            let models = Arc::new(lists::models(VERSION));
+            let back = backends::Real::new(app_dir.clone(), models.clone());
+            let engine = Engine::new(Box::new(back), settings, Some(config_file));
             let mut api = Api::new(
                 engine.clone(),
                 Box::new(Window {
@@ -198,10 +218,11 @@ fn main() {
                     app_dir: app_dir.clone(),
                 }),
                 VERSION,
-            );
+            )
+            .with_models(models.clone());
             if let Some(u) = &updates {
                 api = api.with_updates(Box::new(u.clone()));
-                u.start(&engine);
+                u.start(&engine, models);
             }
             let api = Arc::new(api);
             if let Err(e) = desk::start(app.handle(), &api, &app_dir) {

@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "crates/asr",
     "crates/audio",
     "crates/core",
     "crates/engine",
@@ -22,6 +23,7 @@ members = [
 # Built by `cargo build` everywhere. The app (Tauri) needs a webview and
 # whisper.cpp; it is built on its own: `cargo build -p meetingai`.
 default-members = [
+    "crates/asr",
     "crates/audio",
     "crates/core",
     "crates/engine",

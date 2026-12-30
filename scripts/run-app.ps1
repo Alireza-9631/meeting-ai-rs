@@ -31,10 +31,12 @@ if (-not $SkipBuild) {
     Write-Host "`n>> Building the summary helper with CUDA" -ForegroundColor Cyan
     cargo build --release -p llama --features cuda --bin meetingai-llm
     if ($LASTEXITCODE -ne 0) { Write-Host "Build failed (meetingai-llm)." -ForegroundColor Red; exit 1 }
+    . (Join-Path $PSScriptRoot "build-asr.ps1")
+    if ($LASTEXITCODE -ne 0) { Write-Host "Build failed (meetingai-asr)." -ForegroundColor Red; exit 1 }
     cargo build --release -p speakers
     if ($LASTEXITCODE -ne 0) { Write-Host "Build failed (meetingai-voices)." -ForegroundColor Red; exit 1 }
 }
-foreach ($exe in "meetingai.exe", "meetingai-llm.exe") {
+foreach ($exe in "meetingai.exe", "meetingai-asr.exe", "meetingai-llm.exe") {
     if (-not (Test-Path (Join-Path $Bin $exe))) {
         Write-Host "$exe is not built: run without -SkipBuild." -ForegroundColor Red
         exit 1

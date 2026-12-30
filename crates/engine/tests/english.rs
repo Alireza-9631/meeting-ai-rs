@@ -243,6 +243,10 @@ fn no_text_is_in_french_only() {
                     dirs.push(f);
                     continue;
                 }
+                // the list of models has both languages, checked when read
+                if f.extension().is_none_or(|e| e != "rs") {
+                    continue;
+                }
                 let s = std::fs::read_to_string(&f).unwrap().replace("\r\n", "\n");
                 let s = s.split("\n#[cfg(test)]\nmod ").next().unwrap();
                 // the instructions: their English is a table of its own

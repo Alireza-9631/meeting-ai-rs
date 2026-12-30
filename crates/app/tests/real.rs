@@ -10,7 +10,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use engine::models::{QWEN, VAD, WHISPER};
+use engine::models::{Models, VAD, WHISPER};
 use engine::{Backends, Engine};
 use meetingai::backends::Real;
 use meetingai_core::{config, library};
@@ -36,7 +36,7 @@ fn a_real_meeting_with_the_real_models() {
     // the models where the app looks for them, in a temporary data folder
     std::env::set_var("MEETINGAI_DATA", dir.path().join("data"));
     let m = dir.path().join("data/models");
-    for (f, sub) in [(WHISPER.name, "whisper"), (VAD.name, "whisper"), (QWEN.name, "llm")] {
+    for (f, sub) in [(&*WHISPER.name, "whisper"), (&*VAD.name, "whisper"), ("Qwen3.5-9B-Q4_K_M.gguf", "llm")] {
         link(&models.join(f), &m.join(sub).join(f));
     }
     // the meeting, recorded and waiting for its transcription
@@ -54,8 +54,8 @@ fn a_real_meeting_with_the_real_models() {
     let session = json!({"version": 1, "ts": ts, "created": 0, "state": "recorded", "active": "asr", "dismissed": false, "title": ""});
     std::fs::write(copy.join("session.json"), session.to_string()).unwrap();
 
-    let back = Real::new(app);
-    assert!(back.llm_ready(), "model or helper missing");
+    let back = Real::new(app, std::sync::Arc::new(Models::app("0.0.1")));
+    assert!(back.llm_ready(&config::defaults()), "model or helper missing");
     let mut s = config::defaults();
     s.insert("record_dir".into(), json!(rec.to_string_lossy()));
     s.insert("output_dir".into(), json!(dir.path().join("out").to_string_lossy()));

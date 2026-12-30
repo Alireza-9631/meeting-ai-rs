@@ -232,7 +232,8 @@
         <div class="wmodel"><div class="grow"><strong>Compte-rendu</strong><p class="mstate" id="wms-llm" role="status"></p></div><div class="bar-track" id="wmb-llm" hidden><div class="bar-fill" id="wmf-llm"></div></div></div>
       </div>
       <p class="sub small">Les modèles viennent de Hugging Face. Vous pouvez fermer l'appli : le téléchargement reprendra où il s'est arrêté.</p>
-      <div class="actions"><button class="btn" id="wBack3">Retour</button><button class="btn primary" id="wDl">Tout télécharger</button><button class="btn" id="wDlStop" hidden>Annuler</button><button class="btn primary" id="wGo3" hidden>Suivant</button></div>
+      <p class="sub small" id="wAddText" role="status" hidden></p>
+      <div class="actions"><button class="btn" id="wBack3">Retour</button><button class="btn" id="wAdd">Ajouter depuis un fichier…</button><button class="btn primary" id="wDl">Tout télécharger</button><button class="btn" id="wDlStop" hidden>Annuler</button><button class="btn primary" id="wGo3" hidden>Suivant</button></div>
     </div>
 
     <div class="wstep panel" data-step="4" hidden>
@@ -256,18 +257,29 @@
     <h2 class="sect">Modèles d'IA</h2>
     <div class="cards">
       <div class="card" id="mc-asr">
-        <h3 data-en="Transcription">Transcription</h3><p class="sub">Whisper large-v3-turbo, avec la détection de la voix.</p>
+        <h3 data-en="Transcription">Transcription</h3>
+        <select id="mp-asr" aria-label="Modèle de transcription"></select>
+        <p class="sub" id="mn-asr"></p>
+        <p class="sub small" id="mi-asr"></p>
+        <p class="mwarn" id="mw-asr" hidden></p>
         <p class="mstate" id="ms-asr" role="status"></p>
+        <p class="sub small" id="mu-asr" hidden></p>
         <div class="bar-track" id="mb-asr" hidden><div class="bar-fill" id="mf-asr"></div></div>
         <div class="actions"><button class="btn primary" id="md-asr">Télécharger</button><button class="btn" id="mx-asr" hidden>Annuler</button><button class="btn" id="mr-asr" hidden>Supprimer</button></div>
       </div>
       <div class="card" id="mc-llm">
-        <h3>Compte-rendu</h3><p class="sub">Qwen3.5-9B, lancé seulement pour rédiger.</p>
+        <h3>Compte-rendu</h3>
+        <select id="mp-llm" aria-label="Modèle pour les comptes-rendus"></select>
+        <p class="sub" id="mn-llm"></p>
+        <p class="sub small" id="mi-llm"></p>
+        <p class="mwarn" id="mw-llm" hidden></p>
         <p class="mstate" id="ms-llm" role="status"></p>
+        <p class="sub small" id="mu-llm" hidden></p>
         <div class="bar-track" id="mb-llm" hidden><div class="bar-fill" id="mf-llm"></div></div>
         <div class="actions"><button class="btn primary" id="md-llm">Télécharger</button><button class="btn" id="mx-llm" hidden>Annuler</button><button class="btn" id="mr-llm" hidden>Supprimer</button></div>
       </div>
     </div>
+    <div class="addbar"><button class="btn" id="mAdd">Ajouter depuis un fichier…</button><button class="btn" id="mAddStop" hidden>Annuler</button><div class="grow"><p class="sub small" id="mAddText" role="status">Pour un PC sans accès à Hugging Face : copiez les fichiers sur une clé USB, puis choisissez-les ici.</p><div class="bar-track" id="mAddBar" hidden><div class="bar-fill" id="mAddFill"></div></div></div></div>
     <p class="sub small">Les modèles viennent de Hugging Face ; seul le fichier est demandé. Un téléchargement coupé reprend où il s'est arrêté.</p>
     </div>
 

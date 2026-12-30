@@ -68,8 +68,8 @@ model in its helper `meetingai-llm`):
 .\scripts\run-app.ps1 -SkipBuild   # starts what is built
 ```
 
-It builds `target\release\meetingai.exe` and `meetingai-llm.exe` (the helper
-must stay next to the app), copies the models downloaded by `run-m0.ps1`
+It builds `target\release\meetingai.exe`, `meetingai-llm.exe` and
+`meetingai-asr.exe` (Cohere Transcribe) (the helpers must stay next to the app), copies the models downloaded by `run-m0.ps1`
 from `models\` to `%LOCALAPPDATA%\MeetingAI\models\whisper` and `...\llm`,
 and starts the app. It uses the Python app's settings and meetings; the log
 is `%LOCALAPPDATA%\MeetingAI\logs\app.log`. To try: record a short meeting
@@ -77,6 +77,12 @@ is `%LOCALAPPDATA%\MeetingAI\logs\app.log`. To try: record a short meeting
 speaker; import an audio file; close the window during a recording (it must
 ask first, and the meeting must be offered again at the next start). The
 Python app must show the same meetings.
+
+`cargo build -p asr` (or the whole workspace) can fail in CMake with "Could not
+find a part of the path ... AppData\Local\tcs" when it runs inside a packaged
+program (the Claude app): its build makes a link in `%LOCALAPPDATA%`, which is
+then a private copy. Set `LOCALAPPDATA` to an ordinary folder for the build, as
+`scripts\build-asr.ps1` does.
 
 **Minutes** (M4, llama.cpp on the GPU; work on a COPY of a meeting folder,
 the minutes and the state are rewritten):

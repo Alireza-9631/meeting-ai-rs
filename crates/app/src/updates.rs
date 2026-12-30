@@ -7,6 +7,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
+use engine::models::Models;
 use engine::{Engine, Phase};
 use serde_json::json;
 use update::Updater;
@@ -47,16 +48,21 @@ impl AppUpdates {
     }
 
     /// Background checks while the engine is idle; the page hears of a
-    /// prepared version.
-    pub fn start(&self, engine: &Engine) {
-        let (e1, e2) = (engine.clone(), engine.clone());
-        self.up.start(
+    /// prepared version, or of a new list of models.
+    pub fn start(&self, engine: &Engine, models: Arc<Models>) {
+        let (e1, e2, e3) = (engine.clone(), engine.clone(), engine.clone());
+        self.up.start_with(
             move |v| {
                 log::info!("updates: version {v} ready");
                 e1.emit("update", json!({"version": v}));
             },
             |e| log::warn!("updates: {e}"),
             move || e2.phase() == Phase::Idle,
+            move |up| match crate::lists::refresh(&models, up) {
+                Ok(true) => e3.emit("models", json!({})),
+                Ok(false) => {}
+                Err(e) => log::warn!("models: list not read: {e:#}"),
+            },
         );
     }
 }

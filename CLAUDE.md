@@ -29,6 +29,9 @@ Constats et décisions : `docs/decisions.md`. Installation Windows :
 - `crates/transcribe` : règles de transcription (VAD, lignes, fusion
   Moi + Autres, exports Python, annulation, pause, téléchargement du modèle).
   Le moteur whisper.cpp est dans `crates/whisper`.
+- `crates/asr` : programme `meetingai-asr`, Cohere Transcribe 2 (transcribe.cpp,
+  troisième copie de ggml) ; l'appli lui parle par `transcribe::remote`. Se compile
+  avec `scripts/build-asr.ps1` (dossier LOCALAPPDATA ordinaire, sinon CMake échoue).
 - `crates/summary` : compte-rendu (parties + fusion, flux, annulation) et
   `remote` (le modèle dans un programme à part). llama.cpp est dans
   `crates/llama`, avec ce programme `meetingai-llm`.
@@ -40,8 +43,8 @@ Constats et décisions : `docs/decisions.md`. Installation Windows :
 - `crates/app` (paquet `meetingai`) : la fenêtre Tauri autour du moteur, les
   vrais périphériques (WASAPI) et Whisper ; `ui/` : la page (celle de
   l'appli Python, une seule commande Tauri `call`).
-- **whisper.cpp et llama.cpp ne vont jamais dans le même programme** (deux
-  copies de ggml : symboles en double). L'appli contient Whisper ; le modèle
+- **whisper.cpp, llama.cpp et transcribe.cpp ne vont jamais dans le même programme** (chacun sa
+  copie de ggml : symboles en double). L'appli contient Whisper ; le modèle
   de compte-rendu tourne dans `meetingai-llm` (decisions.md section 11).
 - `crates/update` : mises à jour (versions signées préparées à côté, essayées
   au démarrage suivant, retour à la précédente si échec) ; `crates/launcher` :
@@ -69,8 +72,9 @@ Windows seul (WASAPI), que la commande Linux ne voit pas : le vérifier avec
     RTX 5070 Ti 16 Go (Blackwell, sm_120 ; ggml le compile en 120a).
   - **Portable** : RTX 4070 Laptop 8 Go, Core Ultra 9 185H, 32 Go. Sert de
     référence « petite carte » : les modèles par défaut doivent tenir en 8 Go.
-- UN modèle par tâche, sur lequel on se concentre (choix de l'utilisateur,
-  19 décembre) : Whisper large-v3-turbo pour la transcription, Qwen3.5-9B
+- Un modèle RECOMMANDÉ par tâche, d'autres possibles (choix de l'utilisateur,
+  29 décembre, section 47 ; liste signée `crates/engine/src/models.json`, à joindre
+  à chaque version publiée) : Whisper large-v3-turbo pour la transcription, Qwen3.5-9B
   Q4_K_M pour le compte-rendu (meilleur que Qwen2.5-7B sur notre réunion de
   test, voir decisions.md section 8), chargés l'un après l'autre. Pas de
   comparaison d'autres modèles ; `run-m0.ps1` ne mesure plus que ces deux-là.
@@ -108,7 +112,9 @@ sections 41 et 42) publiée le 24 décembre, et sur GitHub (public, avec
 installateur) le 25 décembre, section 43, sous licence AGPL 3 ; 0.4.1 (licence
 dans l'appli, icône, section 44) publiée le 25 décembre ; 0.5.0 (interface
 anglaise, section 45) publiée le 26 décembre ; 0.6.0 (nouvelle icône,
-nouvelle présentation, section 46) publiée le 28 décembre. L'utilisateur
+nouvelle présentation, section 46) publiée le 28 décembre. 0.7.0 (choix des
+modèles, section 47 ; Cohere Transcribe 2 au choix pour la transcription,
+section 49 ; Whisper reste le modèle par défaut) publiée le 30 décembre. L'utilisateur
 l'essaiera en réunion après les vacances. Signature du code
 non faite (certificat payant). Idées : `docs/todo.md`.
 

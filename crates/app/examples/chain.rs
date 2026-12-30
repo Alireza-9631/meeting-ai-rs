@@ -76,8 +76,8 @@ impl Backends for Files {
     fn load_llm(&self, s: &Settings) -> Result<Box<dyn Llm>> {
         self.0.load_llm(s)
     }
-    fn llm_ready(&self) -> bool {
-        self.0.llm_ready()
+    fn llm_ready(&self, s: &Settings) -> bool {
+        self.0.llm_ready(s)
     }
 }
 
@@ -100,8 +100,7 @@ fn main() -> Result<()> {
         // `Real` starts the program it is in as the helper
         // like the app: the voice models are in the folder of meetingai-llm
         let dir = std::env::var_os("CHAIN_APP").map(PathBuf::from).unwrap_or_default();
-        let voices = transcribe::voices::remote::Remote::in_app(&dir);
-        return whisper::transcribe_ahead(Path::new(&a[1]), a.get(2).map(Path::new), voices.as_ref().map(|v| v as _));
+        return meetingai::backends::transcribe_ahead(&dir, Path::new(&a[1]), a.get(2).map(Path::new));
     }
     // a relative folder would be taken inside the user's own MeetingAI folder
     let out = std::fs::canonicalize(&a[4])?;
@@ -117,9 +116,16 @@ fn main() -> Result<()> {
     let mut s = config::defaults();
     s.insert("record_dir".into(), json!(format!("{out}/rec")));
     s.insert("output_dir".into(), json!(format!("{out}/out")));
+    if let Some(l) = a.iter().position(|x| x == "--language").and_then(|i| a.get(i + 1)) {
+        s.insert("language".into(), json!(l));
+    }
     s.insert("run_mode".into(), json!("Chaîne automatique"));
     s.insert("transcribe_ahead".into(), json!(!a.iter().any(|x| x == "--off")));
-    let e = Engine::new(Box::new(Files(Real::new(PathBuf::from(&a[3])), pcm)), s, None);
+    let e = Engine::new(
+        Box::new(Files(Real::new(PathBuf::from(&a[3]), std::sync::Arc::new(meetingai::lists::models("0.0.1"))), pcm)),
+        s,
+        None,
+    );
     assert!(e.start());
     std::thread::sleep(Duration::from_secs_f64(len));
     e.stop();

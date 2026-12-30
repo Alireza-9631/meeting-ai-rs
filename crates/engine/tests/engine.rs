@@ -122,7 +122,7 @@ impl Backends for Fakes {
         self.knobs.llm_loads.fetch_add(1, Ordering::SeqCst);
         Ok(Box::new(FakeLlm(self.knobs.clone())))
     }
-    fn llm_ready(&self) -> bool {
+    fn llm_ready(&self, _: &Settings) -> bool {
         true
     }
 }

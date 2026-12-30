@@ -3,6 +3,7 @@
 
 use meetingai_core::lang::tr;
 use meetingai_core::t;
+use std::borrow::Cow;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -14,30 +15,30 @@ use sha2::{Digest, Sha256};
 
 use crate::Cancelled;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModelFile {
-    pub name: &'static str,
-    pub url: &'static str,
+    pub name: Cow<'static, str>,
+    pub url: Cow<'static, str>,
     pub size: u64,
-    pub sha256: &'static str,
+    pub sha256: Cow<'static, str>,
 }
 
-/// THE transcription model (decided with the user): Whisper large-v3-turbo,
+/// The recommended transcription model: Whisper large-v3-turbo,
 /// 8-bit, 874 MB. The `model_size` setting is the Python app's
 /// (faster-whisper) and is not used here.
 pub const WHISPER: ModelFile = ModelFile {
-    name: "ggml-large-v3-turbo-q8_0.bin",
-    url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q8_0.bin",
+    name: Cow::Borrowed("ggml-large-v3-turbo-q8_0.bin"),
+    url: Cow::Borrowed("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q8_0.bin"),
     size: 874_188_075,
-    sha256: "317eb69c11673c9de1e1f0d459b253999804ec71ac4c23c17ecf5fbe24e259a1",
+    sha256: Cow::Borrowed("317eb69c11673c9de1e1f0d459b253999804ec71ac4c23c17ecf5fbe24e259a1"),
 };
 
 /// Silero voice detection, 0.9 MB.
 pub const VAD: ModelFile = ModelFile {
-    name: "ggml-silero-v5.1.2.bin",
-    url: "https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin",
+    name: Cow::Borrowed("ggml-silero-v5.1.2.bin"),
+    url: Cow::Borrowed("https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin"),
     size: 885_098,
-    sha256: "29940d98d42b91fbd05ce489f3ecf7c72f0a42f027e4875919a28fb4c04ea2cf",
+    sha256: Cow::Borrowed("29940d98d42b91fbd05ce489f3ecf7c72f0a42f027e4875919a28fb4c04ea2cf"),
 };
 
 /// `%LOCALAPPDATA%\MeetingAI\models\whisper`.
@@ -48,7 +49,7 @@ pub fn dir() -> PathBuf {
 /// The file is there with its full size (the checksum is checked once, at
 /// download; a 874 MB hash at every start would cost seconds).
 pub fn present(m: &ModelFile, dir: &Path) -> bool {
-    fs::metadata(dir.join(m.name)).is_ok_and(|md| md.len() == m.size)
+    fs::metadata(dir.join(&*m.name)).is_ok_and(|md| md.len() == m.size)
 }
 
 /// Downloads `m` into `dir` unless it is there. `on_progress(done, total)`
@@ -60,11 +61,11 @@ pub fn ensure(
     cancel: &AtomicBool,
     on_progress: &mut dyn FnMut(u64, u64),
 ) -> Result<PathBuf> {
-    let dest = dir.join(m.name);
+    let dest = dir.join(&*m.name);
     if present(m, dir) {
         return Ok(dest);
     }
-    download(&agent(None), m.url, m.size, m.sha256, &dest, cancel, on_progress)?;
+    download(&agent(None), &m.url, m.size, &m.sha256, &dest, cancel, on_progress)?;
     Ok(dest)
 }
 

@@ -110,7 +110,7 @@ impl Asr for Recall<'_> {
 
 // ------------------------------------------------------------- the helper
 
-/// Loads the VAD (None: not installed), then Whisper (None: no graphics
+/// Loads the VAD (None: not installed), then the model (None: no graphics
 /// card; on the processor it would slow the whole PC during the meeting).
 pub struct Load<'a> {
     /// Room on the graphics card: without it, a look is put off (a game
@@ -382,7 +382,7 @@ impl Drop for Ahead {
     }
 }
 
-fn read_pieces(v: &Value) -> Option<Vec<Piece>> {
+pub(crate) fn read_pieces(v: &Value) -> Option<Vec<Piece>> {
     v.as_array()?
         .iter()
         .map(|p| Some(Piece { start: p[0].as_f64()?, end: p[1].as_f64()?, text: p[2].as_str()?.to_string() }))

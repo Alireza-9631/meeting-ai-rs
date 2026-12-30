@@ -12,6 +12,7 @@ log = "0.4"
 meetingai-core = { path = "../core" }
 recorder = { path = "../recorder" }
 serde_json.workspace = true
+sha2 = "0.10"
 base64 = "0.22"
 summary = { path = "../summary" }
 transcribe = { path = "../transcribe" }
@@ -21,4 +22,3 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 audio = { path = "../audio" }
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 tempfile = "3"
-sha2 = "0.10"

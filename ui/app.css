@@ -276,6 +276,10 @@ dialog input[type=text]{display:block;margin:6px 0 8px}
 .card{background:var(--bg);border-radius:12px;padding:16px 18px}
 .card h3{margin:0 0 2px;font-size:16px}
 .card .actions{margin:12px 0 0}
+.card select{margin:8px 0 10px}.card .small{margin:6px 0 0}
+.mwarn{margin:8px 0 0;font-size:14px;color:var(--warn)}
+.addbar{display:flex;align-items:center;gap:14px;margin:14px 0 0}.addbar .small{margin:0}.addbar .btn{flex:none}
+@media (max-width:640px){.addbar{flex-wrap:wrap}}
 .mstate{margin-top:10px;font-variant-numeric:tabular-nums}
 .mstate.ok{color:var(--accent-text)}
 .mstate.err{color:var(--err)}

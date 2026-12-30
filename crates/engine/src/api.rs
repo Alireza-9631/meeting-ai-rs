@@ -18,13 +18,14 @@ use meetingai_core::{actions, calendar, library, paths, Session};
 use serde_json::{json, Value};
 use transcribe::voices::book;
 
+use crate::adding;
 use crate::agenda;
-use crate::models::{part, Models};
+use crate::models::{part, present, Model, Models, TASKS};
 use crate::word;
 use crate::{Engine, Phase, Settings, AUDIO_DAYS, LANGUAGES, MODES};
 
 /// The only names the page may call.
-pub const COMMANDS: [&str; 52] = [
+pub const COMMANDS: [&str; 54] = [
     "open",
     "backup",
     "export_pdf",
@@ -70,6 +71,8 @@ pub const COMMANDS: [&str; 52] = [
     "save_settings",
     "pick_folder",
     "models",
+    "choose_model",
+    "add_models",
     "download_model",
     "cancel_download",
     "delete_model",
@@ -164,6 +167,10 @@ pub trait Host: Send + Sync {
     fn print(&self, _to: &Path) -> anyhow::Result<()> {
         anyhow::bail!("no window to print")
     }
+    /// The dialog for model files (`.bin`, `.gguf`); empty if cancelled.
+    fn pick_models(&self) -> Vec<PathBuf> {
+        vec![]
+    }
     /// The dialog for a calendar file (`.ics`); None if cancelled.
     fn pick_calendar(&self) -> Option<PathBuf> {
         None
@@ -194,8 +201,9 @@ pub trait Updates: Send + Sync {
     fn restart(&self) -> bool;
 }
 
-/// The model download in progress: which set, and its cancel switch.
-type Download = Arc<Mutex<Option<(String, Arc<AtomicBool>)>>>;
+/// The model download in progress: which task and model (none while files
+/// are added), and its cancel switch.
+type Download = Arc<Mutex<Option<(Option<(&'static str, String)>, Arc<AtomicBool>)>>>;
 
 pub struct Api {
     engine: Engine,
@@ -247,7 +255,7 @@ impl Api {
             version: version.into(),
             picking: AtomicBool::new(false),
             confirmed: AtomicBool::new(false),
-            models: Arc::new(Models::app()),
+            models: Arc::new(Models::app(version)),
             download: Arc::default(),
             trial: (TRIAL, std::env::temp_dir()),
             updates: None,
@@ -260,9 +268,9 @@ impl Api {
         self
     }
 
-    /// The model folders (and download mode) to use instead of the app's.
-    pub fn with_models(mut self, models: Models) -> Self {
-        self.models = Arc::new(models);
+    /// The models to use instead of the app's own.
+    pub fn with_models(mut self, models: Arc<Models>) -> Self {
+        self.models = models;
         self
     }
 
@@ -394,9 +402,11 @@ impl Api {
             "save_settings" => self.save_settings(args.first()),
             "pick_folder" => self.pick_folder(arg(args, 0)),
             "models" => self.models_state(),
-            "download_model" => self.download_model(arg(args, 0)),
+            "download_model" => self.download_model(arg(args, 0), arg(args, 1)),
             "cancel_download" => json!(self.cancel_download()),
-            "delete_model" => self.delete_model(arg(args, 0)),
+            "delete_model" => self.delete_model(arg(args, 0), arg(args, 1)),
+            "choose_model" => self.choose_model(arg(args, 0), arg(args, 1)),
+            "add_models" => self.add_models(),
             "trial" => json!(self.trial()),
             "open" => json!(match arg(args, 0) {
                 Some("licence") => self.host.open(LICENCE),
@@ -864,47 +874,86 @@ impl Api {
 
     // -------------------------------------------------------------- models
 
+    /// Every task: its models, and the one in use.
     fn models_state(&self) -> Value {
         let busy = self.download.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|d| d.0.clone());
-        json!(self
-            .models
-            .sets
-            .iter()
-            .map(|s| {
-                let (total, have) = s.sizes();
-                json!({
-                    "key": s.key, "present": s.present(), "total": total, "have": have,
-                    "downloading": busy.as_deref() == Some(s.key),
+        let (settings, card) = (self.engine.settings(), self.models.card());
+        let both = |b: &(String, String)| json!({"fr": b.0, "en": b.1});
+        json!(TASKS.map(|(key, _)| {
+            let best = self.models.recommended(key);
+            let all: Vec<Value> = self
+                .models
+                .all(key)
+                .iter()
+                .map(|m| {
+                    let ((total, have), e) = (m.sizes(), &m.entry);
+                    json!({
+                        "id": e.id, "name": e.name, "note": both(&e.note), "languages": both(&e.languages),
+                        "licence": e.licence, "needs": e.needs, "own": m.own,
+                        "best": e.id == best, "codes": e.codes, "too_big": card.is_some_and(|c| e.needs > c),
+                        // a file of the user works without it, less well
+                        "no_vad": m.own && key == "asr" && !present(&crate::models::VAD, self.models.dir(key)),
+                        "present": m.present(), "total": total, "have": have,
+                        "downloading": matches!(&busy, Some(Some((k, id))) if *k == key && *id == e.id),
+                    })
                 })
-            })
-            .collect::<Vec<_>>())
+                .collect();
+            let active = self.models.active(key, &settings).map(|m| m.entry.id);
+            json!({"key": key, "active": active, "busy": busy.is_some(), "models": all})
+        }))
     }
 
-    /// Starts downloading a model set in the background: true, or an error
+    /// The model `id` of a task; without `id`, the one in use.
+    fn model(&self, key: Option<&str>, id: Option<&str>) -> Option<Model> {
+        match id {
+            Some(id) => self.models.get(key?, id),
+            None => self.models.active(key?, &self.engine.settings()),
+        }
+    }
+
+    /// Uses this model from now on: true, or an error code (`unknown`,
+    /// `absent` when it is not installed, `busy` while something runs).
+    fn choose_model(&self, key: Option<&str>, id: Option<&str>) -> Value {
+        let Some(m) = id.and_then(|_| self.model(key, id)) else { return json!("unknown") };
+        if !m.present() {
+            return json!("absent");
+        }
+        if !choose(&self.engine, &m) {
+            return json!("busy");
+        }
+        self.engine.emit("llm", json!({"ok": self.engine.llm_ready()}));
+        json!(true)
+    }
+
+    /// Takes the only place for a download or a copy, if nothing runs.
+    fn take(&self, what: Option<(&'static str, String)>) -> Option<Arc<AtomicBool>> {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let mut d = self.download.lock().unwrap_or_else(|e| e.into_inner());
+        if d.is_some() || self.engine.phase() != Phase::Idle {
+            return None;
+        }
+        *d = Some((what, cancel.clone()));
+        Some(cancel)
+    }
+
+    /// Starts downloading a model in the background: true, or an error
     /// code (`unknown`, `present`, `busy`). Progress comes as
-    /// `model_progress` events, the end as `model_done`.
-    fn download_model(&self, key: Option<&str>) -> Value {
-        let Some(set) = key.and_then(|k| self.models.get(k)).cloned() else { return json!("unknown") };
-        if set.present() {
+    /// `model_progress` events, the end as `model_done`. Then it is used.
+    fn download_model(&self, key: Option<&str>, id: Option<&str>) -> Value {
+        let Some(m) = self.model(key, id) else { return json!("unknown") };
+        if m.present() {
             return json!("present");
         }
-        let cancel = Arc::new(AtomicBool::new(false));
-        {
-            let mut d = self.download.lock().unwrap_or_else(|e| e.into_inner());
-            if d.is_some() || self.engine.phase() != Phase::Idle {
-                return json!("busy");
-            }
-            *d = Some((set.key.to_string(), cancel.clone()));
-        }
+        let (key, id) = (m.entry.key, m.entry.id.clone());
+        let Some(cancel) = self.take(Some((key, id.clone()))) else { return json!("busy") };
         let (engine, slot, direct) = (self.engine.clone(), self.download.clone(), self.models.direct);
-        log::info!("model download: {}", set.key);
+        log::info!("model download: {id}");
         std::thread::spawn(move || {
-            let (total, _) = set.sizes();
-            let mut before = 0u64;
-            let (mut shown, mut last) = (u64::MAX, Instant::now());
+            let (total, mut before) = (m.sizes().0, 0u64);
+            let mut shown = Shown::new();
             let mut result = Ok(());
-            for f in &set.files {
-                if crate::models::present(f, &set.dir) {
+            for f in &m.entry.files {
+                if present(f, &m.dir) {
                     before += f.size;
                     continue;
                 }
@@ -912,19 +961,16 @@ impl Api {
                     if direct { transcribe::models::agent(Some(None)) } else { transcribe::models::agent(None) };
                 let mut progress = |done: u64, _: u64| {
                     let all = before + done;
-                    let pct = all * 1000 / total.max(1);
-                    if pct != shown && (last.elapsed().as_millis() >= 200 || all == total) {
-                        shown = pct;
-                        last = Instant::now();
-                        engine.emit("model_progress", json!({"key": set.key, "done": all, "total": total}));
+                    if shown.now(all, total) {
+                        engine.emit("model_progress", json!({"key": key, "id": id, "done": all, "total": total}));
                     }
                 };
                 result = transcribe::models::download(
                     &agent,
-                    f.url,
+                    &f.url,
                     f.size,
-                    f.sha256,
-                    &set.dir.join(f.name),
+                    &f.sha256,
+                    &m.dir.join(&*f.name),
                     &cancel,
                     &mut progress,
                 );
@@ -933,17 +979,59 @@ impl Api {
                 }
                 before += f.size;
             }
+            let chosen = result.is_ok() && choose(&engine, &m);
             *slot.lock().unwrap_or_else(|e| e.into_inner()) = None;
             let done = match &result {
-                Ok(()) => json!({"key": set.key, "ok": true}),
-                Err(e) if e.is::<transcribe::Cancelled>() => json!({"key": set.key, "ok": false, "cancelled": true}),
+                Ok(()) => json!({"key": key, "id": id, "ok": true, "chosen": chosen}),
+                Err(e) if e.is::<transcribe::Cancelled>() => {
+                    json!({"key": key, "id": id, "ok": false, "cancelled": true})
+                }
                 Err(e) => {
-                    log::error!("model download {}: {e:#}", set.key);
-                    json!({"key": set.key, "ok": false, "error": format!("{e:#}")})
+                    log::error!("model download {id}: {e:#}");
+                    json!({"key": key, "id": id, "ok": false, "error": format!("{e:#}")})
                 }
             };
             log::info!("model download done: {done}");
             engine.emit("model_done", done);
+            engine.emit("llm", json!({"ok": engine.llm_ready()}));
+        });
+        json!(true)
+    }
+
+    /// Copies model files chosen in the dialog (a USB drive) in the
+    /// background: true, false if none was chosen, or `busy`. Progress comes
+    /// as `adding` events, the end as `added`.
+    fn add_models(&self) -> Value {
+        // the place is kept while the dialog is open
+        let Some(cancel) = self.take(None) else { return json!("busy") };
+        let files = self.host.pick_models();
+        if files.is_empty() {
+            *self.download.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            return json!(false);
+        }
+        let (engine, slot, models) = (self.engine.clone(), self.download.clone(), self.models.clone());
+        std::thread::spawn(move || {
+            let mut shown = Shown::new();
+            let mut progress = |done: u64, total: u64, name: &str| {
+                if shown.now(done, total) {
+                    engine.emit("adding", json!({"done": done, "total": total, "name": name}));
+                }
+            };
+            let mut out = adding::Added::default();
+            let check = |key: &str, p: &Path| engine.check_model(key, p);
+            let result = adding::add(&models, &files, &cancel, &mut progress, &check, &mut out);
+            *slot.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            let mut done = json!({"ok": result.is_ok(), "names": out.names, "same": out.same});
+            match &result {
+                Err(e) if e.is::<transcribe::Cancelled>() => done["cancelled"] = json!(true),
+                Err(e) => {
+                    log::error!("model not added: {e:#}");
+                    done["error"] = json!(format!("{e:#}"));
+                }
+                Ok(()) => {}
+            }
+            log::info!("models added: {done}");
+            engine.emit("added", done);
             engine.emit("llm", json!({"ok": engine.llm_ready()}));
         });
         json!(true)
@@ -970,17 +1058,20 @@ impl Api {
         self.engine.learn_me(self.trial.0 * OWN_VOICE, &self.trial.1)
     }
 
-    /// Deletes a model set (and any piece of a download): true, or an error
+    /// Deletes a model (and any piece of a download): true, or an error
     /// code (`unknown`, `busy` while it is used or downloaded, `io`).
-    fn delete_model(&self, key: Option<&str>) -> Value {
-        let Some(set) = key.and_then(|k| self.models.get(k)) else { return json!("unknown") };
+    fn delete_model(&self, key: Option<&str>, id: Option<&str>) -> Value {
+        let Some(m) = self.model(key, id) else { return json!("unknown") };
         let d = self.download.lock().unwrap_or_else(|e| e.into_inner());
         if d.is_some() || self.engine.phase() != Phase::Idle {
             return json!("busy");
         }
         let mut ok = true;
-        for f in &set.files {
-            for p in [set.dir.join(f.name), part(&set.dir, f)] {
+        for f in &m.entry.files {
+            if self.models.shared(&m, f) {
+                continue;
+            }
+            for p in [m.dir.join(&*f.name), part(&m.dir, f)] {
                 match std::fs::remove_file(&p) {
                     Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
                         log::error!("delete {}: {e}", p.display());
@@ -991,13 +1082,39 @@ impl Api {
             }
         }
         drop(d);
-        log::info!("model deleted: {} ({})", set.key, if ok { "ok" } else { "partly" });
+        log::info!("model deleted: {} ({})", m.entry.id, if ok { "ok" } else { "partly" });
         self.engine.emit("llm", json!({"ok": self.engine.llm_ready()}));
         if ok {
             json!(true)
         } else {
             json!("io")
         }
+    }
+}
+
+/// Keeps the user's choice of a model; false while something runs.
+fn choose(engine: &Engine, m: &Model) -> bool {
+    let setting = TASKS.iter().find(|t| t.0 == m.entry.key).map_or("", |t| t.1);
+    let ok = engine.update_settings(vec![(setting, json!(m.entry.id))]);
+    log::info!("model in use for {}: {} ({ok})", m.entry.key, m.entry.id);
+    ok
+}
+
+/// When to tell the page of a progress: each new thousandth, five times a
+/// second at most, and the end.
+struct Shown(u64, Instant);
+
+impl Shown {
+    fn new() -> Self {
+        Self(u64::MAX, Instant::now())
+    }
+    fn now(&mut self, done: u64, total: u64) -> bool {
+        let pct = done * 1000 / total.max(1);
+        let yes = pct != self.0 && (self.1.elapsed().as_millis() >= 200 || done == total);
+        if yes {
+            *self = Self(pct, Instant::now());
+        }
+        yes
     }
 }
 

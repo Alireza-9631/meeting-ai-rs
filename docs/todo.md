@@ -127,6 +127,16 @@ Second list, chosen with the user on 24 December, in this order:
   (decisions.md section 45). Published in 0.5.0.
 - [x] **F23. New icon and new look** of every page: done on 28 December
   (decisions.md section 46). Published in 0.6.0.
+- [x] **F24. Choose the AI models** (list signed by us, menus in Réglages, files from a USB
+  drive): done on 29 December (decisions.md section 47). Published in 0.7.0.
+- [ ] **F25. The exam of a model** before it enters the list: French and English meeting,
+  facts found, facts invented, speed, memory. Then the first candidates.
+- [x] **F27. Cohere Transcribe 2 as a choice** for the transcription: done on 30 December
+  (decisions.md sections 48 and 49). Published in 0.7.0. Whisper stays recommended. Left to try:
+  the laptop (8 GB) and a real meeting in English.
+- [ ] **F26. Rare: a test meeting without its minutes.** `transcribing_again_goes_on_from_the_transcription`
+  (crates/engine/tests/api.rs) waited 20 s for minutes that never came: 2 runs of 14 on 0.6.0,
+  then none in 80. Find out whether a real meeting can stay stuck like this.
 
 Left out: live text during the meeting (keeps the graphics card busy during
 calls), cloud or a bot that joins calls (everything stays on the PC).

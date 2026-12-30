@@ -27,8 +27,12 @@
 pub mod key;
 pub mod launch;
 #[cfg(feature = "updater")]
+pub mod list;
+#[cfg(feature = "updater")]
 mod updater;
 
+#[cfg(feature = "updater")]
+pub use ed25519_dalek::{SigningKey, VerifyingKey};
 #[cfg(feature = "updater")]
 pub use updater::*;
 

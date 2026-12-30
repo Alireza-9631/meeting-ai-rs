@@ -124,6 +124,9 @@ pub fn defaults() -> Map<String, Value> {
         "ui_language": "fr",
         "minutes_language": "fr",
         "transcribe_ahead": true,
+        // the models in use ("": the recommended one)
+        "asr_model": "",
+        "llm_model": "",
         "separate_voices": true,
         "remember_voices": true,
         "notifications": true,

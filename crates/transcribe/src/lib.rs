@@ -23,6 +23,7 @@ use serde_json::{Map, Value};
 pub mod ahead;
 pub mod clean;
 pub mod models;
+pub mod remote;
 pub mod session;
 pub mod voices;
 

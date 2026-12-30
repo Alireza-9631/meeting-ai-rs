@@ -21,7 +21,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 use anyhow::{bail, Result};
-use meetingai_core::card::{self, Memory};
+use meetingai_core::card::Memory;
 use meetingai_core::config::Get;
 use meetingai_core::editing::EditError;
 use meetingai_core::text::human_size;
@@ -34,8 +34,10 @@ use transcribe::ahead::{Ahead, Heard, Recall};
 use transcribe::voices::{self, Book, Voices};
 use transcribe::{Asr, Control, Vad};
 
+pub mod adding;
 mod agenda;
 pub mod api;
+pub mod catalog;
 pub mod desk;
 pub mod devices;
 pub mod models;
@@ -136,7 +138,15 @@ pub trait Backends: Send + Sync + 'static {
     /// Loads the summary model for one set of minutes.
     fn load_llm(&self, settings: &Settings) -> Result<Box<dyn Llm>>;
     /// The summary model is there (the page shows a warning otherwise).
-    fn llm_ready(&self) -> bool;
+    fn llm_ready(&self, settings: &Settings) -> bool;
+    /// Graphics memory (bytes) of the model in use for `asr` or `llm`.
+    fn needs(&self, _settings: &Settings, task: &str) -> u64 {
+        models::usual_needs(task)
+    }
+    /// Loads a model file added by the user, to see that it works.
+    fn check_model(&self, _task: &str, _file: &Path) -> Result<()> {
+        Ok(())
+    }
 }
 
 /// The user stopped the work.
@@ -297,7 +307,8 @@ impl Engine {
 
     /// Before loading a model that needs `need` bytes of the card: says if
     /// other programs hold them. `what` is slow then.
-    fn check_card(&self, need: u64, what: &str) {
+    fn check_card(&self, task: &str, what: &str) {
+        let need = self.0.back.needs(&self.settings(), task);
         let m = self.0.back.card();
         if let Some(m) = m {
             log::info!("graphics card: {:.1} GB free of {:.1}", m.free_gb(), m.total_gb());
@@ -487,7 +498,12 @@ impl Engine {
 
     /// The summary model and its helper are installed.
     pub fn llm_ready(&self) -> bool {
-        self.0.back.llm_ready()
+        self.0.back.llm_ready(&self.settings())
+    }
+
+    /// Loads a model file added by the user, to see that it works.
+    pub fn check_model(&self, task: &str, file: &Path) -> Result<()> {
+        self.0.back.check_model(task, file)
     }
 
     pub fn phase(&self) -> Phase {
@@ -510,7 +526,7 @@ impl Engine {
     /// Everything the page needs to draw itself from scratch.
     pub fn state(&self) -> Value {
         self.0.queue.lock().unwrap_or_else(|e| e.into_inner()).clear();
-        let llm = self.0.back.llm_ready();
+        let llm = self.llm_ready();
         let conflict = self.conflict_quiet();
         let st = self.st();
         let labels = |v: &[DeviceInfo]| v.iter().map(|d| d.label.clone()).collect::<Vec<_>>();
@@ -1377,7 +1393,7 @@ impl Engine {
         if stage <= 2 {
             self.checkpoint()?;
             self.set_stage("asr", "running");
-            self.check_card(card::WHISPER_NEEDS, tr("la transcription", "the transcription"));
+            self.check_card("asr", tr("la transcription", "the transcription"));
             self.status(
                 tr("Chargement du modèle de transcription…", "Loading the transcription model…"),
                 "accent",
@@ -1448,7 +1464,7 @@ impl Engine {
         self.checkpoint()?;
         *at = "llm";
         self.set_stage("llm", "running");
-        self.check_card(card::SUMMARY_NEEDS, tr("le compte-rendu", "writing the minutes"));
+        self.check_card("llm", tr("le compte-rendu", "writing the minutes"));
         self.status(tr("Chargement du modèle de compte-rendu…", "Loading the minutes model…"), "accent", true);
         let mut llm = self.0.back.load_llm(settings)?;
         self.status(tr("Génération du compte-rendu…", "Writing the minutes…"), "accent", true);
@@ -1698,7 +1714,7 @@ impl Engine {
             anyhow::bail!(tr("Aucun compte-rendu dans ce dossier.", "No minutes in this folder."));
         }
         self.checkpoint()?;
-        self.check_card(card::SUMMARY_NEEDS, tr("la préparation", "the preparation"));
+        self.check_card("llm", tr("la préparation", "the preparation"));
         self.status(tr("Chargement du modèle…", "Loading the model…"), "accent", true);
         let mut llm = self.0.back.load_llm(&self.settings())?;
         self.checkpoint()?;
@@ -1718,7 +1734,7 @@ impl Engine {
             anyhow::bail!(tr("Aucune réunion à interroger.", "No meeting to ask."));
         }
         self.checkpoint()?;
-        self.check_card(card::SUMMARY_NEEDS, tr("la réponse", "the answer"));
+        self.check_card("llm", tr("la réponse", "the answer"));
         self.status(tr("Chargement du modèle…", "Loading the model…"), "accent", true);
         let mut llm = self.0.back.load_llm(&self.settings())?;
         self.checkpoint()?;
@@ -1767,7 +1783,7 @@ impl Engine {
             return false;
         }
         self.answer_with("chapters", move |me| {
-            me.check_card(card::SUMMARY_NEEDS, tr("le découpage", "finding the chapters"));
+            me.check_card("llm", tr("le découpage", "finding the chapters"));
             me.status(tr("Chargement du modèle…", "Loading the model…"), "accent", true);
             let mut llm = me.0.back.load_llm(&me.settings())?;
             me.checkpoint()?;
@@ -1838,7 +1854,7 @@ impl Engine {
 
     fn write_text(&self, s: &Session, kind: summary::compose::Kind) -> Result<()> {
         let settings = self.settings();
-        self.check_card(card::SUMMARY_NEEDS, tr("le texte", "the text"));
+        self.check_card("llm", tr("le texte", "the text"));
         self.status(tr("Chargement du modèle…", "Loading the model…"), "accent", true);
         let mut llm = self.0.back.load_llm(&settings)?;
         self.checkpoint()?;
@@ -1863,7 +1879,7 @@ impl Engine {
 
     fn reply(&self, s: &Session, question: &str) -> Result<()> {
         let settings = self.settings();
-        self.check_card(card::SUMMARY_NEEDS, tr("la réponse", "the answer"));
+        self.check_card("llm", tr("la réponse", "the answer"));
         self.status(tr("Chargement du modèle…", "Loading the model…"), "accent", true);
         let mut llm = self.0.back.load_llm(&settings)?;
         self.checkpoint()?;

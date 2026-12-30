@@ -10,6 +10,11 @@
   (MeetingAI-x.y.z.zip + latest.json, read by installed apps) and the
   installer (MeetingAI-rs-Setup-x.y.z.exe). latest.json is written last.
 
+  models.json is the list of AI models, signed. Every release needs it. To
+  offer a new model without a new version: edit crates\engine\src\models.json
+  with a higher "number", then `cargo run -p release -- models --out <folder>
+  --key <key>` and replace the file in the latest release.
+
   Once, before the first version: a signing key, kept OUTSIDE the repository
   (losing it means installed apps no longer accept updates):
     cargo run -p release -- keygen --key "$env:USERPROFILE\.meetingai\update-key"
@@ -77,10 +82,12 @@ cargo build --release -p meetingai --features cuda
 if ($LASTEXITCODE -ne 0) { Fail "Build failed (app)." }
 cargo build --release -p llama --features cuda --bin meetingai-llm
 if ($LASTEXITCODE -ne 0) { Fail "Build failed (meetingai-llm)." }
+. (Join-Path $PSScriptRoot "build-asr.ps1")
+if ($LASTEXITCODE -ne 0) { Fail "Build failed (meetingai-asr)." }
 cargo build --release -p meetingai-launcher
 if ($LASTEXITCODE -ne 0) { Fail "Build failed (launcher)." }
 # the app is over 50 MB (Whisper, CUDA); the launcher well under 1 MB
-foreach ($exe in "meetingai.exe", "meetingai-llm.exe") {
+foreach ($exe in "meetingai.exe", "meetingai-asr.exe", "meetingai-llm.exe") {
     $f = Get-Item (Join-Path $Bin $exe) -ErrorAction SilentlyContinue
     if (-not $f -or $f.Length -lt 10MB) { Fail "$exe absent ou trop petit : ce n'est pas le bon programme." }
 }
@@ -99,6 +106,10 @@ $Stage = Join-Path $env:CARGO_TARGET_DIR "stage\$Version"
 if (Test-Path $Stage) { Remove-Item -Recurse -Force $Stage }
 cargo run -q -p release -- pack --version $Version --bin $Bin --notices $Notices --stage $Stage --out $Out --key $Key
 if ($LASTEXITCODE -ne 0) { Fail "Nothing was published." }
+
+Write-Host "`n>> List of models" -ForegroundColor Cyan
+cargo run -q -p release -- models --out $Out --key $Key
+if ($LASTEXITCODE -ne 0) { Fail "The list of models was not signed." }
 
 if (-not $UpdateOnly) {
     Write-Host "`n>> Installer" -ForegroundColor Cyan

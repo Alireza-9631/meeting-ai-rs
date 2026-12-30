@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Result;
+use engine::models::Models;
 use engine::{Backends, DeviceInfo, DeviceList, Settings};
 use meetingai_core::card::Memory;
 use meetingai_core::lang::{w, writes_english};
@@ -24,8 +25,8 @@ pub struct Demo {
     pub llm_ready: Arc<AtomicBool>,
     /// False: the PC has no microphone at all.
     pub has_mic: Arc<AtomicBool>,
-    /// If set, the summary model is ready when this file is there.
-    pub llm_file: Option<std::path::PathBuf>,
+    /// If set, the summary model is ready when the one in use is installed.
+    pub models: Option<Arc<Models>>,
     /// GB free on a 16 GB graphics card.
     pub card_free: Option<u64>,
     /// Whisper hears no words.
@@ -43,7 +44,7 @@ impl Default for Demo {
             word_ms: 0,
             llm_ready: Arc::new(AtomicBool::new(true)),
             has_mic: Arc::new(AtomicBool::new(true)),
-            llm_file: None,
+            models: None,
             card_free: None,
             deaf: Arc::new(AtomicBool::new(false)),
             voices: Arc::new(AtomicBool::new(false)),
@@ -86,6 +87,11 @@ impl Backends for Demo {
     fn voices(&self) -> Option<Box<dyn Voices>> {
         self.voices.load(Ordering::SeqCst).then(|| Box::new(DemoVoices) as _)
     }
+    /// A file that says so does not load.
+    fn check_model(&self, _: &str, file: &std::path::Path) -> Result<()> {
+        anyhow::ensure!(!std::fs::read(file)?.ends_with(b"broken"), "no");
+        Ok(())
+    }
     fn recycle(&self, paths: &[std::path::PathBuf]) -> std::io::Result<()> {
         let bin = self.bin.as_ref().ok_or(std::io::ErrorKind::PermissionDenied)?;
         std::fs::create_dir_all(bin)?;
@@ -94,12 +100,37 @@ impl Backends for Demo {
     fn load_llm(&self, _s: &Settings) -> Result<Box<dyn Llm>> {
         Ok(Box::new(DemoLlm(self.word_ms)))
     }
-    fn llm_ready(&self) -> bool {
-        match &self.llm_file {
-            Some(f) => f.is_file(),
+    fn llm_ready(&self, s: &Settings) -> bool {
+        match &self.models {
+            Some(m) => m.active("llm", s).is_some_and(|m| m.present()),
             None => self.llm_ready.load(Ordering::SeqCst),
         }
     }
+}
+
+/// The models of a test or of the demo page: `(id, name, files)`, the files
+/// as (name, content, address, whether the fingerprint is right).
+pub type DemoFile = (&'static str, Vec<u8>, String, bool);
+
+pub fn entry(key: &str, id: &str, needs_mb: u64, files: &[DemoFile]) -> serde_json::Value {
+    use serde_json::json;
+    use sha2::{Digest, Sha256};
+    let sha = |b: &[u8]| Sha256::digest(b).iter().map(|x| format!("{x:02x}")).collect::<String>();
+    json!({
+        "id": id, "task": key, "engine": if key == "asr" { "whisper.cpp" } else { "llama.cpp" },
+        "name": format!("Modèle {id}"),
+        "note": {"fr": "Pour essayer la page.", "en": "To try the page."},
+        "languages": {"fr": "français et anglais", "en": "English and French"},
+        "licence": "MIT", "needs_mb": needs_mb,
+        "files": files.iter().map(|(name, body, url, good)| json!({
+            "name": name, "url": url, "size": body.len(),
+            "sha256": if *good { sha(body) } else { "0".repeat(64) },
+        })).collect::<Vec<_>>(),
+    })
+}
+
+pub fn list(number: u64, models: &[serde_json::Value]) -> String {
+    serde_json::json!({"format": 1, "number": number, "models": models}).to_string()
 }
 
 /// The demo microphone (a quiet tone) is one person, always the same. Any

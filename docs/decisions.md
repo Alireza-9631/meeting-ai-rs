@@ -1266,3 +1266,89 @@ is in `crates/app/src/desk.rs`.
   contrast of at least 4.5 on their background, the edge of a field 3.
 - `ui/tests/look.test.js`: every icon asked for is drawn, every picture exists,
   every colour is defined in both themes.
+
+## 47. The choice of the AI models (29 December, 0.7.0)
+
+- Replaces "one model per task" of 19 December: one RECOMMENDED model per task, others
+  possible. The two of the app stay the default, and nothing changes on a PC that has them.
+- `crates/engine/src/models.json` is the list: name, notes in both languages, licence,
+  graphics memory, settings, files with size and SHA-256. Its order is the preference: the
+  first that fits on the card is recommended. One mistake refuses the whole list; a model
+  with a later `min_app`, or for an engine this version does not have, is only skipped.
+- A newer list can come without a new version: `models.json` next to `latest.json`, signed
+  with the same key (its own first line, so one signature never passes for the other). It
+  is taken only if its `number` is higher, kept in the models folder, and its signature is
+  checked at every start. EVERY release must now carry `models.json` (four files): the app
+  reads it from the latest release. Never take a model out of the list: PCs have it.
+- In use: the user's choice if installed, else another installed one (a lost file must not
+  stop a meeting), else the one to install. Settings `asr_model` and `llm_model`.
+- « Ajouter depuis un fichier… » (Réglages and the assistant), for a PC that cannot reach
+  Hugging Face: a file of the list is known by its fingerprint, whatever its name, and goes
+  where a download would put it, with the voice detection lying next to it. Any other `.bin`
+  or `.gguf` is copied to `own/`, loaded once IN ANOTHER PROGRAM (`--check-model`, or the
+  helper) and refused if it does not work; it is shown as not tested.
+- Online AI was left out: everything stays on the PC.
+- Tried in the real window: two damaged files refused, Qwen recognised under another name,
+  an unknown Whisper file added, chosen, and used for a transcription and its minutes.
+- Not done: the exam that a model must pass before it enters the list, and the first
+  candidates (TheWhisper turbo, Whisper large-v3, Gemma 4 12B, a smaller Qwen). Going back
+  by itself when a model stops loading is not done either.
+
+## 48. Trial of Cohere Transcribe 2 (30 December, outside the app)
+
+The 25 min French meeting, RTX 5070 Ti, the app's own rules (`transcribe`) with the engine
+replaced: `transcribe-cpp` 0.6.0 (transcribe.cpp, MIT), Q8_0 files of handy-computer (Apache 2.0).
+
+| | Whisper turbo | Cohere 2 | Cohere 2 nano |
+|---|---|---|---|
+| Whole transcription | 16.9 s | 19.4 s | 10.4 s |
+| Graphics memory | 1.4 GB | 2.8 GB | 1.0 GB |
+| Words without "euh" | 3,546 | 3,622 | 3,627 |
+| Facts in the minutes, mean of 8 draws (of 22) | 17.8 | 16.6 ("clean" style: 17.4) | 16.1 |
+| Wrong facts, in the 8 together | 2 | 0 ("clean": 4) | 0 |
+
+- The transcription is better: about 70 words that Whisper dropped (a whole sentence of Marc
+  at 16:20), and clear mistakes corrected (« les points sur les liens » / « sur les i »,
+  « ton nom » / « tort », « ligne » / « réunion »). Judged by reading, not by listening: there
+  is no checked transcript of this meeting. Whisper was better in a few places (« 20 % », lost).
+- The minutes are NOT better: draws of one transcription differ (15 to 20) more than the
+  models do. The facts file was written from a Whisper transcript.
+- The style "clean" only removes the hesitations and repetitions: the one to use.
+- Nano: « Valérie » for Valéry each time, « le léo » for layout, and a sentence invented on
+  10 s of pure silence (the full model: nothing on silence, hiss, rumble, hum, keys).
+- Cancel: 41 ms. Same result each time. Detecting the language: 0.2 % of the words change.
+- No list of words or context can be given to it (`vocabulary` and `prompt` false).
+- CUDA works on Windows, though its documentation only says Linux: build with LOCALAPPDATA set
+  to an ordinary folder (it makes a junction there), and link `cudart_static`, `cuda`,
+  `cublas`, `cublasLt` from a build.rs. First build: 8 min for one card generation.
+- In the app it needs a program of its own (a third copy of ggml), like `meetingai-llm`.
+- Not tried: English, two tracks, transcribing during the recording, the 8 GB laptop.
+  The first three: section 49.
+
+## 49. Cohere Transcribe 2 in the app (30 December, 0.7.0)
+
+The user's choice: the full model as a second choice for the transcription. Whisper stays
+the recommended one (the minutes are no better, and it needs less memory).
+
+- `meetingai-asr` (`crates/asr`): a fourth program next to the app, with transcribe.cpp and
+  its own ggml. The app talks to it by pipes (`transcribe::remote`): one JSON line, then the
+  sound as raw f32. It has its own process also while recording: the helper that transcribes
+  ahead starts it for each look. The voice detection stays whisper.cpp's Silero, so both
+  models get the same utterances.
+- The engine is told by the end of the file's name: `.bin` whisper.cpp, `.gguf`
+  transcribe.cpp. The list refuses an entry where the two differ. A `.gguf` file the user
+  adds is for the minutes, unless its size and fingerprint are those of a transcription
+  model of the list.
+- `codes` in the list: the languages a model knows. Cohere knows neither Persian, Russian
+  nor Turkish: Réglages warns, and a transcription in one of these says why it stops.
+- Versions up to 0.6.0 do not read the list; a later list with an unknown engine is skipped
+  entry by entry, so nothing breaks in an older app.
+- Found while trying: the times of the words leave out a « ? » written alone (French puts a
+  space before it), so the questions lost it. The text is now the model's own, the words
+  only give the times.
+- Tried on the PC: 100 s and 35 s of the French meeting on two tracks with an echo,
+  transcribed during the recording (4 of 11 utterances ready at the end, the same number as
+  Whisper), voices told apart, minutes; an English talk made by a Windows voice, in the real
+  window, model chosen in Réglages (names, sums and dates right on the PC track); without a
+  graphics card (falls back to the processor with a warning).
+- Not tried: a real English meeting, the 8 GB laptop.

@@ -1,0 +1,93 @@
+{
+  "format": 1,
+  "number": 1,
+  "models": [
+    {
+      "id": "whisper-large-v3-turbo",
+      "task": "asr",
+      "engine": "whisper.cpp",
+      "name": "Whisper large-v3-turbo",
+      "note": {
+        "fr": "Rapide et précis. Essayé avec cette appli.",
+        "en": "Fast and accurate. Tested with this app."
+      },
+      "languages": {
+        "fr": "99 langues, dont le français et l'anglais",
+        "en": "99 languages, including English and French"
+      },
+      "licence": "MIT",
+      "needs_mb": 2048,
+      "files": [
+        {
+          "name": "ggml-large-v3-turbo-q8_0.bin",
+          "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q8_0.bin",
+          "size": 874188075,
+          "sha256": "317eb69c11673c9de1e1f0d459b253999804ec71ac4c23c17ecf5fbe24e259a1"
+        },
+        {
+          "name": "ggml-silero-v5.1.2.bin",
+          "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin",
+          "size": 885098,
+          "sha256": "29940d98d42b91fbd05ce489f3ecf7c72f0a42f027e4875919a28fb4c04ea2cf"
+        }
+      ]
+    },
+    {
+      "id": "qwen3.5-9b",
+      "task": "llm",
+      "engine": "llama.cpp",
+      "name": "Qwen3.5-9B",
+      "note": {
+        "fr": "Comptes-rendus fidèles, tient sur une carte de 8 Go. Essayé avec cette appli.",
+        "en": "Faithful minutes, fits on an 8 GB card. Tested with this app."
+      },
+      "languages": {
+        "fr": "français, anglais et beaucoup d'autres",
+        "en": "English, French and many others"
+      },
+      "licence": "Apache 2.0",
+      "needs_mb": 6656,
+      "temperature": 0.2,
+      "top_p": 0.9,
+      "files": [
+        {
+          "name": "Qwen3.5-9B-Q4_K_M.gguf",
+          "url": "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/main/Qwen3.5-9B-Q4_K_M.gguf",
+          "size": 5680522464,
+          "sha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8"
+        }
+      ]
+    },
+    {
+      "id": "cohere-transcribe-2",
+      "task": "asr",
+      "engine": "transcribe.cpp",
+      "name": "Cohere Transcribe 2",
+      "note": {
+        "fr": "Oublie moins de mots que Whisper sur notre réunion d'essai en français. Demande plus de mémoire graphique.",
+        "en": "Misses fewer words than Whisper on our French test meeting. Needs more graphics memory."
+      },
+      "languages": {
+        "fr": "14 langues : français, anglais, allemand, espagnol, italien, portugais, néerlandais, polonais, grec, arabe, chinois, japonais, coréen, vietnamien",
+        "en": "14 languages: English, French, German, Spanish, Italian, Portuguese, Dutch, Polish, Greek, Arabic, Chinese, Japanese, Korean, Vietnamese"
+      },
+      "codes": ["ar", "de", "el", "en", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt", "vi", "zh"],
+      "licence": "Apache 2.0",
+      "needs_mb": 3584,
+      "files": [
+        {
+          "name": "cohere-transcribe-2.0-Q8_0.gguf",
+          "url": "https://huggingface.co/handy-computer/cohere-transcribe-2.0-gguf/resolve/main/cohere-transcribe-2.0-Q8_0.gguf",
+          "size": 2352361856,
+          "sha256": "5541edf296d1c2eac72aa299d653ad750dc1161c8986e1a3df560c3f1507d9ca"
+        },
+        {
+          "name": "ggml-silero-v5.1.2.bin",
+          "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin",
+          "size": 885098,
+          "sha256": "29940d98d42b91fbd05ce489f3ecf7c72f0a42f027e4875919a28fb4c04ea2cf"
+        }
+      ]
+    }
+  ]
+}
