@@ -35,6 +35,8 @@ if (-not $SkipBuild) {
     if ($LASTEXITCODE -ne 0) { Write-Host "Build failed (meetingai-asr)." -ForegroundColor Red; exit 1 }
     cargo build --release -p speakers
     if ($LASTEXITCODE -ne 0) { Write-Host "Build failed (meetingai-voices)." -ForegroundColor Red; exit 1 }
+    . (Join-Path $PSScriptRoot "build-turns.ps1")
+    if ($LASTEXITCODE -ne 0) { Write-Host "Build failed (meetingai-turns)." -ForegroundColor Red; exit 1 }
 }
 foreach ($exe in "meetingai.exe", "meetingai-asr.exe", "meetingai-llm.exe") {
     if (-not (Test-Path (Join-Path $Bin $exe))) {
@@ -68,7 +70,7 @@ foreach ($f in $Want.Keys) {
 . (Join-Path $PSScriptRoot "voice-models.ps1")
 if (Get-VoiceModels $Root) {
     New-Item -ItemType Directory -Force (Join-Path $Bin "voices") | Out-Null
-    Copy-Item (Join-Path $Root "models\voices\*.onnx") (Join-Path $Bin "voices")
+    Copy-Item (Join-Path $Root "models\voices\*") -Include *.onnx, *.gguf (Join-Path $Bin "voices")
 }
 
 Write-Host "`n>> Starting Meeting AI" -ForegroundColor Cyan

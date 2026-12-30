@@ -158,6 +158,7 @@ Pour utiliser le code dans un produit à code fermé, il faut une
 | `crates/transcribe`, `crates/whisper` | transcription rules, and whisper.cpp |
 | `crates/asr` | the `meetingai-asr` program: Cohere Transcribe 2, with transcribe.cpp |
 | `crates/speakers` | telling voices apart (sherpa-onnx), in its own program |
+| `crates/turns` | who speaks when (Nemotron 3 Diarization, transcribe.cpp), in its own program |
 | `crates/summary`, `crates/llama` | minutes and questions, and llama.cpp in its own program |
 | `crates/update`, `crates/launcher` | signed updates with rollback |
 | `tools/`, `scripts/`, `installer/` | quality score, release tools, installer |

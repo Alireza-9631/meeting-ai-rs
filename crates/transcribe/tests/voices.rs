@@ -426,7 +426,7 @@ fn plays_the_program() {
         "stops" => std::process::exit(3),
         "sleeps" => std::thread::sleep(Duration::from_secs(60)),
         "fails" => f.fail.store(true, Ordering::SeqCst),
-        _ => println!("noise of a library"),
+        _ => println!("noise of a library\n{{\"warn\":\"for the log\"}}"),
     }
     println!(); // the test harness wrote the start of a line
     transcribe::voices::remote::serve(std::io::stdin().lock(), std::io::stdout(), f).unwrap();
@@ -451,7 +451,8 @@ fn a_program_that_fails_says_so() {
         turns(&w, &[&pcm], &|| false).unwrap_err().to_string()
     };
     assert_eq!(go("fails"), "modèle cassé");
-    assert_eq!(go("stops"), "meetingai-voices s'est arrêté");
+    let me = std::env::current_exe().unwrap();
+    assert_eq!(go("stops"), format!("{} s'est arrêté", me.file_stem().unwrap().to_string_lossy()), "which program");
 }
 
 #[test]

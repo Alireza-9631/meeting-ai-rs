@@ -11,5 +11,6 @@ $asrLocal = Join-Path $asrTarget "la"
 New-Item -ItemType Directory -Force $asrLocal | Out-Null
 $oldLocal = $env:LOCALAPPDATA
 $env:LOCALAPPDATA = $asrLocal
+# (build-turns.ps1 does the same for the processor alone)
 try { cargo build --release -p asr --features cuda --bin meetingai-asr }
 finally { $env:LOCALAPPDATA = $oldLocal }

@@ -6,7 +6,7 @@ use std::path::Path;
 use ed25519_dalek::SigningKey;
 use release::{keygen, next_version, pack, Pack, LICENCE, LLM_EXE, NOTICES};
 use transcribe::remote::PROGRAM as ASR_EXE;
-use transcribe::voices::remote::PROGRAM;
+use transcribe::voices::remote::{PROGRAM, TURNS};
 use update::{archive_name, Updater, APP_EXE, LAUNCHER_EXE, MANIFEST};
 
 fn key() -> SigningKey {
@@ -26,7 +26,9 @@ impl Rig {
         fs::write(bin.join(LLM_EXE), b"the helper").unwrap();
         fs::write(bin.join(ASR_EXE), b"the other models").unwrap();
         fs::write(bin.join(PROGRAM), b"the voices").unwrap();
+        fs::write(bin.join(TURNS), b"the turns").unwrap();
         fs::create_dir(t.path().join("voices")).unwrap();
+        fs::write(t.path().join("voices/nemotron.gguf"), b"n").unwrap();
         fs::write(t.path().join("voices/segmentation.onnx"), b"s").unwrap();
         fs::write(t.path().join("voices/fingerprint.onnx"), b"f").unwrap();
         fs::write(t.path().join("notices.txt"), "MIT\r\n").unwrap();
@@ -90,8 +92,10 @@ fn a_packed_version_is_accepted_by_installed_apps() {
         LLM_EXE,
         ASR_EXE,
         PROGRAM,
+        TURNS,
         "voices/segmentation.onnx",
         "voices/fingerprint.onnx",
+        "voices/nemotron.gguf",
         NOTICES,
         LICENCE,
         "version.txt",
@@ -154,8 +158,11 @@ fn only_the_apps_key_and_a_newer_version_are_published() {
     fs::create_dir_all(r.p("stage/1.0.5")).unwrap();
     assert!(r.pack("1.0.5", &key()).unwrap_err().to_string().contains("existe déjà"));
     // a voice model missing
-    fs::rename(r.p("voices/fingerprint.onnx"), r.p("voices/x")).unwrap();
-    assert!(r.pack("1.0.7", &key()).unwrap_err().to_string().contains("absent"));
+    for (i, m) in ["voices/fingerprint.onnx", "voices/nemotron.gguf"].into_iter().enumerate() {
+        fs::rename(r.p(m), r.p("voices/x")).unwrap();
+        assert!(r.pack(&format!("1.0.{}", 7 + i), &key()).unwrap_err().to_string().contains("absent"), "{m}");
+        fs::rename(r.p("voices/x"), r.p(m)).unwrap();
+    }
     // the app missing from the build
     fs::remove_file(r.p("bin").join(LLM_EXE)).unwrap();
     assert!(r.pack("1.0.6", &key()).unwrap_err().to_string().contains("absent"));

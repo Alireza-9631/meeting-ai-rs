@@ -77,7 +77,7 @@ fn main() -> Result<()> {
         }
         Cmd::Next { out } => println!("{}", release::next_version(&out)?),
         Cmd::Licences { version, to } => {
-            let p = release::shipped(&root, &["meetingai", "asr", "llama", "speakers", "meetingai-launcher"])?;
+            let p = release::shipped(&root, &["meetingai", "asr", "llama", "speakers", "turns", "meetingai-launcher"])?;
             let text = release::notices(&version, &p, &root.join("licences"))?;
             std::fs::write(&to, text)?;
             println!("{} ({} paquets)", to.display(), p.iter().filter(|p| !p.ours).count());

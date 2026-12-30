@@ -94,6 +94,8 @@ foreach ($exe in "meetingai.exe", "meetingai-asr.exe", "meetingai-llm.exe") {
 
 cargo build --release -p speakers
 if ($LASTEXITCODE -ne 0) { Fail "Build failed (meetingai-voices)." }
+. (Join-Path $PSScriptRoot "build-turns.ps1")
+if ($LASTEXITCODE -ne 0) { Fail "Build failed (meetingai-turns)." }
 if (-not (Get-VoiceModels $Root)) { Fail "Voice models missing." }
 
 Write-Host "`n>> Licences" -ForegroundColor Cyan

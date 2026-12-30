@@ -11,7 +11,7 @@ use anyhow::{bail, Context, Result};
 use ed25519_dalek::{SigningKey, VerifyingKey};
 use serde_json::Value;
 use transcribe::remote::PROGRAM as ASR_EXE;
-use transcribe::voices::remote::{DIR as VOICES, FINGERPRINT, PROGRAM as VOICES_EXE, SEGMENTATION};
+use transcribe::voices::remote::{DIR as VOICES, FINGERPRINT, NEMOTRON, PROGRAM as VOICES_EXE, SEGMENTATION, TURNS};
 use update::{archive_name, digest, hex, parse, write_text, Manifest, APP_EXE, MANIFEST};
 
 /// The summary helper, next to the app.
@@ -69,7 +69,7 @@ pub struct Pack<'a> {
     pub version: &'a str,
     /// Where meetingai(.exe) and its helpers were built.
     pub bin: &'a Path,
-    /// The two voice models (`scripts\voice-models.ps1`).
+    /// The three voice models (`scripts\voice-models.ps1`).
     pub voices: &'a Path,
     /// The licence notices (`release licences`).
     pub notices: &'a Path,
@@ -100,12 +100,12 @@ pub fn pack(p: &Pack, key: &SigningKey, app_key: Option<&VerifyingKey>) -> Resul
         bail!("{} existe déjà", p.stage.display());
     }
     fs::create_dir_all(p.stage)?;
-    for exe in [APP_EXE, ASR_EXE, LLM_EXE, VOICES_EXE] {
+    for exe in [APP_EXE, ASR_EXE, LLM_EXE, VOICES_EXE, TURNS] {
         let from = p.bin.join(exe);
         fs::copy(&from, p.stage.join(exe)).with_context(|| format!("{} absent", from.display()))?;
     }
     fs::create_dir(p.stage.join(VOICES))?;
-    for m in [SEGMENTATION, FINGERPRINT] {
+    for m in [SEGMENTATION, FINGERPRINT, NEMOTRON] {
         let from = p.voices.join(m);
         fs::copy(&from, p.stage.join(VOICES).join(m)).with_context(|| format!("{} absent", from.display()))?;
     }

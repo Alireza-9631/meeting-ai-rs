@@ -134,6 +134,9 @@ Second list, chosen with the user on 24 December, in this order:
 - [x] **F27. Cohere Transcribe 2 as a choice** for the transcription: done on 30 December
   (decisions.md sections 48 and 49). Published in 0.7.0. Whisper stays recommended. Left to try:
   the laptop (8 GB) and a real meeting in English.
+- [x] **F28. Nemotron 3 to find who speaks**, with our fingerprints (decisions.md sections 50
+  and 51): done on 30 December. Published in 0.8.0. Much better on quick replies, a little
+  better on the real recordings. To check in a real meeting: who is « Intervenant 1, 2… ».
 - [ ] **F26. Rare: a test meeting without its minutes.** `transcribing_again_goes_on_from_the_transcription`
   (crates/engine/tests/api.rs) waited 20 s for minutes that never came: 2 runs of 14 on 0.6.0,
   then none in 80. Find out whether a real meeting can stay stuck like this.

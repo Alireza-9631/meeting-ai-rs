@@ -1352,3 +1352,82 @@ the recommended one (the minutes are no better, and it needs less memory).
   window, model chosen in Réglages (names, sums and dates right on the PC track); without a
   graphics card (falls back to the processor with a warning).
 - Not tried: a real English meeting, the 8 GB laptop.
+
+## 50. Trial of Nemotron 3 for telling the voices apart (30 December, outside the app)
+
+Asked by the user: can people be told apart better? `Nemotron-3-Diarization-Q8_0.gguf`
+(NVIDIA, OpenMDW 1.1, 109 MB, converted by handy-computer) with `transcribe-cpp` 0.6.0, the
+library of `meetingai-asr`, on the processor. Three ways compared: today's (section 28);
+Nemotron alone; Nemotron's turns, then our fingerprints and our joining ("both").
+
+Words given to the right person, line by line as the app does, Whisper's text:
+
+| | Today | Both |
+|---|---|---|
+| Sketch, 8 min, 5 people (marked passages) | 91.3 % | 93.0 % |
+| Meeting, 25 min, 3 people (marked passages) | 98.9 % | 99.1 % |
+| Made-up dialogues, calm, 3 people (3 x 5 min) | 92.1 % | 94.9 % |
+| calm, 5 people | 90.3 % | 93.0 % |
+| quick replies and overlaps, 3 people | 59.3 % | 88.7 % |
+| quick replies and overlaps, 5 people | 53.9 % | 87.8 % |
+
+- The made-up dialogues are real sentences of the two recordings, cut and mixed in random
+  order (quick: 40 % of the turns under 2 s, a quarter overlap). Harder than a real meeting,
+  but the truth is known exactly. Today's way then takes three people for one or two: its
+  turns mix two people, so their fingerprints do too.
+- On the two real recordings the gain is small: 37 passages of 38 both ways for the sketch,
+  44 then 45 of 45 for the meeting.
+- Alone, Nemotron gives one person two numbers now and then (75 % of the speech right in one
+  dialogue, 93 % with the fingerprints). The fingerprints also stay needed for the names.
+- Eight people in five minutes: 75 % of the speech today, 77 % with both. Not solved.
+- It leaves 3 to 10 % more of the speech without anyone; the nearest turn takes it, as now.
+- One person alone: one voice in 3 cases of 3. sherpa-onnx's four samples: right number.
+- Time: 18 s for 25 min on the processor, before the fingerprints (today: 20 s in all).
+- **Cutting a line where the voice changes, by the times of the words: not kept.** Better on
+  the made-up quick dialogues (87.8 to 92.8 % and 88.7 to 98.8 %), but not on the real ones
+  (93.0 to 92.1 %, 99.1 to 98.8 %): Whisper's word times are not exact, and good sentences get
+  cut (« Non mais je / rêve ! »).
+- Not tried: a real meeting with many people, the microphone track with its echo, the work
+  during the recording, the 8 GB laptop.
+
+## 51. Nemotron 3 in the app (30 December, 0.8.0)
+
+Asked by the user after the trial (section 50).
+
+- **`meetingai-turns`** (`crates/turns`): Nemotron alone, on the processor, one thread.
+  `meetingai-voices` starts it, asks it who speaks when in each block, and takes the
+  fingerprints. They cannot be one program: sherpa-onnx's library is built with another C
+  runtime than transcribe.cpp (LNK2038). The app, the joining (`join.rs`), the voice book and
+  the work during the recording did not change.
+- **Blocks of one minute**, as before, not the whole track as in the trial: about as good, and
+  they can be done during the recording. Each person's turns stay together in a block, as the
+  library gives them: a turn without a fingerprint goes with the one before, the same person's.
+  A fingerprint is taken only where no one else speaks.
+- **The way of section 28 is the fallback**: program or model missing, broken, stopped or
+  unreadable answer → pyannote's turns from there on, and « without Nemotron: … » in the log.
+  Tried with the real programs: model cut short, model missing, program missing, not a program.
+- **Found by the real try only**: under 0.1 s of sound, the fingerprint model gives numbers
+  that are not (NaN). One of them made the whole answer unreadable, so a whole track had no
+  names; they count as no fingerprint now. The trial's own figures had them too.
+- Shipped with the app, as the other two voice models: 109 MB more in the installer and in each
+  update. Licence OpenMDW 1.1, text and notice in `licences/notices/nemotron.txt`.
+
+Words given to the right person, in the transcript of the real chain (Whisper, `transcribe`):
+
+| | Section 28 | Nemotron |
+|---|---|---|
+| Meeting, 25 min, 3 people | 98.9 % | 99.2 % |
+| Sketch, 8 min, 5 people | 91.8 % | 93.6 % |
+| One microphone in a room, 5 people, quick replies (made up) | 47.9 % | 94.3 % |
+
+Seconds of speech given to the right person, made-up dialogues (three of 5 min each): calm, 3
+people 92 → 98 %; calm, 5 people 90 → 92 %; quick, 3 people 57 → 97 %; quick, 5 people 53 → 91 %;
+8 people 75 → 78 % (one better, one worse, one much better: not solved).
+
+- One person alone: still one voice (3 of 3). Voices learned the old way are recognised (3 of
+  3), and no one of another meeting is.
+- Whole chain at real speed (`chain`, 200 s): both tracks told apart, echo in the microphone
+  removed, 2 blocks of 6 done during the recording.
+- Time for 25 min: 23 s instead of 20. Memory: 144 MB more for each block worked on at once.
+- Not tried: a real meeting with many people, the 8 GB laptop, a processor much older than
+  this one (the fallback should do).

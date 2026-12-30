@@ -9,8 +9,12 @@
 //!   or {"error":"…"}, on one line
 //! → the end of the pipe: stop
 //! ```
+//! Before an answer, {"warn":"…"} is something for the app's log.
+//!
+//! `meetingai-voices` asks `meetingai-turns` for who speaks when in the same
+//! way: ← {"turns":[[start,end,who],…]}.
 
-use meetingai_core::lang::tr;
+use meetingai_core::{lang::tr, t};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -25,10 +29,14 @@ use crate::Cancelled;
 
 /// The program, next to the app.
 pub const PROGRAM: &str = if cfg!(windows) { "meetingai-voices.exe" } else { "meetingai-voices" };
-/// The folder of its two models, next to the app as well.
+/// The folder of its models, next to the app as well.
 pub const DIR: &str = "voices";
 pub const SEGMENTATION: &str = "segmentation.onnx";
 pub const FINGERPRINT: &str = "fingerprint.onnx";
+/// The program that finds the turns best, and its model in [`DIR`]. Without
+/// them, or when they fail, [`SEGMENTATION`] does it.
+pub const TURNS: &str = if cfg!(windows) { "meetingai-turns.exe" } else { "meetingai-turns" };
+pub const NEMOTRON: &str = "nemotron.gguf";
 
 /// Longer than any block: what comes is not a block.
 const MOST: usize = 600 * 16_000;
@@ -55,8 +63,23 @@ impl Remote {
 
 impl Voices for Remote {
     fn open(&self) -> Result<Box<dyn Listen>> {
-        let mut cmd = Command::new(&self.program);
-        cmd.args(&self.args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+        Ok(Box::new(Link::start(&self.program, &self.args)?))
+    }
+}
+
+/// A program that is running.
+pub struct Link {
+    name: String,
+    child: Child,
+    orders: Sender<Vec<u8>>,
+    answers: Receiver<String>,
+}
+
+impl Link {
+    pub fn start(program: &Path, args: &[PathBuf]) -> Result<Self> {
+        let name = program.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+        let mut cmd = Command::new(program);
+        cmd.args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -65,7 +88,7 @@ impl Voices for Remote {
             const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x4000;
             cmd.creation_flags(CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS);
         }
-        let mut child = cmd.spawn().context(tr("démarrage de meetingai-voices", "starting meetingai-voices"))?;
+        let mut child = cmd.spawn().with_context(|| t!("démarrage de {name}", "starting {name}"))?;
         let mut input = child.stdin.take().context("stdin")?;
         // written by a thread: a program that reads no more must not hold
         // a cancel back. Both threads end with the process.
@@ -87,18 +110,11 @@ impl Voices for Remote {
                 }
             }
         });
-        Ok(Box::new(Link { child, orders, answers }))
+        Ok(Link { name, child, orders, answers })
     }
-}
 
-struct Link {
-    child: Child,
-    orders: Sender<Vec<u8>>,
-    answers: Receiver<String>,
-}
-
-impl Listen for Link {
-    fn listen(&mut self, pcm: &[f32], stop: &dyn Fn() -> bool) -> Result<Block> {
+    /// Its answer about one block.
+    pub fn ask(&mut self, pcm: &[f32], stop: &dyn Fn() -> bool) -> Result<Value> {
         let mut order = u32::try_from(pcm.len())?.to_le_bytes().to_vec();
         order.extend(pcm.iter().flat_map(|x| x.to_le_bytes()));
         // an error (it has stopped) also shows below
@@ -110,17 +126,27 @@ impl Listen for Link {
                     if let Some(e) = v["error"].as_str() {
                         bail!("{e}");
                     }
-                    return Block::from_json(&v).ok_or_else(|| {
-                        anyhow!(tr("réponse de meetingai-voices illisible", "unreadable answer from meetingai-voices"))
-                    });
+                    if let Some(w) = v["warn"].as_str() {
+                        log::warn!("voices: {w}");
+                        continue;
+                    }
+                    return Ok(v);
                 }
                 Err(RecvTimeoutError::Timeout) if stop() => bail!(Cancelled),
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => {
-                    bail!(tr("meetingai-voices s'est arrêté", "meetingai-voices has stopped"))
+                    bail!("{}", t!("{} s'est arrêté", "{} has stopped", self.name))
                 }
             }
         }
+    }
+}
+
+impl Listen for Link {
+    fn listen(&mut self, pcm: &[f32], stop: &dyn Fn() -> bool) -> Result<Block> {
+        Block::from_json(&self.ask(pcm, stop)?).ok_or_else(|| {
+            anyhow!(tr("réponse de meetingai-voices illisible", "unreadable answer from meetingai-voices"))
+        })
     }
 }
 
@@ -133,8 +159,19 @@ impl Drop for Link {
 }
 
 /// The program's side: answers until the end of the pipe.
-pub fn serve(mut input: impl Read, mut out: impl Write, voices: &dyn Voices) -> Result<()> {
+pub fn serve(input: impl Read, out: impl Write, voices: &dyn Voices) -> Result<()> {
     let mut ear = None;
+    answer(input, out, &mut |pcm| {
+        let l = match &mut ear {
+            Some(l) => l,
+            none => none.insert(voices.open()?),
+        };
+        Ok(l.listen(pcm, &|| false)?.to_json())
+    })
+}
+
+/// The same, for any answer.
+pub fn answer(mut input: impl Read, mut out: impl Write, how: &mut dyn FnMut(&[f32]) -> Result<Value>) -> Result<()> {
     loop {
         let mut n = [0; 4];
         if input.read_exact(&mut n).is_err() {
@@ -147,14 +184,7 @@ pub fn serve(mut input: impl Read, mut out: impl Write, voices: &dyn Voices) -> 
         let mut bytes = vec![0; 4 * n];
         input.read_exact(&mut bytes)?;
         let pcm: Vec<f32> = bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
-        let mut answer = || -> Result<Block> {
-            let l = match &mut ear {
-                Some(l) => l,
-                none => none.insert(voices.open()?),
-            };
-            l.listen(&pcm, &|| false)
-        };
-        let v = answer().map_or_else(|e| json!({"error": format!("{e:#}")}), |b| b.to_json());
+        let v = how(&pcm).unwrap_or_else(|e| json!({"error": format!("{e:#}")}));
         writeln!(out, "{v}")?;
         out.flush()?;
     }

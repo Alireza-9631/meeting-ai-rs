@@ -32,6 +32,10 @@ Constats et décisions : `docs/decisions.md`. Installation Windows :
 - `crates/asr` : programme `meetingai-asr`, Cohere Transcribe 2 (transcribe.cpp,
   troisième copie de ggml) ; l'appli lui parle par `transcribe::remote`. Se compile
   avec `scripts/build-asr.ps1` (dossier LOCALAPPDATA ordinaire, sinon CMake échoue).
+- `crates/speakers` : programme `meetingai-voices` (empreintes de voix, sherpa-onnx) ;
+  `crates/turns` : programme `meetingai-turns` (Nemotron 3 : qui parle quand, transcribe.cpp
+  sur le processeur), lancé par `meetingai-voices`, qui s'en passe s'il manque ou échoue
+  (decisions.md section 51). Se compile avec `scripts/build-turns.ps1`.
 - `crates/summary` : compte-rendu (parties + fusion, flux, annulation) et
   `remote` (le modèle dans un programme à part). llama.cpp est dans
   `crates/llama`, avec ce programme `meetingai-llm`.
@@ -114,7 +118,8 @@ dans l'appli, icône, section 44) publiée le 25 décembre ; 0.5.0 (interface
 anglaise, section 45) publiée le 26 décembre ; 0.6.0 (nouvelle icône,
 nouvelle présentation, section 46) publiée le 28 décembre. 0.7.0 (choix des
 modèles, section 47 ; Cohere Transcribe 2 au choix pour la transcription,
-section 49 ; Whisper reste le modèle par défaut) publiée le 30 décembre. L'utilisateur
+section 49 ; Whisper reste le modèle par défaut) publiée le 30 décembre. 0.8.0 (Nemotron 3 pour
+séparer les voix, section 51) publiée le 30 décembre. L'utilisateur
 l'essaiera en réunion après les vacances. Signature du code
 non faite (certificat payant). Idées : `docs/todo.md`.
 
